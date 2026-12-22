@@ -423,6 +423,9 @@
     const xs = reach(p),
       it = later ? `${later}，${esc(p.n)} ` : `${esc(p.n)} 现在`;
     if (p.role === 'admin') return `${it}能登录所有机器，也能管理 hop。`;
+    const soon = S.ms.filter((x) => x.s === 'inv' && can(p, x)).map((x) => x.n);
+    if (!xs.length && soon.length)
+      return `${it}还没有能登录的机器。${names(soon)} 接入后就能登录，公钥会自动装上。`;
     return xs.length ? `${it}能${asUser(xs)}。` : `${it}什么都登录不了。`;
   };
   const who = (x) => {
@@ -783,6 +786,16 @@ done`;
       ? `<section><div class="who"><h3>最近的记录</h3><a class="dim" href="#" data-do="logof" data-arg="${esc(x.n)}">这台机器的全部记录</a></div><ul class="plain">${e.map((e) => `<li class="ev"><time>${when(e[0])}</time><span>${esc(sentence(e))}</span></li>`).join('')}</ul></section>`
       : '';
   };
+  // 单独开放跟着这台机器走，吊销或拒绝之后就没有了；按分组开放的不受影响
+  const loses = (x) => {
+    const ps = S.ps.filter((p) => p.machines.includes(x.n)).map((p) => p.n);
+    return ps.length
+      ? `<p>单独开放给 ${esc(ps.join('、'))} 的授权也会去掉，用同一个名字${x.direct ? '重新加入' : '重新接入'}后要再开放。</p>`
+      : '';
+  };
+  const ungrantAll = (x) => {
+    for (const p of S.ps) p.machines = p.machines.filter((m) => m !== x.n);
+  };
   const killer = (x) => {
     const again = x.direct ? '重新加入' : '重新接入';
     const word = x.s === 'inv' ? '作废这条命令' : '吊销这台机器';
@@ -790,7 +803,7 @@ done`;
       return `<section><button class="warn" data-do="ask" data-arg="revoke">${word}</button></section>`;
     return x.s === 'inv'
       ? `<section><h3>作废 ${esc(x.n)} 的接入命令？</h3><p>对方再执行这条命令会失败。以后可以用同一个名字重新接入。</p>${fail('revoke')}<div class="acts"><button class="warn pri" data-do="revoke">作废</button><button data-do="noask">取消</button></div>${same('ssh hop revoke ' + x.n)}</section>`
-      : `<section><h3>吊销 ${esc(x.n)}？</h3><p>它会立刻断开${x.logins?.length ? `，${esc(x.logins.map((l) => l[0]).join('、'))} 正在进行的登录也会断开` : ''}，之后${x.direct ? 'hop 不再连接它' : '不能再连上来'}。这一步不能撤销，要再用这台机器，得${again}。</p>${x.direct ? '<p>吊销只管经过 hop 的登录。机器上还留着大家的公钥，能直接访问到它的人仍然可以登录。</p>' : ''}${fail('revoke')}<div class="acts"><button class="warn pri" data-do="revoke">吊销</button><button data-do="noask">取消</button></div>${same('ssh hop revoke ' + x.n)}</section>`;
+      : `<section><h3>吊销 ${esc(x.n)}？</h3><p>它会立刻断开${x.logins?.length ? `，${esc(x.logins.map((l) => l[0]).join('、'))} 正在进行的登录也会断开` : ''}，之后${x.direct ? 'hop 不再连接它' : '不能再连上来'}。这一步不能撤销，要再用这台机器，得${again}。</p>${loses(x)}${x.direct ? '<p>吊销只管经过 hop 的登录。机器上还留着大家的公钥，能直接访问到它的人仍然可以登录。</p>' : ''}${fail('revoke')}<div class="acts"><button class="warn pri" data-do="revoke">吊销</button><button data-do="noask">取消</button></div>${same('ssh hop revoke ' + x.n)}</section>`;
   };
   const detail = () => {
     const x = cur();
@@ -819,7 +832,7 @@ done`;
         `<section><h3>填对方发来的核对码</h3><p>执行命令的那台机器，屏幕上会显示 16 位核对码。由 hop 比对，对上了才放行。</p>
       <form data-submit="confirm" novalidate><input class="code" id="code" aria-label="对方发来的核对码" value="${esc(S.typed)}" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" style="margin-top:12px"${bad('code')}>${fail('code')}
       <div class="acts"><button class="pri">核对并允许接入</button>${S.ask === 'refuse' ? '' : '<button type="button" class="warn" data-do="ask" data-arg="refuse">不是要接入的机器</button>'}</div></form>
-      ${S.ask === 'refuse' ? `<div class="alert"><b>拒绝这台机器？</b><p>它的密钥会永久作废。要接入正确的机器，重新生成一条命令。</p>${fail('refuse')}<div class="acts"><button class="warn pri" data-do="refuse">拒绝</button><button data-do="noask">取消</button></div></div>` : ''}
+      ${S.ask === 'refuse' ? `<div class="alert"><b>拒绝这台机器？</b><p>它的密钥会永久作废。要接入正确的机器，重新生成一条命令。</p>${loses(x)}${fail('refuse')}<div class="acts"><button class="warn pri" data-do="refuse">拒绝</button><button data-do="noask">取消</button></div></div>` : ''}
       ${same(`ssh hop confirm ${x.n} 核对码`)}</section>
       <section><h3>执行命令的机器</h3><dl><dt>主机名</dt><dd>${esc(x.host)}</dd><dt>系统</dt><dd>${esc(x.os)}</dd><dt>来源地址</dt><dd>${x.ip}</dd></dl><p class="dim">这几项是机器自己报的，只能参考，以核对码为准。</p></section>${whoSection(x, '放行后谁能登录')}`
       );
@@ -915,8 +928,9 @@ done`;
     S.mode === 'person'
       ? [`ssh hop person add ${p.n}${S.acc.role === 'admin' ? ' --admin' : flags(d.addG, d.addM)} < 公钥文件`]
       : [
-          d.role && `ssh hop person set ${p.n} --${S.acc.role}`,
-          (d.addG.length || d.addM.length) && `ssh hop grant ${p.n}${flags(d.addG, d.addM)}`,
+          // 分两条执行，中间会把仍然允许的登录也断开
+          d.role && `ssh hop person set ${p.n} --${S.acc.role}${flags(d.addG, d.addM)}`,
+          !d.role && (d.addG.length || d.addM.length) && `ssh hop grant ${p.n}${flags(d.addG, d.addM)}`,
           (d.delG.length || d.delM.length) && `ssh hop ungrant ${p.n}${flags(d.delG, d.delM)}`,
         ].filter(Boolean);
   const summary = (p) => {
@@ -1243,6 +1257,7 @@ done`;
       const x = cur();
       clean();
       Object.assign(x, { s: 'dead', since: NOW, why: 'alice 拒绝了这次接入' });
+      ungrantAll(x);
       S.pick = 'use';
       log('refused', x.n, 'alice');
     },
@@ -1258,6 +1273,7 @@ done`;
         logins: [],
         badkey: false,
       });
+      ungrantAll(x);
       log('revoked', x.n, 'alice');
     },
     kick: () => {
