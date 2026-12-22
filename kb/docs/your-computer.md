@@ -119,6 +119,12 @@ ssh hop invite vendor-a
 
 第一条显示它原来的登录用户、到期日、分组和备注，设过的要在 `invite` 时重新写上，写法见 `ssh hop help invite`。然后请对方在机器上执行得到的命令，再按提示核对、放行。按分组开放给成员的不用管；单独开放过这一台的，`revoke` 的输出里写着是谁，要用 `ssh hop grant` 再开放一次。
 
+hop 直接连的机器（`show` 里有“地址”一行），第三条换成重新加入，不用在机器上执行命令：
+
+```sh
+ssh root@vendor-a.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add vendor-a vendor-a.example.com
+```
+
 重新接入之后，**每个能登录它的人**都更新一次自己电脑上的记录：
 
 ```sh

@@ -9,6 +9,8 @@ StartLimitIntervalSec=0
 
 [Service]
 User=hop
+# 通知的设置，写法见 kb/docs/deploy.md 的「通知」。没有这个文件就不发通知。
+EnvironmentFile=-/etc/hop.env
 ExecStart=/usr/local/bin/hop serve --addr hop.example.com:17300 --public-url https://hop.example.com
 Restart=always
 RestartSec=5
