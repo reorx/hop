@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/reorx/hop/internal/ops"
@@ -109,7 +110,7 @@ func (s *site) show(w http.ResponseWriter, r *http.Request, code int, view strin
 		sum := sha256.Sum256(out.Bytes())
 		tag := `"` + hex.EncodeToString(sum[:16]) + `"`
 		w.Header().Set("ETag", tag)
-		if r.Header.Get("If-None-Match") == tag {
+		if strings.TrimPrefix(r.Header.Get("If-None-Match"), "W/") == tag { // a proxy that compresses adds W/
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}

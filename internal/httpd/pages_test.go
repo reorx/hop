@@ -617,6 +617,39 @@ func difference(a, b string) string {
 	return fmt.Sprintf("%d elements, want %d", len(x), len(y))
 }
 
+// ---- Keeping an open page up to date ----
+
+func TestPollsAreOnlyAnsweredWhenSomethingHasChanged(t *testing.T) {
+	inHop(t, func(h *hop) {
+		b := h.loggedIn(h.alice)
+		h.invite("m", ops.InviteOptions{})
+		first := b.poll("/m/m")
+		tag := first.Header().Get("ETag")
+		if first.Code != http.StatusOK || tag == "" {
+			t.Fatalf("%d, tag %q", first.Code, tag)
+		}
+		if got := b.get("/m/m").Header().Get("ETag"); got != "" {
+			t.Errorf("a page that is opened has the tag %s", got)
+		}
+		for _, known := range []string{tag, "W/" + tag} { // proxies that compress make it weak
+			b.header.Set("If-None-Match", known)
+			if w := b.poll("/m/m"); w.Code != http.StatusNotModified || w.Body.Len() > 0 {
+				t.Errorf("%s: %d, %d bytes", known, w.Code, w.Body.Len())
+			}
+		}
+		for what, change := range map[string]func(){
+			"another machine": func() { h.invite("n", ops.InviteOptions{}) }, "the machine": func() { h.enroll(h.invite("m", ops.InviteOptions{})) },
+		} {
+			change()
+			w := b.poll("/m/m")
+			if w.Code != http.StatusOK || w.Header().Get("ETag") == tag {
+				t.Errorf("%s has changed: %d", what, w.Code)
+			}
+			b.header.Set("If-None-Match", w.Header().Get("ETag"))
+		}
+	})
+}
+
 // ---- Speed ----
 
 // 100 machines that go on and off 20 times a day, for three months.
