@@ -1,0 +1,23 @@
+$ ssh hop check vendor-a
+vendor-a 可以登录，登录服务正常。
+
+$ ssh hop check ctrl-0
+ctrl-0 登录服务没响应。
+
+机器和 hop 之间的连接正常，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行。
+修好后立刻检查一次：
+  ssh hop check ctrl-0
+
+$ ssh hop check ctrl-1
+ctrl-1 没有连上来，没法检查：离线，昨天 13:41 起。
+
+可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。
+机器开着却一直离线，请对方在机器上执行这条命令，它会说明问题在哪里：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+$ ssh hop check vendor-b
+[stderr]
+vendor-b 还在等你确认，没有连上来
+核对：ssh hop confirm vendor-b 核对码
+不是要接入的机器就拒绝：ssh hop refuse vendor-b
+[exit 1]

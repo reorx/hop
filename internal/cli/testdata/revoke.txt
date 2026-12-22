@@ -1,0 +1,30 @@
+$ ssh hop revoke vendor-a
+已吊销 vendor-a：机器和 2 个正在进行的登录都已断开，它的密钥永久作废。
+要重新接入，生成一条新的接入命令：ssh hop invite vendor-a
+
+$ ssh hop revoke vendor-b
+已吊销 vendor-b：它的密钥永久作废。
+要重新接入，生成一条新的接入命令：ssh hop invite vendor-b
+
+$ ssh hop revoke vendor-c
+已作废 vendor-c 的接入命令。
+
+$ ssh hop revoke ctrl-0
+已吊销 ctrl-0：机器已断开，它的密钥永久作废。
+要重新接入，生成一条新的接入命令：ssh hop invite ctrl-0
+
+$ ssh hop revoke ctrl-1
+已吊销 ctrl-1：它的密钥永久作废。
+要重新接入，生成一条新的接入命令：ssh hop invite ctrl-1
+
+$ ssh hop revoke ctrl-1
+[stderr]
+ctrl-1 已经吊销了
+要重新接入，生成一条新的接入命令：ssh hop invite ctrl-1
+[exit 1]
+
+$ ssh hop revoke nobody
+[stderr]
+没有叫 nobody 的机器
+查看所有机器：ssh hop ls --all
+[exit 1]

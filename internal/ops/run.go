@@ -1,0 +1,73 @@
+package ops
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/reorx/hop/internal/store"
+)
+
+const (
+	maxWait      = time.Minute // in case somebody sets the system clock
+	retryWait    = 5 * time.Second
+	cleanupEvery = 24 * time.Hour
+)
+
+// Run revokes machines when they expire and cleans up once a day, until ctx
+// ends. A failing database is logged and tried again: expiry must not stop.
+func (o *Ops) Run(ctx context.Context) error {
+	var cleaned time.Time
+	for ctx.Err() == nil {
+		wait, err := o.expire(ctx)
+		if err == nil && time.Since(cleaned) >= cleanupEvery {
+			if err = o.store.Cleanup(ctx, time.Now()); err == nil {
+				cleaned = time.Now()
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Error("expiry or cleanup failed, trying again soon", "err", err)
+			wait = min(wait, retryWait)
+		}
+		select {
+		case <-ctx.Done():
+		case <-o.expiryChanged:
+		case <-time.After(wait):
+		}
+	}
+	return nil
+}
+
+// expire revokes what is due, on the same path as Revoke, and tells how long to
+// wait until the next time.
+func (o *Ops) expire(ctx context.Context) (time.Duration, error) {
+	due, err := o.store.ExpireDue(ctx, time.Now())
+	if err != nil {
+		return retryWait, err
+	}
+	for _, m := range due {
+		o.live.DropMachine(m.ID, store.ReasonRevoked)
+	}
+	next, err := o.store.NextExpiry(ctx)
+	if err != nil {
+		return retryWait, err
+	}
+	return waitFor(next, time.Now()), nil
+}
+
+// waitFor is at least a millisecond, the precision of stored times: waking up a
+// little early must not turn into a busy loop.
+func waitFor(next *time.Time, now time.Time) time.Duration {
+	if next == nil {
+		return maxWait
+	}
+	return min(max(next.Sub(now), time.Millisecond), maxWait)
+}
+
+// lookAgain makes Run find out about an expiry that has changed.
+func (o *Ops) lookAgain() {
+	select {
+	case o.expiryChanged <- struct{}{}:
+	default: // it has not taken the last hint yet
+	}
+}

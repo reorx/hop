@@ -2,7 +2,7 @@
 
 一个 Go 程序，让人用 `ssh 名字.hop` 登录分散在各处的服务器。连不进去的机器用系统自带的 `ssh -N -R` 拨入，人用系统自带的 `ssh` 经 `ProxyJump` 登录，hop 按名字把两边接起来。
 
-现状：第 1 期开发中。已有名字规则（`internal/names`）、数据库（`internal/store`）和 `hop init`、`hop backup`、`hop version`；`internal/hub`、`internal/ops`、`internal/cli` 只有类型和空实现，还不能接入或登录机器。进度看第 1 期 spec 的「实施步骤」。
+现状：第 1 期开发中。`hop serve` 能让机器拨入、人按名字登录，`ssh hop` 的命令都能用；机器还不能自己登记，要等第 4 步的安装脚本。进度看第 1 期 spec 的「实施步骤」。
 
 ## 常用命令
 
@@ -26,4 +26,5 @@
 ## 约定
 
 - 行为测试先写，再实现。Go 版本由 mise 管理，命令前加 `mise exec --`。
+- 给人看的中文：状态、时间、事件的写法在 `internal/text`，操作失败的说明在 `internal/ops/errors.go`，命令行和网页共用。改了 `ssh hop` 的输出，用 `mise exec -- go test ./internal/cli -update` 重新生成 golden 文件，再看差异。
 - 临时产物放 `tmp/<日期>-<任务>/`，不进 git。

@@ -1,0 +1,4 @@
+$ ssh hop known-hosts
+ctrl-0.hop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGjLIPLsc4fLktpVfuuu/4T1u6Z3zu1j+dDeg88X+9cX
+ctrl-1.hop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBr0WsxEqyomT34UQHEIIJEqZV18xvsUbI9/rXwQNytp
+vendor-a.hop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJl0fl9WkQLZ4bbPTYMExTcpxIFrWzopETD4SEXiTSsc

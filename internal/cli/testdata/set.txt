@@ -1,0 +1,32 @@
+$ ssh hop set vendor-a --group 东区 --until 2027-06-30 --note 换了联系人：bob
+已修改 vendor-a：分组改为“东区”，到期改为 2027-06-30，备注改为“换了联系人：bob”。
+
+$ ssh hop set vendor-a --group 东区
+没有改动，vendor-a 原来就是这样。
+
+$ ssh hop set vendor-a --group - --until never --note
+已修改 vendor-a：去掉了分组，到期改为一直有效，去掉了备注。
+
+$ ssh hop set vendor-a
+[stderr]
+没有写要改什么
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set vendor-a --until 2026-12-21
+[stderr]
+到期日不能早于今天
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set vendor-a --until 明年
+[stderr]
+到期日要写成 2027-03-22 这样的日期
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set old-nas --group 东区
+[stderr]
+old-nas 已经吊销了
+要重新接入，生成一条新的接入命令：ssh hop invite old-nas
+[exit 1]

@@ -1,0 +1,3 @@
+$ ssh hop person add carol < carol.pub
+已加入 carol：ssh-ed25519 SHA256:Hb6t5ic9gLkAE7zGzzLysIxNbroZ8K8yWfgUkZNbyEE carol@home
+以后接入的机器会自动带上这把公钥。

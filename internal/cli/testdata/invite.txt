@@ -1,0 +1,43 @@
+$ ssh hop invite vendor-b --group 供应商 --until 2027-03-31 --note 机房 3 楼，先联系 bob
+请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
+
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
+
+执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
+
+  ssh hop confirm vendor-b 核对码
+
+名字      vendor-b
+登录用户  root
+到期      2027-03-31 结束时自动吊销
+分组      供应商
+备注      机房 3 楼，先联系 bob
+
+$ ssh hop invite vendor-b --user ubuntu --until never
+请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
+
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
+
+执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
+
+  ssh hop confirm vendor-b 核对码
+
+之前给 vendor-b 的接入命令已经作废。没写的选项沿用上次的。
+名字      vendor-b
+登录用户  ubuntu
+到期      一直有效
+分组      供应商
+备注      机房 3 楼，先联系 bob
+
+$ ssh hop invite vendor-c
+请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
+
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
+
+执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
+
+  ssh hop confirm vendor-c 核对码
+
+名字      vendor-c
+登录用户  root
+到期      一直有效

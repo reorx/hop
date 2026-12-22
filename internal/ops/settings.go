@@ -1,0 +1,145 @@
+package ops
+
+import (
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/reorx/hop/internal/store"
+)
+
+// Settings are what people decide about a machine. Fields that are nil keep
+// their value.
+type Settings struct {
+	Group *string // "" for none
+	Until *string // the last day, such as 2027-03-31, or "" for no expiry
+	Note  *string
+}
+
+const (
+	maxGroup = 31
+	maxNote  = 500
+	maxYear  = 2999 // stored times sort as text, which ends with year 9999
+)
+
+// update checks the settings. A zero ExpiresAt removes the expiry.
+func (s Settings) update(now time.Time) (u store.MachineUpdate, err error) {
+	if s.Group != nil {
+		if err := checkGroup(*s.Group); err != nil {
+			return u, err
+		}
+	}
+	if s.Note != nil {
+		if err := checkNote(*s.Note); err != nil {
+			return u, err
+		}
+	}
+	if s.Until != nil {
+		var at time.Time
+		if *s.Until != "" {
+			if at, err = endOfDay(*s.Until, now); err != nil {
+				return u, err
+			}
+		}
+		u.ExpiresAt = &at
+	}
+	u.Group, u.Note = s.Group, s.Note
+	return u, nil
+}
+
+func checkGroup(group string) error {
+	for _, c := range group {
+		if !unicode.IsPrint(c) || c == ' ' || c == utf8.RuneError {
+			return badInput(FieldGroup, "分组名里不能有空格和看不见的字符")
+		}
+	}
+	if strings.HasPrefix(group, "-") { // the command line takes "-" for no group
+		return badInput(FieldGroup, "分组名不能以 - 开头")
+	}
+	if utf8.RuneCountInString(group) > maxGroup {
+		return badInput(FieldGroup, "分组名最长 %d 个字符", maxGroup)
+	}
+	return nil
+}
+
+func checkNote(note string) error {
+	if !utf8.ValidString(note) {
+		return badInput(FieldNote, "备注里有乱码，请用 UTF-8 编码")
+	}
+	if utf8.RuneCountInString(note) > maxNote {
+		return badInput(FieldNote, "备注最长 %d 个字符", maxNote)
+	}
+	return nil
+}
+
+var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+
+// checkUser is strict because a script that runs as root on the machine gets the
+// name. $ in a Go regexp does not match before a final line break.
+func checkUser(user string) error {
+	if !userName.MatchString(user) {
+		return badInput(FieldUser, "登录用户应是机器上的用户名，例如 root 或 ubuntu")
+	}
+	return nil
+}
+
+// endOfDay is the first moment after a day such as 2027-03-31, in the time zone
+// of now. Days that are over before now are refused.
+func endOfDay(date string, now time.Time) (time.Time, error) {
+	day, err := time.Parse("2006-1-2", date)
+	if err != nil || day.Year() > maxYear {
+		return time.Time{}, badInput(FieldUntil, "到期日要写成 %s 这样的日期", now.AddDate(0, 3, 0).Format(time.DateOnly))
+	}
+	end := startOfDay(day.Year(), day.Month(), day.Day()+1, now.Location())
+	if !end.After(now) {
+		return time.Time{}, badInput(FieldUntil, "到期日不能早于今天")
+	}
+	return end, nil
+}
+
+// startOfDay differs from midnight where the clocks change at midnight. Then
+// midnight is skipped, so the day starts when they change, or it comes twice.
+func startOfDay(year int, month time.Month, day int, loc *time.Location) time.Time {
+	midnight := time.Date(year, month, day, 0, 0, 0, 0, loc)
+	noon := time.Date(year, month, day, 12, 0, 0, 0, loc)
+	since, until := midnight.ZoneBounds()
+	if !sameDay(midnight, noon) { // skipped, and time.Date chose the hour before
+		return until
+	}
+	if before := since.Add(-time.Nanosecond); !since.IsZero() && sameDay(before, noon) {
+		_, offset := before.Zone()
+		return time.Date(year, month, day, 0, 0, 0, 0, time.FixedZone("", offset)).In(loc)
+	}
+	return midnight
+}
+
+func sameDay(a, b time.Time) bool { return a.Format(time.DateOnly) == b.Format(time.DateOnly) }
+
+// LastDay is the day at whose end something expires, as people entered it.
+func LastDay(expiresAt time.Time) string {
+	return expiresAt.Add(-time.Nanosecond).In(time.Local).Format(time.DateOnly)
+}
+
+// OneLine makes any text fit on one line of a terminal: no line breaks, and
+// nothing that could move the cursor or reverse the direction of writing.
+func OneLine(s string) string {
+	return strings.Map(func(c rune) rune {
+		switch {
+		case unicode.IsSpace(c):
+			return ' '
+		case !unicode.IsPrint(c):
+			return -1
+		}
+		return c
+	}, strings.ToValidUTF8(s, string(utf8.RuneError)))
+}
+
+// Shorten cuts s after limit characters.
+func Shorten(s string, limit int) string {
+	if runes := []rune(s); len(runes) > limit {
+		return string(runes[:limit])
+	}
+	return s
+}

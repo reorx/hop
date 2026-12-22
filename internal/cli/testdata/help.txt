@@ -1,0 +1,154 @@
+$ ssh hop help
+用法：ssh hop 命令 [参数]
+
+查看
+  ls [--all]                列出机器
+  show 名字                 一台机器的详情和最近的记录
+  log [名字] [--since 7d]   接入、上下线、登录、吊销等记录
+  known-hosts               输出所有机器的主机密钥
+
+接入和管理机器
+  invite 名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]
+                            生成接入命令
+  confirm 名字 核对码       核对后放行
+  refuse 名字               拒绝等待确认的机器
+  set 名字 [--group 组] [--until 日期或 never] [--note 备注]
+                            修改分组、到期日、备注
+  check 名字                立刻检查一次登录服务
+  kick 名字                 断开正在进行的登录，机器保持连接
+  revoke 名字               吊销机器
+
+管理人
+  person ls                 列出所有人和他们的公钥
+  person add 名字 < 公钥文件.pub
+                            加人，或给已有的人加一把公钥
+  person rm 名字            移除人
+  keys                      输出所有人的公钥，用来补装到已接入的机器上
+
+其他
+  help [命令]               显示用法
+  version                   显示 hop 的版本号
+
+登录机器：ssh 名字.hop
+查看一个命令的用法：ssh hop help 命令
+ls、show、log、person ls 加上 --json 就输出 JSON，给程序用。
+
+$ ssh hop version
+dev
+
+$ ssh hop help ls
+用法：ssh hop ls [--all] [--json]
+
+列出机器的状态、从什么时候起、有几个人在登录、哪天到期。
+
+选项：
+  --all            连同已吊销的机器
+  --json           输出 JSON，给程序用
+
+$ ssh hop help show
+用法：ssh hop show 名字 [--json]
+
+显示一台机器的状态、系统、来源地址、谁在登录和最近的记录。登录不了时，说明可能的原因和怎么办。
+
+选项：
+  --json           输出 JSON，给程序用
+
+$ ssh hop help log
+用法：ssh hop log [名字] [--since 7d] [--json]
+
+按时间顺序列出记录，最新的在最后。写了名字就只看这台机器的。记录保留一年。
+
+选项：
+  --since 时间     从什么时候起：30m、12h、7d 是多久以前，也可以写日期。默认 7d
+  --json           输出 JSON，给程序用
+
+$ ssh hop help known-hosts
+用法：ssh hop known-hosts
+
+输出所有机器在接入时登记的主机密钥。存成文件后，第一次登录不会再提示无法确认主机真实性：
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+$ ssh hop help invite
+用法：ssh hop invite 名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]
+
+生成一条接入命令，24 小时内有效，只能用一次。对方在机器上用 root 执行后，把屏幕上的核对码发给你。
+名字以后用来登录，只能用字母、数字和连字符，接入后不能改。
+对还没执行接入命令的机器再次使用，会换一条新命令，旧的作废，没写的选项沿用上次的。
+
+选项：
+  --group 组       分组，不能有空格。写 - 是没有分组
+  --until 日期     到期日，例如 2027-03-31，当天结束时自动吊销。写 never 是一直有效
+  --user 用户      登录这台机器用哪个用户，默认 root。机器禁止 root 登录时用
+  --note 备注      要放在最后，后面的内容全部算备注
+
+$ ssh hop help confirm
+用法：ssh hop confirm 名字 核对码
+
+由 hop 比对核对码，对上了才放行。核对码不分大小写，连字符可以省略。
+
+$ ssh hop help refuse
+用法：ssh hop refuse 名字
+
+拒绝等待确认的机器，它的密钥永久作废。
+
+$ ssh hop help set
+用法：ssh hop set 名字 [--group 组] [--until 日期或 never] [--note 备注]
+
+修改一台机器的资料，没写的选项不变。
+
+选项：
+  --group 组       分组，不能有空格。写 - 是没有分组
+  --until 日期     到期日，例如 2027-03-31，当天结束时自动吊销。写 never 是一直有效
+  --note 备注      要放在最后，后面的内容全部算备注
+
+$ ssh hop help check
+用法：ssh hop check 名字
+
+立刻检查一次机器上的登录服务（sshd）。不手动检查时，hop 每 10 分钟检查一次，没响应期间每 1 分钟一次。
+
+$ ssh hop help kick
+用法：ssh hop kick 名字
+
+断开所有人在这台机器上正在进行的登录。机器保持连接，可以重新登录。
+
+$ ssh hop help revoke
+用法：ssh hop revoke 名字
+
+立刻断开机器和正在进行的登录，永久作废它的密钥。不能撤销，要再用这台机器就得重新接入。
+还没执行接入命令的，作废那条命令。
+
+$ ssh hop help person ls
+用法：ssh hop person ls [--json]
+
+列出所有人和他们的公钥。这里的每个人都能登录和管理所有机器，只加完全信任的人。
+
+选项：
+  --json           输出 JSON，给程序用
+
+$ ssh hop help person add
+用法：ssh hop person add 名字 < 公钥文件.pub
+
+加人，公钥从标准输入读：
+  ssh hop person add alice < alice.pub
+名字已经存在，就给这个人再加一把公钥。
+加进来的人能登录和管理所有机器，只加完全信任的人。
+
+$ ssh hop help person rm
+用法：ssh hop person rm 名字
+
+立刻断开这个人的所有登录，作废他的公钥。不能移除自己。
+
+$ ssh hop help keys
+用法：ssh hop keys
+
+输出所有人的公钥，每行一把，可以直接写进机器的 authorized_keys。
+
+$ ssh hop help help
+用法：ssh hop help [命令]
+
+显示用法。
+
+$ ssh hop help version
+用法：ssh hop version
+
+显示 hop 的版本号。

@@ -1,0 +1,97 @@
+$ ssh hop ls --all --json
+{
+  "machines": [
+    {
+      "name": "ctrl-0",
+      "status": "unresponsive",
+      "since": "2026-12-22T04:30:00Z",
+      "group": "现场",
+      "mode": "dial",
+      "user": "root",
+      "sshd": {
+        "ok": false,
+        "host_key_ok": false,
+        "checked_at": "2026-12-22T04:30:00Z"
+      },
+      "sessions": [],
+      "system": {
+        "hostname": "edge-node-02",
+        "os": "Debian 12",
+        "arch": "x86_64",
+        "ip": "203.0.113.2"
+      }
+    },
+    {
+      "name": "ctrl-1",
+      "status": "offline",
+      "since": "2026-12-21T05:41:00Z",
+      "group": "现场",
+      "note": "西门控制器",
+      "mode": "dial",
+      "user": "root",
+      "sessions": [],
+      "system": {
+        "hostname": "edge-node-03",
+        "os": "Debian 12",
+        "arch": "x86_64",
+        "ip": "203.0.113.3"
+      }
+    },
+    {
+      "name": "old-nas",
+      "status": "revoked",
+      "since": "2026-12-19T02:30:00Z",
+      "mode": "dial",
+      "user": "root",
+      "sessions": [],
+      "system": {
+        "hostname": "edge-node-04",
+        "os": "Debian 12",
+        "arch": "x86_64",
+        "ip": "203.0.113.4"
+      }
+    },
+    {
+      "name": "vendor-a",
+      "status": "online",
+      "since": "2026-12-21T23:13:00Z",
+      "group": "供应商",
+      "note": "机房每晚断电，早上恢复",
+      "mode": "dial",
+      "user": "root",
+      "expires_at": "2027-03-31T16:00:00Z",
+      "sshd": {
+        "ok": true,
+        "host_key_ok": true,
+        "checked_at": "2026-12-22T06:51:00Z"
+      },
+      "sessions": [
+        {
+          "person": "alice",
+          "started_at": "2026-12-22T06:35:00Z"
+        }
+      ],
+      "system": {
+        "hostname": "edge-node-01",
+        "os": "Debian 12",
+        "arch": "x86_64",
+        "ip": "203.0.113.1"
+      }
+    },
+    {
+      "name": "vendor-b",
+      "status": "pending",
+      "since": "2026-12-22T06:51:00Z",
+      "mode": "dial",
+      "user": "root",
+      "expires_at": "2027-01-31T16:00:00Z",
+      "sessions": [],
+      "system": {
+        "hostname": "edge-node-05",
+        "os": "Debian 12",
+        "arch": "x86_64",
+        "ip": "203.0.113.5"
+      }
+    }
+  ]
+}

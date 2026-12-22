@@ -1,0 +1,30 @@
+$ ssh hop invite vendor-b
+[stderr]
+vendor-b 已经执行过接入命令，正在等你确认
+核对：ssh hop confirm vendor-b 核对码
+不是要接入的机器就拒绝：ssh hop refuse vendor-b
+[exit 1]
+
+$ ssh hop confirm vendor-b K7QF-2MXA-9DTE-T4VN
+[stderr]
+核对码对不上，没有放行
+请对方重新看一遍机器屏幕。还是对不上，说明这不是要接入的机器，不要放行，拒绝它：ssh hop refuse vendor-b
+[exit 1]
+
+$ ssh hop confirm vendor-b K7QF-2MXA
+[stderr]
+核对码是 16 位，收到的是 8 位，没有放行
+请对方重新念一遍机器屏幕上的核对码
+[exit 1]
+
+$ ssh hop confirm vendor-b
+[stderr]
+缺少核对码
+查看用法：ssh hop help confirm
+[exit 2]
+
+$ ssh hop confirm vendor-c K7QF-2MXA-9DTE-T4VN
+[stderr]
+vendor-c 还没有执行接入命令
+请对方在机器上执行接入命令。命令找不到了就重新生成，旧的会作废：ssh hop invite vendor-c
+[exit 1]

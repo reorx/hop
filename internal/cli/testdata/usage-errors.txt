@@ -1,0 +1,83 @@
+$ ssh hop lst
+[stderr]
+没有 lst 这个命令
+查看用法：ssh hop help
+[exit 2]
+
+$ ssh hop ls --al
+[stderr]
+没有 --al 这个选项
+查看用法：ssh hop help ls
+[exit 2]
+
+$ ssh hop ls —json
+[stderr]
+—json 开头的不是减号。选项以两个英文减号开头，例如 --json
+查看用法：ssh hop help ls
+[exit 2]
+
+$ ssh hop ls vendor-a
+[stderr]
+多余的内容：vendor-a
+查看用法：ssh hop help ls
+[exit 2]
+
+$ ssh hop invite
+[stderr]
+缺少名字
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop invite vendor_a
+[stderr]
+机器名只能用字母、数字和连字符，以字母或数字开头，最长 31 个字符
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop invite vendor-a --group 华东 机房
+[stderr]
+多余的内容：机房。分组名里不能有空格
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop invite vendor-a 机房 3 楼
+[stderr]
+多余的内容：机房 3 楼。备注要写在 --note 后面
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop invite vendor-a --until
+[stderr]
+--until 后面要写日期，例如 --until 2027-03-31
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop invite vendor-a --user root;id
+[stderr]
+登录用户应是机器上的用户名，例如 root 或 ubuntu
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop invite vendor-a --json
+{
+  "error": {
+    "code": "usage",
+    "message": "invite 没有 --json 这个选项"
+  }
+}
+[stderr]
+invite 没有 --json 这个选项
+查看用法：ssh hop help invite
+[exit 2]
+
+$ ssh hop ls --al --json
+{
+  "error": {
+    "code": "usage",
+    "message": "没有 --al 这个选项"
+  }
+}
+[stderr]
+没有 --al 这个选项
+查看用法：ssh hop help ls
+[exit 2]

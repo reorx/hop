@@ -174,6 +174,7 @@ internal/
   hub/              在线连接表、接线、替换、断开；不依赖 SSH 库
   sshd/             SSH 监听、认证、把通道和请求交给 hub 和 cli
   ops/              接入、确认、吊销等操作，命令行和网页都调用它
+  text/             状态、时间、事件的中文写法和表格对齐，命令行和网页共用
   cli/              解析 ssh hop 的命令行，输出文本或 JSON
   install/          安装脚本模板
   httpd/            HTTP：安装脚本、健康检查，第 2 期加网页

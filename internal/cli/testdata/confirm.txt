@@ -1,0 +1,8 @@
+$ ssh hop confirm vendor-b 9q3u vz5h xrtf 3hpa
+核对通过，已放行 vendor-b。约 10 秒后它会自动连上，之后就能登录：
+
+  ssh ubuntu@vendor-b.hop
+
+先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
+
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop

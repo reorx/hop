@@ -1,0 +1,32 @@
+$ ssh hop confirm vendor-b 9Q3U-VZ5H-XRTF-3HPA
+[stderr]
+vendor-b 已经放行，不用再确认
+[exit 1]
+
+$ ssh hop invite vendor-b
+[stderr]
+已经有一台叫 vendor-b 的机器
+请换一个名字。要重新接入这一台，先吊销它：ssh hop revoke vendor-b
+[exit 1]
+
+$ ssh hop refuse vendor-b
+[stderr]
+vendor-b 已经放行，不能再拒绝
+要断开它，并永久作废它的密钥：ssh hop revoke vendor-b
+[exit 1]
+
+$ ssh hop refuse vendor-c
+[stderr]
+vendor-c 还没有执行接入命令
+要作废接入命令：ssh hop revoke vendor-c
+[exit 1]
+
+$ ssh hop refuse vendor-d
+已拒绝 vendor-d，这台机器的密钥永久作废。
+要接入正确的机器，重新生成一条接入命令：ssh hop invite vendor-d
+
+$ ssh hop refuse vendor-d
+[stderr]
+vendor-d 已经吊销了
+要重新接入，生成一条新的接入命令：ssh hop invite vendor-d
+[exit 1]

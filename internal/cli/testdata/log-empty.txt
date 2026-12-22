@@ -1,0 +1,15 @@
+$ ssh hop log
+2027-02-22 10:00 之后没有记录。
+看更早的：ssh hop log --since 30d
+
+$ ssh hop log ctrl-1
+2027-02-22 10:00 之后没有 ctrl-1 的记录。
+看更早的：ssh hop log ctrl-1 --since 30d
+
+$ ssh hop log --since 3h
+今天 07:00 之后没有记录。
+
+$ ssh hop log --json
+{
+  "events": []
+}

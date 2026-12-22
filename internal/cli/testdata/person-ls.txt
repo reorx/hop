@@ -1,0 +1,4 @@
+$ ssh hop person ls
+名字   公钥类型     指纹                                                上次使用    注释
+alice  ssh-ed25519  SHA256:Vx+u7dB67YDyNjfsUXqCWuzQLpxrf/u+NXLI5pMS2x4  今天 14:35  alice@laptop
+bob    ssh-ed25519  SHA256:Nh8i+fRGZUECpS1YUH4GSEh/EGwkVOiMhj1YdLo3fJo  还没用过    bob@work

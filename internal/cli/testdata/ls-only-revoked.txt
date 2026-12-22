@@ -1,0 +1,7 @@
+$ ssh hop ls
+没有机器。已吊销的有 1 台，查看它们：ssh hop ls --all
+
+接入一台：
+1. 给它起个名字，以后用来登录，例如 vendor-a。执行 ssh hop invite vendor-a，得到一条接入命令。
+2. 请能操作那台机器的人用 root 执行它，再把屏幕上的核对码发给你。
+3. 执行 ssh hop confirm vendor-a 核对码。约 10 秒后就能登录：ssh vendor-a.hop

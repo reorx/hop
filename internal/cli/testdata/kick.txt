@@ -1,0 +1,12 @@
+$ ssh hop kick vendor-a
+已断开 vendor-a 上的 1 个登录。机器仍然连着，可以重新登录。
+
+$ ssh hop kick vendor-a
+现在没有人登录 vendor-a，没有断开任何登录。
+
+$ ssh hop kick vendor-b
+[stderr]
+vendor-b 还在等你确认，没有连上来
+核对：ssh hop confirm vendor-b 核对码
+不是要接入的机器就拒绝：ssh hop refuse vendor-b
+[exit 1]

@@ -1,0 +1,29 @@
+$ ssh hop show nobody
+[stderr]
+没有叫 nobody 的机器
+查看所有机器：ssh hop ls --all
+[exit 1]
+
+$ ssh hop show nobody --json
+{
+  "error": {
+    "code": "not_found",
+    "message": "没有叫 nobody 的机器"
+  }
+}
+[stderr]
+没有叫 nobody 的机器
+查看所有机器：ssh hop ls --all
+[exit 1]
+
+$ ssh hop show
+[stderr]
+缺少名字
+查看用法：ssh hop help show
+[exit 2]
+
+$ ssh hop show 机器
+[stderr]
+机器名只能用字母、数字和连字符，以字母或数字开头，最长 31 个字符
+查看用法：ssh hop help show
+[exit 2]

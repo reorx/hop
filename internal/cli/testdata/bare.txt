@@ -1,0 +1,40 @@
+$ ssh hop
+名字       状态             时间                登录中  到期
+ctrl-0     登录服务没响应   今天 12:30 起       0       -
+ctrl-1     离线             昨天 13:41 起       -       -
+vendor-a   可以登录         今天 07:13 起       1       2027-03-31
+vendor-b   等你确认         今天 14:51 登记     -       2027-01-31
+
+用法：ssh hop 命令 [参数]
+
+查看
+  ls [--all]                列出机器
+  show 名字                 一台机器的详情和最近的记录
+  log [名字] [--since 7d]   接入、上下线、登录、吊销等记录
+  known-hosts               输出所有机器的主机密钥
+
+接入和管理机器
+  invite 名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]
+                            生成接入命令
+  confirm 名字 核对码       核对后放行
+  refuse 名字               拒绝等待确认的机器
+  set 名字 [--group 组] [--until 日期或 never] [--note 备注]
+                            修改分组、到期日、备注
+  check 名字                立刻检查一次登录服务
+  kick 名字                 断开正在进行的登录，机器保持连接
+  revoke 名字               吊销机器
+
+管理人
+  person ls                 列出所有人和他们的公钥
+  person add 名字 < 公钥文件.pub
+                            加人，或给已有的人加一把公钥
+  person rm 名字            移除人
+  keys                      输出所有人的公钥，用来补装到已接入的机器上
+
+其他
+  help [命令]               显示用法
+  version                   显示 hop 的版本号
+
+登录机器：ssh 名字.hop
+查看一个命令的用法：ssh hop help 命令
+ls、show、log、person ls 加上 --json 就输出 JSON，给程序用。

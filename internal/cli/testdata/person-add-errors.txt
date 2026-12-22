@@ -1,0 +1,63 @@
+$ ssh hop person add bob < bob2.pub
+[stderr]
+这把公钥已经登记在 bob 名下
+[exit 1]
+
+$ ssh hop person add carol < id_ed25519
+[stderr]
+收到的是私钥，不是公钥。hop 没有保存它。私钥不要给任何人，这里要的是文件名以 .pub 结尾的那个文件
+把公钥文件传进来：ssh hop person add 名字 < 公钥文件.pub
+[exit 1]
+
+$ ssh hop person add carol < machine.pub
+[stderr]
+这把公钥已经登记为机器 vendor-a 的密钥，不能再有别的用途
+[exit 1]
+
+$ ssh hop person add carol < README.md
+[stderr]
+这不是一把完整的公钥。公钥是一整行，以 ssh-ed25519 或 ssh-rsa 之类的类型开头
+把公钥文件传进来：ssh hop person add 名字 < 公钥文件.pub
+[exit 1]
+
+$ ssh hop person add carol < /dev/null
+[stderr]
+没有收到公钥
+把公钥文件传进来：ssh hop person add 名字 < 公钥文件.pub
+[exit 1]
+
+$ ssh hop person add carol li < carol.pub
+[stderr]
+多余的内容：li
+查看用法：ssh hop help person add
+[exit 2]
+
+$ ssh hop person add - < carol.pub
+[stderr]
+没有 - 这个选项
+查看用法：ssh hop help person add
+[exit 2]
+
+$ ssh hop person add carol/li < carol.pub
+[stderr]
+人名只能用字母、数字和 - _ .，以字母或数字开头，最长 31 个字符，不能有空格
+查看用法：ssh hop help person add
+[exit 2]
+
+$ ssh hop person add carol ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJfHAH4pzgtYG+5WKVROHAbjdfVRC0OuELDPLdgRiVY
+[stderr]
+公钥不能写在命令里，要从文件传进来：ssh hop person add 名字 < 公钥文件.pub
+查看用法：ssh hop help person add
+[exit 2]
+
+$ ssh hop person add
+[stderr]
+缺少名字
+查看用法：ssh hop help person add
+[exit 2]
+
+$ ssh hop person
+[stderr]
+person 后面要写 ls、add 或 rm
+查看用法：ssh hop help
+[exit 2]

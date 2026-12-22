@@ -44,12 +44,13 @@ func lastSeen(start string) string {
 }
 
 // Cleanup deletes history older than a year. What is still going on stays,
-// however long ago it began.
+// however long ago it began, and so does the latest presence of each machine: it
+// tells since when the machine is offline, and that it has been online at all.
 func (s *Store) Cleanup(ctx context.Context, now time.Time) error {
 	limit := formatTime(now.AddDate(-1, 0, 0))
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		for _, statement := range []string{
-			"DELETE FROM presence WHERE offline_at < ?",
+			"DELETE FROM presence WHERE offline_at < ? AND id NOT IN (SELECT MAX(id) FROM presence GROUP BY machine_id)",
 			"DELETE FROM sessions WHERE ended_at < ?",
 			"DELETE FROM events WHERE at < ?",
 		} {

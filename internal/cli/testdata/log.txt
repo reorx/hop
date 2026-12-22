@@ -1,0 +1,57 @@
+$ ssh hop log vendor-a
+[stderr]
+没有叫 vendor-a 的机器
+查看所有机器：ssh hop ls --all
+[exit 1]
+
+$ ssh hop log --since yesterday
+[stderr]
+--since 后面要写多久以前或日期，例如 --since 7d
+查看用法：ssh hop help log
+[exit 2]
+
+$ ssh hop log
+2026-12-19 10:30  old-nas   alice 吊销了这台机器
+昨天 13:41        ctrl-1    断开，机器没有回应
+昨天 22:10        vendor-a  断开
+今天 07:13        vendor-a  连上 hop，来自 203.0.113.1
+今天 12:30        ctrl-0    登录服务没响应
+今天 13:20        vendor-a  bob 开始登录
+今天 14:32        vendor-a  bob 结束登录，用时 1 小时 12 分
+今天 14:35        vendor-a  alice 开始登录
+今天 14:51        vendor-b  alice 生成了接入命令
+今天 14:51        vendor-b  机器执行了接入命令，等你确认
+
+$ ssh hop log vendor-a --since 1d
+昨天 22:10  vendor-a  断开
+今天 07:13  vendor-a  连上 hop，来自 203.0.113.1
+今天 13:20  vendor-a  bob 开始登录
+今天 14:32  vendor-a  bob 结束登录，用时 1 小时 12 分
+今天 14:35  vendor-a  alice 开始登录
+
+$ ssh hop log --since 2026-11-08
+2026-11-08 10:00  vendor-a  alice 生成了接入命令
+2026-11-08 10:00  vendor-a  机器执行了接入命令，等你确认
+2026-11-08 10:00  vendor-a  alice 核对通过，允许接入
+2026-11-08 10:00  ctrl-0    alice 生成了接入命令
+2026-11-08 10:00  ctrl-0    机器执行了接入命令，等你确认
+2026-11-08 10:00  ctrl-0    alice 核对通过，允许接入
+2026-11-08 10:00  ctrl-1    alice 生成了接入命令
+2026-11-08 10:00  ctrl-1    机器执行了接入命令，等你确认
+2026-11-08 10:00  ctrl-1    alice 核对通过，允许接入
+2026-11-08 10:00  old-nas   alice 生成了接入命令
+2026-11-08 10:00  old-nas   机器执行了接入命令，等你确认
+2026-11-08 10:00  old-nas   alice 核对通过，允许接入
+2026-11-08 10:00  vendor-a  连上 hop，来自 203.0.113.1
+2026-11-08 10:00  ctrl-0    连上 hop，来自 203.0.113.2
+2026-11-08 10:00  ctrl-1    连上 hop，来自 203.0.113.3
+2026-12-19 10:30  old-nas   alice 吊销了这台机器
+昨天 13:41        ctrl-1    断开，机器没有回应
+昨天 22:10        vendor-a  断开
+今天 07:13        vendor-a  连上 hop，来自 203.0.113.1
+今天 12:30        ctrl-0    登录服务没响应
+今天 13:20        vendor-a  bob 开始登录
+今天 14:32        vendor-a  bob 结束登录，用时 1 小时 12 分
+今天 14:35        vendor-a  alice 开始登录
+今天 14:51        vendor-b  alice 生成了接入命令
+今天 14:51        vendor-b  机器执行了接入命令，等你确认

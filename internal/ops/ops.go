@@ -1,22 +1,18 @@
 // Package ops is what can be done to machines and people. The command line and,
 // later, the web pages both go through it.
 //
-// Only the types and signatures are final. The methods are placeholders until
-// step 3 of the plan implements them.
+// Names of machines are taken as people type them, in any case and with or
+// without .hop. by is the ID of the person who asks, 0 for the server itself.
+// Mistakes and refusals come back as the errors in errors.go.
 package ops
 
 import (
 	"context"
-	"errors"
-
-	"golang.org/x/crypto/ssh"
+	"strings"
 
 	"github.com/reorx/hop/internal/hub"
 	"github.com/reorx/hop/internal/store"
 )
-
-// ErrInvalidCode is any invite code that does not work, for whatever reason.
-var ErrInvalidCode = store.ErrInvalidCode
 
 // Live is what ops needs from the hub; see hub.Hub for what the methods promise.
 type Live interface {
@@ -30,43 +26,19 @@ type Live interface {
 var _ Live = (*hub.Hub)(nil)
 
 type Ops struct {
-	store     *store.Store
-	live      Live
-	publicURL string
+	store         *store.Store
+	live          Live
+	publicURL     string
+	expiryChanged chan struct{} // tells Run to look again; holds one token
 }
 
 // New makes an Ops. publicURL is where machines fetch the install script, such
 // as https://hop.example.com, and becomes part of the invite command.
 func New(s *store.Store, live Live, publicURL string) *Ops {
-	return &Ops{store: s, live: live, publicURL: publicURL}
+	return &Ops{store: s, live: live, publicURL: strings.TrimRight(publicURL, "/"), expiryChanged: make(chan struct{}, 1)}
 }
 
-// EnrollRequest is what a machine sends with its invite code. Everything but Key
-// is unverified text from a machine that nobody has checked yet.
-type EnrollRequest struct {
-	Code     string
-	Key      ssh.PublicKey // the handshake proved that the machine holds it
-	RemoteIP string
-	Hostname string
-	OS       string
-	Arch     string
-	HostKeys []string // authorized_keys format
-}
-
-type EnrollResult struct {
-	Name      string
-	User      string
-	CheckCode string
-	LoginKeys []string // authorized_keys lines, with the comment hop:name
-}
-
-// Enroll registers a machine. It returns ErrInvalidCode if the code does not work.
-func (o *Ops) Enroll(ctx context.Context, r EnrollRequest) (EnrollResult, error) {
-	return EnrollResult{}, errors.New("enroll is not implemented yet")
-}
-
-// Run revokes machines when they expire and cleans up once a day, until ctx ends.
-func (o *Ops) Run(ctx context.Context) error {
-	<-ctx.Done()
-	return nil
+// Events returns the newest first.
+func (o *Ops) Events(ctx context.Context, f store.EventFilter) ([]store.Event, error) {
+	return o.store.Events(ctx, f)
 }

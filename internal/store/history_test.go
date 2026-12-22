@@ -96,6 +96,9 @@ func TestEvents(t *testing.T) {
 	if got, want := kinds(EventFilter{Machine: "vendor-a", Limit: 3}), []string{EventInvited, EventRevoked, EventSSHDUp}; !slices.Equal(got, want) {
 		t.Errorf("after replacing vendor-a: %v, want %v", got, want)
 	}
+	if got, want := kinds(EventFilter{MachineID: a.ID, Limit: 2}), []string{EventRevoked, EventSSHDUp}; !slices.Equal(got, want) {
+		t.Errorf("of the first vendor-a only: %v, want %v", got, want)
+	}
 }
 
 func TestRecoverEndsWhatTheLastRunLeftOpen(t *testing.T) {
@@ -197,6 +200,23 @@ func TestCleanupDeletesOnlyWhatIsOlderThanAYear(t *testing.T) {
 	}
 	if len(must(s.ListMachines(ctx, true))) != 1 || len(must(s.ListPeople(ctx))) != 1 {
 		t.Error("cleanup touched machines or people")
+	}
+}
+
+func TestCleanupKeepsTheLatestPresenceOfEachMachine(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	a, b := activeMachine(t, s, "a", 1), activeMachine(t, s, "b", 2)
+	for _, id := range []int64{a.ID, a.ID, b.ID} {
+		p := must(s.StartPresence(ctx, id, "", t0))
+		check(t, s.EndPresence(ctx, p, ReasonClosed, t0.Add(time.Duration(p)*time.Hour)))
+	}
+	before := must(s.LastOffline(ctx))
+	check(t, s.Cleanup(ctx, t0.AddDate(5, 0, 0)))
+	if got := must(s.LastOffline(ctx)); len(got) != 2 || !got[a.ID].Equal(before[a.ID]) || !got[b.ID].Equal(before[b.ID]) {
+		t.Errorf("last offline %v, before the cleanup %v", got, before)
+	}
+	if n := len(must(s.Presence(ctx, a.ID))); n != 1 {
+		t.Errorf("%d presence rows of a are left, want 1", n)
 	}
 }
 

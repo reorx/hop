@@ -1,0 +1,3 @@
+$ ssh hop known-hosts
+[stderr]
+还没有放行的机器，所以没有主机密钥。

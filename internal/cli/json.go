@@ -1,0 +1,141 @@
+package cli
+
+import (
+	"maps"
+	"strings"
+	"time"
+
+	"github.com/reorx/hop/internal/ops"
+	"github.com/reorx/hop/internal/store"
+)
+
+// These types are the promise of --json: fields may be added, never changed.
+
+type jsonShow struct {
+	Machine jsonMachine `json:"machine"`
+	Events  []jsonEvent `json:"events"`
+}
+
+type jsonMachine struct {
+	Name      string        `json:"name"`
+	Status    string        `json:"status"` // invited pending connecting online unresponsive offline revoked
+	Since     time.Time     `json:"since"`
+	Group     string        `json:"group,omitempty"`
+	Note      string        `json:"note,omitempty"`
+	Mode      string        `json:"mode"` // dial
+	User      string        `json:"user"`
+	ExpiresAt *time.Time    `json:"expires_at,omitempty"`
+	SSHD      *jsonSSHD     `json:"sshd,omitempty"`
+	Sessions  []jsonSession `json:"sessions"`
+	System    *jsonSystem   `json:"system,omitempty"`
+
+	InviteExpiresAt *time.Time `json:"invite_expires_at,omitempty"` // only while invited
+}
+
+type jsonSSHD struct {
+	OK        bool      `json:"ok"`
+	HostKeyOK bool      `json:"host_key_ok"`
+	Refused   string    `json:"refused,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+type jsonSession struct {
+	Person    string    `json:"person"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+type jsonSystem struct {
+	Hostname string `json:"hostname,omitempty"`
+	OS       string `json:"os,omitempty"`
+	Arch     string `json:"arch,omitempty"`
+	IP       string `json:"ip,omitempty"`
+}
+
+type jsonEvent struct {
+	At      time.Time      `json:"at"`
+	Kind    string         `json:"kind"`
+	Machine string         `json:"machine,omitempty"`
+	Person  string         `json:"person,omitempty"`
+	Detail  map[string]any `json:"detail,omitempty"`
+}
+
+type jsonPerson struct {
+	Name      string          `json:"name"`
+	CreatedAt time.Time       `json:"created_at"`
+	Keys      []jsonPersonKey `json:"keys"`
+}
+
+type jsonPersonKey struct {
+	Fingerprint string     `json:"fingerprint"`
+	Type        string     `json:"type"`
+	Comment     string     `json:"comment,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+}
+
+// jsonTime is in UTC and whole seconds, the only form that fromdate of jq reads.
+func jsonTime(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+
+func jsonTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	return new(jsonTime(*t))
+}
+
+func machineToJSON(m ops.Machine) jsonMachine {
+	j := jsonMachine{
+		Name: m.Name, Status: string(m.State), Since: jsonTime(m.Since), Group: m.Group, Note: m.Note, Mode: "dial", User: m.LoginUser,
+		ExpiresAt: jsonTimePtr(m.ExpiresAt), Sessions: []jsonSession{},
+	}
+	if c := m.Check; c != nil {
+		j.SSHD = &jsonSSHD{c.OK, c.HostKeyOK, c.Refused, jsonTime(c.At)}
+	}
+	for _, l := range m.Logins {
+		j.Sessions = append(j.Sessions, jsonSession{l.Person, jsonTime(l.StartedAt)})
+	}
+	if m.EnrolledAt != nil {
+		j.System = &jsonSystem{m.Hostname, m.OS, m.Arch, m.IP}
+	}
+	if m.State == ops.StateInvited {
+		j.InviteExpiresAt = jsonTimePtr(m.InviteExpiresAt)
+	}
+	return j
+}
+
+func eventsToJSON(events []store.Event) []jsonEvent {
+	out := []jsonEvent{}
+	for _, e := range events {
+		out = append(out, jsonEvent{jsonTime(e.At), e.Kind, e.Machine, e.Person, detailToJSON(e.Detail)})
+	}
+	return out
+}
+
+// detailToJSON gives the times in a detail, all named …_at, the form of the others.
+func detailToJSON(detail map[string]any) map[string]any {
+	detail = maps.Clone(detail)
+	for key, value := range detail {
+		s, _ := value.(string)
+		if t, err := time.Parse(time.RFC3339, s); err == nil && strings.HasSuffix(key, "_at") {
+			detail[key] = jsonTime(t)
+		}
+	}
+	return detail
+}
+
+func peopleToJSON(people []store.Person) []jsonPerson {
+	out := []jsonPerson{}
+	for _, p := range people {
+		j := jsonPerson{p.Name, jsonTime(p.CreatedAt), []jsonPersonKey{}}
+		for _, k := range p.Keys {
+			j.Keys = append(j.Keys, jsonPersonKey{k.Fingerprint, keyType(k), k.Comment, jsonTime(k.CreatedAt), jsonTimePtr(k.LastUsedAt)})
+		}
+		out = append(out, j)
+	}
+	return out
+}
+
+func keyType(k store.PersonKey) string {
+	name, _, _ := strings.Cut(k.PublicKey, " ")
+	return name
+}

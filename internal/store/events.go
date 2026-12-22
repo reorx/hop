@@ -20,7 +20,7 @@ const (
 
 	EventOnline         = "online"           // * ip
 	EventOffline        = "offline"          // * reason
-	EventSSHDDown       = "sshd_down"        //
+	EventSSHDDown       = "sshd_down"        // refused if it is running but turned the check away: what it said
 	EventSSHDUp         = "sshd_up"          //
 	EventHostKeyChanged = "host_key_changed" // fingerprint of the key it has now
 	EventKeyReused      = "key_reused"       // ip of the connection that was turned away
@@ -83,9 +83,10 @@ func idOrNull(id int64) any {
 
 // EventFilter selects events. The zero value selects all.
 type EventFilter struct {
-	Machine string    // of every machine that ever had this name
-	Since   time.Time // at this time or later
-	Limit   int       // only the newest ones
+	Machine   string    // of every machine that ever had this name
+	MachineID int64     // of this machine only
+	Since     time.Time // at this time or later
+	Limit     int       // only the newest ones
 }
 
 // Events returns the newest first.
@@ -97,8 +98,8 @@ func (s *Store) Events(ctx context.Context, f EventFilter) ([]Event, error) {
 	return collect(ctx, s.db, scanEvent, `
 SELECT e.at, e.kind, COALESCE(m.name, ''), COALESCE(p.name, ''), e.detail
 FROM events e LEFT JOIN machines m ON m.id = e.machine_id LEFT JOIN people p ON p.id = e.person_id
-WHERE (?1 = '' OR m.name = ?1) AND e.at >= ?2
-ORDER BY e.at DESC, e.id DESC LIMIT ?3`, f.Machine, formatTime(f.Since), limit)
+WHERE (?1 = '' OR m.name = ?1) AND (?2 = 0 OR e.machine_id = ?2) AND e.at >= ?3
+ORDER BY e.at DESC, e.id DESC LIMIT ?4`, f.Machine, f.MachineID, formatTime(f.Since), limit)
 }
 
 func scanEvent(rows *sql.Rows) (e Event, err error) {
