@@ -90,6 +90,7 @@ func (o *Ops) RemovePerson(ctx context.Context, by int64, name string) (RemovedP
 	if err := o.store.RemovePerson(ctx, p.ID, by, time.Now()); err != nil {
 		return RemovedPerson{}, err
 	}
+	o.webLinks.dropPerson(p.ID)
 	o.live.DropPerson(p.ID)
 	return removed, nil
 }

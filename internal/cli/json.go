@@ -73,6 +73,11 @@ type jsonPersonKey struct {
 	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
 }
 
+type jsonWebLink struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 // jsonTime is in UTC and whole seconds, the only form that fromdate of jq reads.
 func jsonTime(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 

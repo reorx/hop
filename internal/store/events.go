@@ -29,6 +29,8 @@ const (
 	EventLogout = "logout" // * reason, started_at, bytes_up, bytes_down (the last two missing after a crash)
 	EventKicked = "kicked" // count of sessions ended
 
+	EventWebLogin = "web_login" // * ip
+
 	EventPersonAdded    = "person_added"     // * name, fingerprint
 	EventPersonKeyAdded = "person_key_added" // * name, fingerprint
 	EventPersonRemoved  = "person_removed"   // * name

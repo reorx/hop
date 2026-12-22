@@ -146,6 +146,8 @@ func Event(e store.Event) string {
 		return who + "结束登录，用时 " + Span(e.At.Sub(started))
 	case store.EventKicked:
 		return fmt.Sprintf("%s断开了 %v 个登录", who, e.Detail["count"])
+	case store.EventWebLogin:
+		return who + "登录了网页"
 	case store.EventPersonAdded:
 		return who + "加入了 " + name
 	case store.EventPersonKeyAdded:

@@ -85,4 +85,21 @@ CREATE TABLE meta (
 	value TEXT NOT NULL
 ) STRICT;
 `,
+	`
+CREATE TABLE web_sessions (
+	id           INTEGER PRIMARY KEY,
+	token_hash   TEXT NOT NULL UNIQUE,
+	person_id    INTEGER NOT NULL REFERENCES people(id),
+	created_at   TEXT NOT NULL,
+	last_used_at TEXT NOT NULL,
+	remote_ip    TEXT NOT NULL DEFAULT '',
+	user_agent   TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX web_sessions_person ON web_sessions(person_id);
+
+-- For the timelines, which are drawn again every few seconds. The condition of a
+-- query must be written exactly like this for SQLite to use the index.
+CREATE INDEX events_sshd ON events(machine_id, at, id, kind) WHERE kind IN ('sshd_down', 'sshd_up');
+CREATE INDEX events_started ON events(at) WHERE kind = 'started';
+`,
 }

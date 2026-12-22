@@ -45,6 +45,7 @@ var flagValues = map[string]string{
 var flagHelp = map[string]string{
 	"all":   "--all            连同已吊销的机器",
 	"json":  "--json           输出 JSON，给程序用",
+	"qr":    "--qr             连同二维码一起输出，用手机扫",
 	"group": "--group 组       分组，不能有空格。写 - 是没有分组",
 	"until": "--until 日期     到期日，例如 2027-03-31，当天结束时自动吊销。写 never 是一直有效",
 	"user":  "--user 用户      登录这台机器用哪个用户，默认 root。机器禁止 root 登录时用",
@@ -93,6 +94,8 @@ func init() { // not an initializer, because the help refers back to sections
 				about: "输出所有人的公钥，每行一把，可以直接写进机器的 authorized_keys。"},
 		}},
 		{sectionOther, []*command{
+			{name: "web", flags: []string{"qr", "json"}, usage: "[--qr]", summary: "取得登录网页的链接", run: (*CLI).web,
+				about: "输出一个登录网页的链接，5 分钟内有效，只能用一次。在 Mac 上可以直接打开浏览器：\n  open \"$(ssh hop web)\"\n要在手机上用，加上 --qr，再用手机扫屏幕上的二维码。"},
 			{name: "help", params: []string{"命令"}, most: 1, rest: true, usage: "[命令]", summary: "显示用法", run: (*CLI).help},
 			{name: "version", summary: "显示 hop 的版本号", run: (*CLI).version},
 		}},
@@ -196,7 +199,7 @@ func helpText() string {
 		b.WriteString("\n" + s.title + "\n" + strings.Join(lines[:n], ""))
 		lines = lines[n:]
 	}
-	b.WriteString("\n登录机器：ssh 名字.hop\n查看一个命令的用法：ssh hop help 命令\nls、show、log、person ls 加上 --json 就输出 JSON，给程序用。\n")
+	b.WriteString("\n登录机器：ssh 名字.hop\n查看一个命令的用法：ssh hop help 命令\nls、show、log、person ls、web 加上 --json 就输出 JSON，给程序用。\n")
 	return b.String()
 }
 

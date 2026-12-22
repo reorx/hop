@@ -83,10 +83,15 @@ func Open(c Config, on Listeners) (_ *Server, err error) {
 	}
 	h := hub.New(st, sshd.ReadHostKey)
 	o := ops.New(st, h, url)
+	web, err := httpd.Handler(httpd.Config{Script: script, Ping: st.Ping, Ops: o, PublicURL: url, Address: c.Address, HostKey: hostKey.PublicKey()})
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
 	return &Server{
 		Store: st, Hub: h, Ops: o, on: on,
 		sshd: sshd.New(sshd.Config{HostKey: hostKey, Store: st, Hub: h, RunCommand: cli.New(o).Run, Enroller: o}),
-		http: httpd.Handler(httpd.Config{Script: script, Ping: st.Ping}),
+		http: web,
 	}, nil
 }
 

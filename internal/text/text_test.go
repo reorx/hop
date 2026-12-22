@@ -115,6 +115,7 @@ func TestEvent(t *testing.T) {
 		{store.EventLogout, "alice", map[string]any{"started_at": "2026-12-22T05:48:00.000Z"}, "alice 结束登录，用时 1 小时 12 分"},
 		{store.EventLogout, "alice", nil, "alice 结束登录"},
 		{store.EventKicked, "alice", map[string]any{"count": 2.0}, "alice 断开了 2 个登录"},
+		{store.EventWebLogin, "alice", map[string]any{"ip": "192.0.2.1"}, "alice 登录了网页"},
 		{store.EventPersonAdded, "alice", map[string]any{"name": "bob"}, "alice 加入了 bob"},
 		{store.EventPersonAdded, "", map[string]any{"name": "bob"}, "在服务器上加入了 bob"},
 		{store.EventPersonKeyAdded, "alice", map[string]any{"name": "bob"}, "alice 给 bob 加了一把公钥"},
@@ -135,7 +136,7 @@ func TestEveryKindHasASentence(t *testing.T) {
 	for _, kind := range []string{
 		store.EventInvited, store.EventEnrolled, store.EventCodeMismatch, store.EventConfirmed, store.EventRefused, store.EventUpdated,
 		store.EventRevoked, store.EventExpired, store.EventOnline, store.EventOffline, store.EventSSHDDown, store.EventSSHDUp,
-		store.EventHostKeyChanged, store.EventKeyReused, store.EventLogin, store.EventLogout, store.EventKicked,
+		store.EventHostKeyChanged, store.EventKeyReused, store.EventLogin, store.EventLogout, store.EventKicked, store.EventWebLogin,
 		store.EventPersonAdded, store.EventPersonKeyAdded, store.EventPersonRemoved, store.EventStarted, store.EventStopped,
 	} {
 		if got := Event(store.Event{Kind: kind}); strings.Contains(got, "_") || got == kind {

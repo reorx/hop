@@ -32,9 +32,10 @@ vendor-b   等你确认         今天 14:51 登记     -       2027-01-31
   keys                      输出所有人的公钥，用来补装到已接入的机器上
 
 其他
+  web [--qr]                取得登录网页的链接
   help [命令]               显示用法
   version                   显示 hop 的版本号
 
 登录机器：ssh 名字.hop
 查看一个命令的用法：ssh hop help 命令
-ls、show、log、person ls 加上 --json 就输出 JSON，给程序用。
+ls、show、log、person ls、web 加上 --json 就输出 JSON，给程序用。

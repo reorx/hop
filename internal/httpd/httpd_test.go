@@ -23,8 +23,13 @@ func request(h http.Handler, method, path string) *httptest.ResponseRecorder {
 
 func healthy(context.Context) error { return nil }
 
+func handlerFor(c Config) http.Handler {
+	c.PublicURL, c.HostKey = "https://hop.example.com", testKey(250)
+	return must(Handler(c))
+}
+
 func TestScript(t *testing.T) {
-	h := Handler(Config{Script: []byte("#!/bin/bash\necho 你好\n"), Ping: healthy})
+	h := handlerFor(Config{Script: []byte("#!/bin/bash\necho 你好\n"), Ping: healthy})
 	w := request(h, "GET", "/install.sh")
 	if w.Code != 200 || w.Body.String() != "#!/bin/bash\necho 你好\n" ||
 		w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" {
@@ -34,7 +39,7 @@ func TestScript(t *testing.T) {
 		method, path string
 		want         int
 	}{
-		{"HEAD", "/install.sh", 200}, {"POST", "/install.sh", 405}, {"GET", "/", 404}, {"GET", "/install.sh/", 404}, {"POST", "/healthz", 405},
+		{"HEAD", "/install.sh", 200}, {"POST", "/install.sh", 401}, {"GET", "/", 401}, {"GET", "/install.sh/", 401}, {"POST", "/healthz", 401},
 	} {
 		if w := request(h, c.method, c.path); w.Code != c.want {
 			t.Errorf("%s %s: %d, want %d", c.method, c.path, w.Code, c.want)
@@ -52,7 +57,7 @@ func TestHealth(t *testing.T) {
 		{"works", healthy, 200, "ok"},
 		{"broken", func(context.Context) error { return errors.New("disk I/O error: /secret/path") }, 503, "database unavailable"},
 	} {
-		w := request(Handler(Config{Ping: c.ping}), "GET", "/healthz")
+		w := request(handlerFor(Config{Ping: c.ping}), "GET", "/healthz")
 		var got map[string]string
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != c.code || got["status"] != c.status || got["version"] != version.Version {
 			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
@@ -68,7 +73,7 @@ func TestStuckDatabaseIsUnavailable(t *testing.T) {
 		t.Skip("takes 5 seconds")
 	}
 	t.Parallel()
-	w := request(Handler(Config{Ping: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}), "GET", "/healthz")
+	w := request(handlerFor(Config{Ping: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}), "GET", "/healthz")
 	if w.Code != 503 {
 		t.Errorf("%d", w.Code)
 	}
@@ -81,7 +86,7 @@ func TestServe(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, Handler(Config{Script: []byte("hello"), Ping: healthy})) }()
+	go func() { done <- Serve(ctx, ln, handlerFor(Config{Script: []byte("hello"), Ping: healthy})) }()
 	r, err := http.Get("http://" + ln.Addr().String() + "/install.sh")
 	if err != nil {
 		t.Fatal(err)

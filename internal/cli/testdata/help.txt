@@ -26,12 +26,13 @@ $ ssh hop help
   keys                      输出所有人的公钥，用来补装到已接入的机器上
 
 其他
+  web [--qr]                取得登录网页的链接
   help [命令]               显示用法
   version                   显示 hop 的版本号
 
 登录机器：ssh 名字.hop
 查看一个命令的用法：ssh hop help 命令
-ls、show、log、person ls 加上 --json 就输出 JSON，给程序用。
+ls、show、log、person ls、web 加上 --json 就输出 JSON，给程序用。
 
 $ ssh hop version
 dev
@@ -142,6 +143,17 @@ $ ssh hop help keys
 用法：ssh hop keys
 
 输出所有人的公钥，每行一把，可以直接写进机器的 authorized_keys。
+
+$ ssh hop help web
+用法：ssh hop web [--qr] [--json]
+
+输出一个登录网页的链接，5 分钟内有效，只能用一次。在 Mac 上可以直接打开浏览器：
+  open "$(ssh hop web)"
+要在手机上用，加上 --qr，再用手机扫屏幕上的二维码。
+
+选项：
+  --qr             连同二维码一起输出，用手机扫
+  --json           输出 JSON，给程序用
 
 $ ssh hop help help
 用法：ssh hop help [命令]

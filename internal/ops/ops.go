@@ -1,5 +1,5 @@
-// Package ops is what can be done to machines and people. The command line and,
-// later, the web pages both go through it.
+// Package ops is what can be done to machines and people. The command line and
+// the web pages both go through it.
 //
 // Names of machines are taken as people type them, in any case and with or
 // without .hop. by is the ID of the person who asks, 0 for the server itself.
@@ -30,10 +30,12 @@ type Ops struct {
 	live          Live
 	publicURL     string
 	expiryChanged chan struct{} // tells Run to look again; holds one token
+	webLinks      webLinks
 }
 
-// New makes an Ops. publicURL is where machines fetch the install script, such
-// as https://hop.example.com, and becomes part of the invite command.
+// New makes an Ops. publicURL is where the web pages and the install script are,
+// such as https://hop.example.com. It becomes part of the invite command and of
+// the links that log in to the web pages.
 func New(s *store.Store, live Live, publicURL string) *Ops {
 	return &Ops{store: s, live: live, publicURL: strings.TrimRight(publicURL, "/"), expiryChanged: make(chan struct{}, 1)}
 }

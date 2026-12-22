@@ -1,0 +1,28 @@
+$ ssh hop web
+https://hop.example.com/login#cVd4Jm2sTqYp7LkXw9RbNf0ZhGe5UaCi8OoE1yMtKxQ
+[stderr]
+在浏览器里打开上面的链接就登录了。5 分钟内有效，只能用一次，不要发给别人。
+
+$ ssh hop web --json
+{
+  "url": "https://hop.example.com/login#cVd4Jm2sTqYp7LkXw9RbNf0ZhGe5UaCi8OoE1yMtKxQ",
+  "expires_at": "2026-12-22T07:05:00Z"
+}
+
+$ ssh hop web --qr --json
+{
+  "error": {
+    "code": "usage",
+    "message": "--qr 和 --json 不能一起用"
+  }
+}
+[stderr]
+--qr 和 --json 不能一起用
+查看用法：ssh hop help web
+[exit 2]
+
+$ ssh hop web alice
+[stderr]
+多余的内容：alice
+查看用法：ssh hop help web
+[exit 2]

@@ -36,7 +36,7 @@ const (
 // Every flag means the same in all commands that have it, so a line can be taken
 // apart without knowing the command.
 var flagKinds = map[string]flagKind{
-	"all": alone, "json": alone, "help": alone,
+	"all": alone, "json": alone, "qr": alone, "help": alone,
 	"group": oneWord, "until": oneWord, "user": oneWord, "since": oneWord,
 	"note": allRest,
 }

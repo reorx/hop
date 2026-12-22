@@ -264,12 +264,16 @@ func (s *scene) sayWith(line, shown, stdin string) {
 	}
 }
 
-var randomCode = regexp.MustCompile(`bash -s -- [A-Z2-9]{4}-[A-Z2-9]{4}`)
+var (
+	randomCode  = regexp.MustCompile(`bash -s -- [A-Z2-9]{4}-[A-Z2-9]{4}`)
+	randomLogin = regexp.MustCompile(`/login#[A-Za-z0-9_-]{43}`)
+)
 
 // golden compares the transcript with testdata/<name>.txt.
 func (s *scene) golden(name string) {
 	s.t.Helper()
 	got := randomCode.ReplaceAllString(s.transcript.String(), "bash -s -- 7F3K-92QD")
+	got = randomLogin.ReplaceAllString(got, "/login#cVd4Jm2sTqYp7LkXw9RbNf0ZhGe5UaCi8OoE1yMtKxQ")
 	s.transcript.Reset()
 	path := filepath.Join("testdata", name+".txt")
 	if *update {

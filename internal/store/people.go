@@ -107,15 +107,18 @@ func putPerson(ctx context.Context, tx *sql.Tx, name string, at time.Time) (id i
 	return id, EventPersonKeyAdded, err
 }
 
-// RemovePerson deletes a person's keys and keeps the name for the history.
+// RemovePerson deletes a person's keys, logs them out of the web pages and keeps
+// the name for the history.
 func (s *Store) RemovePerson(ctx context.Context, id, by int64, at time.Time) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		p, err := first(people(ctx, tx, "p.id = ?", id))
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM person_keys WHERE person_id = ?", id); err != nil {
-			return err
+		for _, table := range []string{"person_keys", "web_sessions"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE person_id = ?", id); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE people SET removed_at = ? WHERE id = ?", formatTime(at), id); err != nil {
 			return err
