@@ -241,7 +241,10 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
 - `Timeline` 的规则：
   - `confirmed_at` 之前是 `unknown`。`presence` 的区间是 `online`，没有结束时间的算到现在，其余是 `offline`。
   - `online` 区间内，从 `sshd_down` 到下一条 `sshd_up` 或这次连接结束，是 `unresponsive`。窗口开始之前的最后一条也要查，否则一直没响应的机器会画成正常。
-  - 以 `server_stop` 结束的 `presence`，到下一条 `started` 事件之间是 `unknown`。如果机器在 `started` 之后 2 分钟内连回，整段当作一直连着。
+  - hop 停止到下一条 `started` 之间是 `unknown`，不管停止时机器连着还是离线。`started` 之后 2 分钟内连上的，从 `started` 起算 `online`，否则从 `started` 起算 `offline`。有两种情况中间不留空白：
+    - 停止时连着，从停止算起 2 分钟内就连回：整段算 `online`。
+    - 停止时离线，`started` 之后 2 分钟内也没连上：一直算 `offline`。状态后面的“… 起”从最初离线时算，两处要对得上。
+  - 停止的时间取 `stopped` 事件；崩溃时没有这条，取启动时补写的 `server_stop` 的时间；两样都没有，就当作没停过。两次停止之间运行不到 2 分钟的，并成一次，机器来不及连回来。
   - 一次查出所有机器，不逐台查询。
 - 凭证和登录状态都用 32 字节随机数，base64url 编码。
 - `text.Event` 加上 `web_login`：“alice 登录了网页”。
@@ -290,7 +293,7 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
 | 1、2、3 | 1 | `httptest`：遍历整张路由表，没登录全部 401 且响应里没有任何机器名、人名；链接用两次、过期（假时间）；移除人后同一个 cookie 立刻 401；端到端用真实 ssh 取链接再换登录状态 |
 | 4 | 3 | 同一个操作分别用 `ssh hop` 和 HTTP 做一遍，比对写下的事件；再在浏览器里走一遍 |
 | 5 | 3 | 对不上时检查响应全文不含正确的核对码 |
-| 6 | 2 | `Timeline` 的属性测试，固定种子：任意的 `presence` 和事件，结果首尾相接、不重叠、总长等于窗口、`online` 与 `unresponsive` 的总长等于连接时长。另有例子覆盖：跨天、正在连着、窗口开始前就没响应、hop 停了 1 分钟和 1 小时 |
+| 6 | 2 | `Timeline` 的属性测试，固定种子：任意的 `presence` 和事件，包括崩溃和接连重启，结果首尾相接、不重叠、总长等于窗口、`online` 与 `unresponsive` 的总长等于连接时长加上 hop 停止前后算作连着的几段。另有例子覆盖：跨天、正在连着、窗口开始前就没响应；hop 停 1 分钟和 1 小时，停止时连着和离线的机器各一台 |
 | 7、8 | 4 | 浏览器里停掉再启动 hop；填到一半等两次更新 |
 | 9 | 1、3 | 带跨站请求头的写操作被拒绝；名字、备注、注释放入 `<script>`、引号和 `</svg>`，解析返回的页面，确认没有多出元素 |
 | 10 | 5 | 390 和 1360 两种宽度、深浅两色，和原型的截图并排比对 |
