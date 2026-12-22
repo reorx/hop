@@ -42,12 +42,14 @@ type Config struct {
 	Hub     *hub.Hub
 	// RunCommand runs ssh hop <command> and returns its exit code; it is cli.CLI.Run.
 	RunCommand func(ctx context.Context, r cli.Request) int
+	Enroller   Enroller
 }
 
 type Server struct {
 	Config
-	ssh  *ssh.ServerConfig
-	gate gate
+	ssh       *ssh.ServerConfig
+	gate      gate
+	enrolling rateLimit
 
 	mu       sync.Mutex
 	conns    map[net.Conn]struct{}
@@ -118,22 +120,28 @@ func (s *Server) Close() {
 	s.handlers.Wait()
 }
 
-// handle calls leave as soon as it is known who conn belongs to.
+// handle calls leave as soon as it is known who conn belongs to. That is never
+// the case for an enrolling machine, whose key can be any.
 func (s *Server) handle(ctx context.Context, conn net.Conn, leave func()) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	defer leave()
 	sc, chans, reqs, err := ssh.NewServerConn(conn, s.ssh)
-	leave()
 	if err != nil {
 		slog.Info("connection refused", "ip", remoteIP(conn.RemoteAddr()), "error", err)
 		return
 	}
 	defer sc.Close()
-	conn.SetDeadline(time.Time{})
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() { sc.Wait(); cancel() }()
+	if roleOf(sc.Permissions) == roleEnroll {
+		conn.SetDeadline(time.Now().Add(enrollTimeout))
+		s.serveEnroll(ctx, sc, chans, reqs, enrollKey(sc.Permissions))
+		return
+	}
+	leave()
+	conn.SetDeadline(time.Time{})
 	who := identityOf(sc.Permissions)
 	if who.role == roleMachine {
 		s.serveMachine(ctx, sc, chans, reqs, who)
@@ -147,7 +155,10 @@ type role string
 const (
 	roleMachine role = "machine"
 	rolePerson  role = "person"
+	roleEnroll  role = "enroll" // see enrollPermissions
 )
+
+func roleOf(p *ssh.Permissions) role { return role(p.Extensions["hop-role"]) }
 
 // identity is who a connection belongs to. It travels in the permissions that
 // the SSH library returns for the key that was proved, not merely offered.
@@ -168,7 +179,7 @@ func identityOf(p *ssh.Permissions) identity {
 	if err != nil {
 		panic("sshd: permissions without an identity") // written by permissions above
 	}
-	return identity{role: role(p.Extensions["hop-role"]), id: id, fingerprint: p.Extensions["hop-fingerprint"]}
+	return identity{role: roleOf(p), id: id, fingerprint: p.Extensions["hop-fingerprint"]}
 }
 
 // identify looks a key up. It must not change anything: it is also called for
@@ -177,7 +188,10 @@ func (s *Server) identify(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissio
 	ctx, fingerprint := context.Background(), ssh.FingerprintSHA256(key)
 	switch c.User() {
 	case userEnroll:
-		return nil, errors.New("enrolling is not possible yet")
+		if _, ok := key.(*ssh.Certificate); ok {
+			return nil, errors.New("a certificate cannot enroll")
+		}
+		return enrollPermissions(key), nil
 	case userMachine:
 		m, err := s.Store.MachineByFingerprint(ctx, fingerprint)
 		if errors.Is(err, store.ErrNotFound) {

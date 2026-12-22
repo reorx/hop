@@ -85,6 +85,12 @@ func prepare(ctx context.Context, db *sql.DB) error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// Ping tells whether the database can be read.
+func (s *Store) Ping(ctx context.Context) error {
+	var n int
+	return s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM meta").Scan(&n)
+}
+
 // Backup copies the database at src into the new file dst. It works while
 // another process uses src, and does not migrate it: the copy taken before an
 // upgrade has to open with the old program, whichever program makes it.

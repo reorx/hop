@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/pem"
 	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/reorx/hop/internal/install"
 	"github.com/reorx/hop/internal/store"
 )
 
@@ -50,7 +52,8 @@ func (l *silentListener) Addr() net.Addr            { return &net.TCPAddr{} }
 
 func newConfig(t *testing.T) Config {
 	t.Helper()
-	c := Config{Database: filepath.Join(t.TempDir(), "hop.db"), HostKey: filepath.Join(t.TempDir(), "host"), PublicURL: "https://hop.example.com"}
+	c := Config{Database: filepath.Join(t.TempDir(), "hop.db"), HostKey: filepath.Join(t.TempDir(), "host"), PublicURL: "https://hop.example.com/",
+		Address: install.Address{Host: "hop.example.com", Port: 17300}}
 	check(t, must(store.Create(c.Database)).Close())
 	key := must(ssh.MarshalPrivateKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), ""))
 	check(t, os.WriteFile(c.HostKey, pem.EncodeToMemory(key), 0o600))
@@ -60,7 +63,7 @@ func newConfig(t *testing.T) Config {
 // After a crash, whatever was open ends at the last mark.
 func TestMarksThatItIsAlive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := must(Open(newConfig(t), newSilentListener()))
+		s := must(Open(newConfig(t), Listeners{newSilentListener(), newSilentListener()}))
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error)
 		go func() { done <- s.Run(ctx) }()
@@ -82,7 +85,7 @@ func TestMarksThatItIsAlive(t *testing.T) {
 func TestEndsIfAPartFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, l := newConfig(t), newSilentListener()
-		s := must(Open(c, l))
+		s := must(Open(c, Listeners{SSH: l, HTTP: newSilentListener()}))
 		time.AfterFunc(time.Minute, l.close)
 		if err := s.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "SSH server") {
 			t.Errorf("%v", err)
@@ -97,4 +100,28 @@ func TestEndsIfAPartFails(t *testing.T) {
 			t.Errorf("%v", kinds)
 		}
 	})
+}
+
+func TestHTTPShowsWhatIsRunning(t *testing.T) {
+	c := newConfig(t)
+	s := must(Open(c, Listeners{newSilentListener(), newSilentListener()}))
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.http.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w
+	}
+	script := get("/install.sh").Body.String()
+	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(must(readHostKey(c.HostKey)).PublicKey())))
+	for _, want := range []string{"\nsite='https://hop.example.com'\n", "\nhop_known_host='[hop.example.com]:17300 " + key + "'\n"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script has no %q", want)
+		}
+	}
+	if w := get("/healthz"); w.Code != 200 {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	check(t, s.Store.Close())
+	if w := get("/healthz"); w.Code != 503 {
+		t.Errorf("without a database: %d %s", w.Code, w.Body)
+	}
 }

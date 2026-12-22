@@ -1,0 +1,300 @@
+package sshd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/reorx/hop/internal/names"
+	"github.com/reorx/hop/internal/store"
+)
+
+// invite returns the code for a new machine.
+func (w *world) invite(name string) string {
+	w.Helper()
+	code := names.NewInviteCode()
+	must(w.store.Invite(context.Background(), store.Invitation{Name: name, LoginUser: "ubuntu",
+		CodeHash: must(names.HashInviteCode(code)), CodeExpiresAt: time.Now().Add(24 * time.Hour)}, 0, time.Now()))
+	return code
+}
+
+type answer struct {
+	out, err string
+	code     int
+}
+
+// says returns the values that the answer has for key.
+func (a answer) says(key string) (values []string) {
+	for line := range strings.Lines(a.out) {
+		if k, v, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " "); k == key {
+			values = append(values, v)
+		}
+	}
+	return values
+}
+
+// enrollFrom does what the install script does with ssh.
+func (w *world) enrollFrom(ip string, key ssh.Signer, command, input string) (a answer, err error) {
+	w.Helper()
+	client, _, err := w.dial(ip, "enroll", key)
+	if err != nil {
+		return a, err
+	}
+	defer client.Close()
+	return runCommand(client, command, strings.NewReader(input))
+}
+
+func runCommand(client *ssh.Client, command string, input io.Reader) (a answer, err error) {
+	session, err := client.NewSession()
+	if err != nil {
+		return a, err
+	}
+	var out, errOut bytes.Buffer
+	session.Stdin, session.Stdout, session.Stderr = input, &out, &errOut
+	err = session.Run(command)
+	var exit *ssh.ExitError
+	if errors.As(err, &exit) {
+		a.code, err = exit.ExitStatus(), nil
+	}
+	a.out, a.err = out.String(), errOut.String()
+	return a, err
+}
+
+func (w *world) enroll(key ssh.Signer, command, input string) answer {
+	w.Helper()
+	time.Sleep(time.Minute) // for the rate limit
+	a, err := w.enrollFrom("192.0.2.10", key, command, input)
+	check(w.T, err)
+	return a
+}
+
+func report(hostKeys ...ssh.Signer) string {
+	s := "hostname edge-node-01\nos Debian 12\narch x86_64\n"
+	for _, k := range hostKeys {
+		s += "host-key " + string(ssh.MarshalAuthorizedKey(k.PublicKey()))
+	}
+	return s
+}
+
+func TestEnroll(t *testing.T) {
+	inWorld(t, func(w *world) {
+		ctx, alice := context.Background(), newSigner()
+		must(w.store.AddPerson(ctx, "alice", alice.PublicKey(), "", 0, time.Now()))
+		code, key, host1, host2 := w.invite("vendor-b"), newSigner(), newSigner(), newSigner()
+
+		a := w.enroll(key, strings.ToLower(code), report(host1, host2))
+		want := answer{out: fmt.Sprintf("name vendor-b\nuser ubuntu\ncheck %s\nkey %s hop:alice\n",
+			names.CheckCode(key.PublicKey()), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(alice.PublicKey()))))}
+		if a != want {
+			t.Fatalf("got %+v\nwant %+v", a, want)
+		}
+		m := must(w.store.MachineByName(ctx, "vendor-b"))
+		if m.Status != store.StatusPending || m.Fingerprint != ssh.FingerprintSHA256(key.PublicKey()) || m.EnrolledIP != "192.0.2.10" ||
+			m.Hostname != "edge-node-01" || m.OS != "Debian 12" || m.Arch != "x86_64" || len(m.HostKeys) != 2 {
+			t.Errorf("%+v", m)
+		}
+
+		// The answer was lost, and the machine asks again.
+		if again := w.enroll(key, code, report(host1, host2)); again != want {
+			t.Errorf("the second time: %+v", again)
+		}
+		// Somebody else has seen the command.
+		if other := w.enroll(newSigner(), code, report(host1)); other.code != 3 || other.out != "" {
+			t.Errorf("with another key: %+v", other)
+		}
+		if n := len(must(w.store.Events(ctx, store.EventFilter{Machine: "vendor-b"}))); n != 2 {
+			t.Errorf("%d events, want one invited and one enrolled", n)
+		}
+	})
+}
+
+func TestCodesThatDoNotWork(t *testing.T) {
+	inWorld(t, func(w *world) {
+		expired := w.invite("late")
+		time.Sleep(24 * time.Hour)
+		revoked := w.invite("gone")
+		check(t, w.store.Revoke(context.Background(), must(w.store.MachineByName(context.Background(), "gone")).ID, 0, time.Now()))
+		for _, code := range []string{expired, revoked, names.NewInviteCode(), "7F3K", "KEYS", "keys now", "7F3K-92QD; id"} {
+			if a := w.enroll(newSigner(), code, report(newSigner())); a.code != 3 || a.out != "" || a.err == "" {
+				t.Errorf("%q: %+v", code, a)
+			}
+		}
+	})
+}
+
+func TestReportsThatMakeNoSense(t *testing.T) {
+	inWorld(t, func(w *world) {
+		code := w.invite("vendor-b")
+		host := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(newSigner().PublicKey())))
+		complete := "hostname a\nos b\narch c\nhost-key " + host + "\n"
+		for name, input := range map[string]string{
+			"nothing":               "",
+			"no hostname":           strings.Replace(complete, "hostname a\n", "", 1),
+			"no os":                 strings.Replace(complete, "os b\n", "", 1),
+			"no arch":               strings.Replace(complete, "arch c\n", "", 1),
+			"no host key":           "hostname a\nos b\narch c\n",
+			"empty value":           strings.Replace(complete, "os b", "os ", 1),
+			"key without a value":   strings.Replace(complete, "os b", "os", 1),
+			"hostname twice":        complete + "hostname d\n",
+			"os twice":              complete + "os d\n",
+			"arch twice":            complete + "arch d\n",
+			"unknown key":           complete + "color blue\n",
+			"host key is not one":   complete + "host-key ssh-ed25519 AAAA\n",
+			"host key with options": complete + "host-key restrict " + host + "\n",
+			"too many host keys":    complete + strings.Repeat("host-key "+host+"\n", 16),
+			"more than 16 KB":       strings.Replace(complete, "hostname a", "hostname "+strings.Repeat("a", 16<<10), 1),
+			"binary":                "\x00\xff\n",
+		} {
+			if a := w.enroll(newSigner(), code, input); a.code != 2 || a.out != "" || a.err == "" {
+				t.Errorf("%s: %+v", name, a)
+			}
+		}
+		// None of that has used the code up. A last line without an end is fine.
+		if a := w.enroll(newSigner(), code, strings.TrimSuffix(complete, "\n")); a.code != 0 {
+			t.Errorf("%+v", a)
+		}
+	})
+}
+
+// A key that could do both would let the machine act as the person.
+func TestKeyOfAPersonCannotEnroll(t *testing.T) {
+	inWorld(t, func(w *world) {
+		alice := newSigner()
+		must(w.store.AddPerson(context.Background(), "alice", alice.PublicKey(), "", 0, time.Now()))
+		code := w.invite("vendor-b")
+		if a := w.enroll(alice, code, report(newSigner())); a.code != 4 || a.out != "" || a.err == "" {
+			t.Errorf("%+v", a)
+		}
+		_, machine := w.newMachine("vendor-a")
+		if a := w.enroll(machine, code, report(newSigner())); a.code != 4 || strings.Contains(a.err, "vendor-a") {
+			t.Errorf("the key of another machine: %+v", a)
+		}
+		if a := w.enroll(newSigner(), code, report(newSigner())); a.code != 0 {
+			t.Errorf("the code should still work: %+v", a)
+		}
+	})
+}
+
+func TestKeysForRepair(t *testing.T) {
+	inWorld(t, func(w *world) {
+		ctx := context.Background()
+		must(w.store.AddPerson(ctx, "alice", newSigner().PublicKey(), "", 0, time.Now()))
+		must(w.store.AddPerson(ctx, "bob", newSigner().PublicKey(), "", 0, time.Now()))
+		m, key := w.newMachine("vendor-a")
+		a := w.enroll(key, "keys", "")
+		comments := []string{}
+		for _, line := range a.says("key") {
+			comments = append(comments, line[strings.LastIndex(line, " ")+1:])
+		}
+		if a.code != 0 || !slices.Equal(a.says("name"), []string{"vendor-a"}) || !slices.Equal(a.says("user"), []string{"root"}) ||
+			!slices.Equal(comments, []string{"hop:alice", "hop:bob"}) || a.says("check") != nil {
+			t.Errorf("%+v", a)
+		}
+		if a := w.enroll(newSigner(), "keys", ""); a.code != 3 || a.out != "" {
+			t.Errorf("a key that nobody has: %+v", a)
+		}
+		check(t, w.store.Revoke(ctx, m.ID, 0, time.Now()))
+		if a := w.enroll(key, "keys", ""); a.code != 3 || a.out != "" {
+			t.Errorf("a revoked machine: %+v", a)
+		}
+	})
+}
+
+func TestTenEnrollmentsAMinute(t *testing.T) {
+	inWorld(t, func(w *world) {
+		key := newSigner()
+		try := func(ip string) int {
+			a, err := w.enrollFrom(ip, key, "keys", "")
+			check(t, err)
+			return a.code
+		}
+		for i := range 10 {
+			if code := try("192.0.2.10"); code != 3 {
+				t.Fatalf("number %d: exit code %d", i+1, code)
+			}
+			time.Sleep(time.Second)
+		}
+		if code := try("192.0.2.10"); code != 5 {
+			t.Errorf("number 11: exit code %d, want 5", code)
+		}
+		if code := try("192.0.2.11"); code != 3 {
+			t.Errorf("another address: exit code %d", code)
+		}
+		time.Sleep(50 * time.Second) // a minute after the first
+		if code := try("192.0.2.10"); code != 3 {
+			t.Errorf("a minute later: exit code %d", code)
+		}
+		if code := try("192.0.2.10"); code != 5 {
+			t.Errorf("only the first is a minute old: exit code %d", code)
+		}
+	})
+}
+
+func TestEnrollingAllowsNothingElse(t *testing.T) {
+	inWorld(t, func(w *world) {
+		w.online("vendor-a")
+		client, _, err := w.dial("192.0.2.1", "enroll", newSigner())
+		check(t, err)
+		defer client.Close()
+		if _, err := open(client, "vendor-a", 22); err == nil {
+			t.Error("reached a machine")
+		}
+		if requestForward(client, "localhost", 22) {
+			t.Error("got a forward")
+		}
+		if a, err := runCommand(client, "ls", nil); err != nil || a.code != 2 || a.out != "" {
+			t.Errorf("ls: %+v, %v", a, err)
+		}
+		if a, err := runCommand(client, "keys", nil); err == nil {
+			t.Errorf("a second command: %+v", a)
+		}
+	})
+}
+
+// Anybody can log in as enroll, so these connections count as strangers until
+// they are gone, and they have to hurry.
+func TestEnrollingTakesAPlaceAndEnds(t *testing.T) {
+	inWorld(t, func(w *world) {
+		var last *memConn
+		began := time.Now()
+		for range maxWaitingPerSource {
+			_, conn, err := w.dial("192.0.2.1", "enroll", newSigner())
+			check(t, err)
+			last = conn
+		}
+		if _, _, err := w.dial("192.0.2.1", "enroll", newSigner()); err == nil {
+			t.Error("one more than there is room for got in")
+		}
+		for !last.isClosed() && time.Since(began) < time.Minute {
+			time.Sleep(time.Second)
+			synctest.Wait()
+		}
+		if took := time.Since(began); took > 2*handshakeTimeout {
+			t.Errorf("closed after %s", took)
+		}
+		client, _, err := w.dial("192.0.2.1", "enroll", newSigner())
+		check(t, err)
+		client.Close()
+	})
+}
+
+// The code and the keys of people are nobody's business.
+func TestCodesAreNotLogged(t *testing.T) {
+	inWorld(t, func(w *world) {
+		code := w.invite("vendor-b")
+		w.enroll(newSigner(), "WRNG-CDEX", report(newSigner()))
+		w.enroll(newSigner(), code, report(newSigner()))
+		if log := w.log.String(); strings.Contains(log, code) || strings.Contains(log, "WRNG") || !strings.Contains(log, "192.0.2.10") {
+			t.Errorf("%s", log)
+		}
+	})
+}

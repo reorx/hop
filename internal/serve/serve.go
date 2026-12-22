@@ -9,13 +9,17 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/reorx/hop/internal/cli"
+	"github.com/reorx/hop/internal/httpd"
 	"github.com/reorx/hop/internal/hub"
+	"github.com/reorx/hop/internal/install"
 	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/sshd"
 	"github.com/reorx/hop/internal/store"
@@ -28,9 +32,10 @@ const (
 )
 
 type Config struct {
-	Database  string // path
-	HostKey   string // path
-	PublicURL string // see ops.New
+	Database  string          // path
+	HostKey   string          // path
+	Address   install.Address // where machines and people reach hop by SSH
+	PublicURL string          // see ops.New
 }
 
 type Server struct {
@@ -38,20 +43,30 @@ type Server struct {
 	Hub   *hub.Hub
 	Ops   *ops.Ops
 
-	sshd     *sshd.Server
-	listener net.Listener
+	sshd *sshd.Server
+	http http.Handler
+	on   Listeners
 }
 
-// Open gets everything ready to serve on listener, and closes that if it fails.
-// It takes the listener because of what Open does to the history: whoever holds
-// the port is the only hop that is running, see store.Recover.
-func Open(c Config, listener net.Listener) (_ *Server, err error) {
+type Listeners struct{ SSH, HTTP net.Listener }
+
+func (l Listeners) close() { l.SSH.Close(); l.HTTP.Close() }
+
+// Open gets everything ready to serve on the listeners, and closes them if it
+// fails. It takes them because of what Open does to the history: whoever holds
+// the ports is the only hop that is running, see store.Recover.
+func Open(c Config, on Listeners) (_ *Server, err error) {
 	defer func() {
 		if err != nil {
-			listener.Close()
+			on.close()
 		}
 	}()
 	hostKey, err := readHostKey(c.HostKey)
+	if err != nil {
+		return nil, err
+	}
+	url := strings.TrimRight(c.PublicURL, "/")
+	script, err := install.Script(install.Config{Address: c.Address, HostKey: hostKey.PublicKey(), URL: url})
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +82,11 @@ func Open(c Config, listener net.Listener) (_ *Server, err error) {
 		return nil, err
 	}
 	h := hub.New(st, sshd.ReadHostKey)
-	o := ops.New(st, h, c.PublicURL)
+	o := ops.New(st, h, url)
 	return &Server{
-		Store: st, Hub: h, Ops: o, listener: listener,
-		sshd: sshd.New(sshd.Config{HostKey: hostKey, Store: st, Hub: h, RunCommand: cli.New(o).Run}),
+		Store: st, Hub: h, Ops: o, on: on,
+		sshd: sshd.New(sshd.Config{HostKey: hostKey, Store: st, Hub: h, RunCommand: cli.New(o).Run, Enroller: o}),
+		http: httpd.Handler(httpd.Config{Script: script, Ping: st.Ping}),
 	}, nil
 }
 
@@ -99,7 +115,10 @@ func startHistory(st *store.Store) error {
 }
 
 // Addr is where hop listens for SSH.
-func (s *Server) Addr() net.Addr { return s.listener.Addr() }
+func (s *Server) Addr() net.Addr { return s.on.SSH.Addr() }
+
+// HTTPAddr is where hop listens for HTTP.
+func (s *Server) HTTPAddr() net.Addr { return s.on.HTTP.Addr() }
 
 // Run serves until ctx ends or a part of hop fails. Before it disconnects
 // anybody, it records when everything ended.
@@ -107,9 +126,10 @@ func (s *Server) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	parts := map[string]func(context.Context) error{
-		"SSH server": func(ctx context.Context) error { return s.sshd.Serve(ctx, s.listener) },
-		"upkeep":     s.Ops.Run,
-		"last_alive": s.keepMarking,
+		"SSH server":  func(ctx context.Context) error { return s.sshd.Serve(ctx, s.on.SSH) },
+		"HTTP server": func(ctx context.Context) error { return httpd.Serve(ctx, s.on.HTTP, s.http) },
+		"upkeep":      s.Ops.Run,
+		"last_alive":  s.keepMarking,
 	}
 	stopped := make(chan error, len(parts))
 	for name, run := range parts {
@@ -122,7 +142,7 @@ func (s *Server) Run(ctx context.Context) error {
 			stopped <- fmt.Errorf("%s stopped although nobody asked it to: %v", name, err)
 		}()
 	}
-	slog.Info("hop is running", "version", version.Version, "address", s.Addr().String())
+	slog.Info("hop is running", "version", version.Version, "address", s.Addr().String(), "http", s.HTTPAddr().String())
 	err := <-stopped
 	cancel()
 	for range len(parts) - 1 {

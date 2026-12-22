@@ -62,8 +62,9 @@ func TestWhoGetsIn(t *testing.T) {
 			{"expired machine", "machine", expired, false},
 			{"machine waiting for confirmation", "machine", pending, false},
 			{"stranger as machine", "machine", newSigner(), false},
-			{"stranger enrolling", "enroll", newSigner(), false}, // until step 4
-			{"person enrolling", "enroll", alice, false},
+			{"stranger enrolling", "enroll", newSigner(), true},
+			{"person enrolling", "enroll", alice, true}, // but see TestKeyOfAPersonCannotEnroll
+			{"enrolling with a certificate", "enroll", certificate, false},
 		} {
 			client, _, err := w.dial("192.0.2.1", c.user, c.key)
 			if (err == nil) != c.want {

@@ -353,12 +353,20 @@ type Link interface {
 
 **检查 sshd**：连上 2 秒后、之后每 10 分钟、以及 `check` 时执行；没响应期间改为每 1 分钟，恢复后能很快显示出来。sshd 没发版本号、只回一行字就断开时，是它在但暂时拒绝连接：算没响应，原因放进 `Refused`。用登记过的密钥类型去协商，比对主机密钥；不一致时记事件，`ls` 标出“主机密钥和接入时不同”，不阻止登录，由人的 ssh 自己拒绝。检查时接受旧算法，否则老系统会被误报成没响应；这一步不传任何机密。
 
+**`enroll`**
+- 任何人都能以 `enroll` 登录，所以这种连接一直算在“未认证的连接”名额里，握手后最多 20 秒，不管有没有答复都断开。
+- 退出码除了 3，还有：1 是 hop 内部出错，2 是上报的内容不对，4 是这把密钥已经属于某个人或别的机器，5 是一分钟内超过 10 次。只有 1 和没收到答复时，机器不知道自己登记了没有。
+- 上报的内容缺字段、有重复或不认识的字段，都不登记，接入码仍然可用。日志不记接入码。
+
+**`httpd`**：`/install.sh` 用 `text/plain`，方便先在浏览器里看一遍再执行；不许缓存，因为内容跟着 hop 的地址和主机密钥变。`--addr` 的主机只收普通域名和 IP，它会写进 shell、systemd 服务文件和 `known_hosts`。
+
 **`install.sh`**
-- 整个脚本包在一个函数里，最后一行才调用，下载到一半断掉就什么都不执行。脚本是从标准输入读进来的，里面会读标准输入的命令都要接 `</dev/null` 或自己的输入，否则会把脚本剩下的部分吃掉。
-- 前置检查：root、systemd、`curl`、`ssh`、`ssh-keygen`、本机 sshd 端口有监听且允许公钥登录、能连上 `--addr`。任何一项不过就退出，此前不写任何文件。
-- 新密钥先放在 `/etc/hop/` 里按接入码区分的临时位置，登记成功才换成正式的。hop 明确答复接入码无效就删掉，恢复成没动过的样子；连不上或没收到答复就留着，重跑同一条命令时用的还是这把，这样“登记成功但回应丢失”才能得到同样的结果。
-- 登录用户要等登记后才知道。它不存在或者不能用公钥登录时，机器上不留改动，并说明要对方重新生成一条带 `--user` 的命令。
-- 文件：`/etc/hop/`（`id_ed25519`、`known_hosts`）、系统用户 `hop-dial`、`/etc/systemd/system/hop-dial.service`。私钥属于 root，`hop-dial` 只能读。hop 服务端自己的账号叫 `hop`、服务叫 `hop.service`，都不重名：hop 所在的服务器也可能被接入，重名的话 `--uninstall` 会删掉服务端的账号。
+- 整个脚本包在一对花括号里，bash 读完整个才开始执行，下载到一半断掉就什么都不执行。不用“包在函数里、最后一行调用”的写法，因为正好断在 `main` 之后时，会变成不带参数的修复。脚本是从标准输入读进来的，一开始就把标准输入换成 `/dev/null`，免得里面的命令去读它。
+- 前置检查：root、systemd、`ssh`、`ssh-keygen`、本机 sshd 有响应且允许公钥登录、能连上 `--addr`。任何一项不过就退出，此前不写任何文件；缺几项一次全说出来。不检查 `curl`，脚本自己不需要它，根证书太旧时脚本就是用别的方式传过去的。
+- 新密钥先放在 `/etc/hop/` 里按接入码区分的临时位置，登记成功才换成正式的。hop 明确答复接入码无效就删掉，恢复成没动过的样子；连不上或没收到答复就留着，重跑同一条命令时用的还是这把，这样“登记成功但回应丢失”才能得到同样的结果。接入成功后再跑同一条命令，也用现在这把，核对码不变，服务不重启。
+- 登录用户要等登记后才知道。它不存在或者不能用公钥登录时，机器上不留改动，并给出对方该执行的 `refuse` 和 `invite --user` 两条命令。能不能登录看的是 `sshd -T` 的结果（`PermitRootLogin`、`AllowUsers` 等）、登录 shell、家目录和 `authorized_keys` 的权限。
+- 文件：`/etc/hop/`（`id_ed25519`、`known_hosts`、`state`）、系统用户 `hop-dial`、`/etc/systemd/system/hop-dial.service`。`state` 记着机器名、登录用户、接入码的摘要，和脚本自己建的目录、文件，卸载时靠它恢复原样；不记公钥名单。私钥属于 root，`hop-dial` 只能读。hop 服务端自己的账号叫 `hop`、服务叫 `hop.service`，都不重名：hop 所在的服务器也可能被接入，重名的话 `--uninstall` 会删掉服务端的账号。
+- 脚本自己连 hop 时，把密钥复制到 `/run`（内存里）再用，用完就删。`ssh` 不肯用 root 所有、别的组可读的私钥。
 - 系统服务执行的命令，参数和端到端测试共用一个模板。`ssh` 要经 `/usr/bin/env` 启动，原因见「风险与待定」的 SELinux；以后给服务加 `NoNewPrivileges` 之类的限制，也要在开着 SELinux 的系统上重新验证：
   ```
   /usr/bin/env ssh -N -T -F /dev/null -i /etc/hop/id_ed25519 -p PORT
@@ -369,10 +377,14 @@ type Link interface {
       -R 22:127.0.0.1:SSHD_PORT machine@HOST
   ```
   `Restart=always`、`RestartSec=10`、`StartLimitIntervalSec=0`。sshd 没有监听 127.0.0.1 时，转发目标换成它实际监听的地址。
-- 登录公钥追加到登录用户的 `authorized_keys`，行尾注释写 `hop:人名`；已有相同公钥就跳过，卸载时只删带这个注释的行。有 SELinux 时执行 `restorecon`。
-- 修复时用 `enroll` 的 `keys` 取名单：缺的补上，注释是 `hop:人名` 但不在名单里的删掉。取不到或者名单是空的，就不动公钥，并说明原因。
-- `--check` 在 sshd 开着 `PerSourcePenalties`、又没有豁免 127.0.0.1 时给出提示，不算不通过。
-- 卸载时先删公钥和文件，停服务、删用户放在最后，交给 `systemd-run` 执行：经 hop 登录进来卸载时，停服务会切断自己这次登录。
+- sshd 的地址只从 `sshd -T` 取，再连上去确认它发来 `SSH-`。不去找“正在监听的 sshd 进程”：别的穿透工具转发进来的端口也属于 sshd 进程，可能通到另一台机器。
+- Debian 和 Ubuntu 的 sshd 没运行过时没有 `/run/sshd`，`sshd -T` 会报错。脚本临时建一个，用完删掉。
+- 登录公钥追加到登录用户的 `authorized_keys`，行尾注释写 `hop:人名`；已有相同公钥就跳过，卸载时只删带这个注释的行。以登录用户的身份去改，免得他用符号链接让 root 改到别的文件。管理员在行首加的限制（如 `from=`）保留。有 SELinux 时执行 `restorecon`。
+- 修复时用 `enroll` 的 `keys` 取名单：缺的补上，注释是 `hop:人名` 但不在名单里的删掉。取不到或者名单是空的，就不动公钥，并说明原因。hop 不接受这把密钥（已吊销或到期）时，什么都不改。
+- 服务正在运行、内容又有变化时，用 `systemd-run` 延迟 2 秒重启；否则立刻启动。
+- `--check` 在 sshd 开着 `PerSourcePenalties`、又没有豁免 127.0.0.1 时给出提示，不算不通过。还没接入的机器执行 `--check`，说的是接入的条件够不够。
+- 卸载时先删公钥和文件，停服务、删用户放在最后，交给 `systemd-run` 执行：经 hop 登录进来卸载时，停服务会切断自己这次登录。这条命令必须写成一行：systemd 239（AlmaLinux 8）在 `daemon-reload` 之后读不回带换行的命令，会一直卡在错误状态，下次卸载就失败。
+- 卸载不能指望东西都还在：服务文件被人手工删掉后，`systemctl disable --now` 既不停服务也不删开机启动的链接，开着 SELinux 时还要先 `daemon-reload` 才停得掉；`sshd` 的配置有错时，`sshd -T` 说不出公钥文件在哪，就用默认的 `.ssh/authorized_keys`。
 
 **`hop serve` 退出**：收到 SIGTERM 后写好 `presence` 和 `sessions` 的结束时间再关连接。
 
@@ -447,7 +459,7 @@ func cli.New(o *ops.Ops) *cli.CLI
 - [x] **1. 骨架、名字规则、存储**：`go.mod`（`github.com/reorx/hop`）、`mise.toml`、`Makefile`、版本号注入；`names`，带属性测试；`store` 的表结构、迁移、权限、启动时补结束时间；`hop init`、`backup`、`version`；包之间的接口
 - [x] **2. 接线**：`hub`，用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争；`sshd` 和端到端测试框架，用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝；检查 sshd；`hop serve`
 - [x] **3. 操作和命令**：`ops` 和 `cli` 的全部命令，文本和 JSON 输出，命令行拆分带属性测试；到期、清理；`hop person add`
-- [ ] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载
+- [x] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载
 - [ ] **5. 交付**：`README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明、`deploy/hop.service.example`、`make dist`；照着部署说明在全新的虚拟机上从零部署一遍，逐条过验收标准
 - [ ] **6. 上线**：在部署方的环境上线并完成验收（部署方自己的上线 plan）
 
@@ -469,3 +481,5 @@ func cli.New(o *ops.Ops) *cli.CLI
 - 移除一个人、在机器上跑修复之后，他的公钥从 `authorized_keys` 里消失；机器原有的公钥不变。
 - 端到端测试在 macOS 和 Linux 都要能跑，只使用自己的 ssh 配置（`-F`），不读写 `~/.ssh`。给 Linux 用 `go test -c` 交叉编译后传过去执行，`scripts/e2e-linux.sh debian-13` 会建虚拟机、跑完、确认 `~/.ssh` 没被碰过，再删掉虚拟机。
 - Linux 用本机的一次性虚拟机（Lima，`limactl`），不碰真实的服务器，用完删除。实测建一台约 1 分半，虚拟机里重启 14 秒后可用。第 4 步要过四个系统：Debian 12（一般情况）、Ubuntu 24.04（sshd 由 socket 启动）、AlmaLinux 9（开着 SELinux）、AlmaLinux 8（较老的 OpenSSH 和 systemd）。
+- 安装脚本的测试是 `internal/e2e/install_test.go`，`scripts/install-linux.sh` 建好虚拟机再跑它，加 `--slow` 测断网 5 分钟、重启、开机时没有网络。hop 在 Mac 上运行，虚拟机经网络连过来，和真实使用时一样。
+- AlmaLinux 8 的 arm64 内核只支持 64 KB 的内存页，苹果的处理器没有，Lima 启动不了它。`scripts/almalinux-8-vm.sh` 在一台 Debian 虚拟机里用 qemu 软件模拟，慢三四倍，但内核、SELinux 和 systemd 都是它自己的。

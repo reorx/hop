@@ -19,6 +19,7 @@ import (
 
 	"github.com/reorx/hop/internal/cli"
 	"github.com/reorx/hop/internal/hub"
+	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/store"
 )
 
@@ -84,7 +85,7 @@ func inWorld(t *testing.T, test func(w *world)) {
 		w.hub = hub.New(w.store, ReadHostKey)
 		w.server = New(Config{HostKey: w.hostKey, Store: w.store, Hub: w.hub, RunCommand: func(ctx context.Context, r cli.Request) int {
 			return w.command(ctx, r)
-		}})
+		}, Enroller: ops.New(w.store, w.hub, "https://hop.example.com")})
 		ctx, cancel := context.WithCancel(context.Background())
 		served := make(chan error, 1)
 		go func() { served <- w.server.Serve(ctx, w.listener) }()

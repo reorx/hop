@@ -33,7 +33,10 @@ func (s *Server) session(ctx context.Context, p *hub.PersonConn, c ssh.NewChanne
 	if tty {
 		r.Stdout, r.Stderr = terminalWriter{r.Stdout}, terminalWriter{r.Stderr}
 	}
-	code := s.runCommand(ctx, r)
+	exit(channel, contain(r.Stderr, r.Person, func() int { return s.RunCommand(ctx, r) }))
+}
+
+func exit(channel ssh.Channel, code int) {
 	channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{uint32(code)}))
 }
 
@@ -62,17 +65,17 @@ func awaitCommand(reqs <-chan *ssh.Request) (line string, tty, ok bool) {
 	return "", false, false
 }
 
-// runCommand contains a bug in one command, which would otherwise disconnect
-// every machine and everybody.
-func (s *Server) runCommand(ctx context.Context, r cli.Request) (code int) {
+// contain runs a command and keeps a bug in it from disconnecting every machine
+// and everybody. who is for the log.
+func contain(stderr io.Writer, who string, command func() int) (code int) {
 	defer func() {
 		if p := recover(); p != nil {
-			slog.Error("a command panicked", "person", r.Person, "panic", p, "stack", string(debug.Stack()))
-			io.WriteString(r.Stderr, "hop 内部出错，详情见服务器日志。\n")
+			slog.Error("a command panicked", "who", who, "panic", p, "stack", string(debug.Stack()))
+			io.WriteString(stderr, "hop 内部出错，详情见 hop 的日志。\n")
 			code = cli.ExitFailed
 		}
 	}()
-	return s.RunCommand(ctx, r)
+	return command()
 }
 
 // terminalWriter ends lines the way a terminal in raw mode needs it.

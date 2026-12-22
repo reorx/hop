@@ -166,7 +166,12 @@ type hopServer struct {
 	dir           string
 	port          int
 	hostKey       keyPair
-	process       *process // only after newHopProcess
+
+	// Only after newHopProcess.
+	process   *process
+	addr      string // what machines are told to connect to
+	publicURL string
+	http      int
 
 	mu sync.Mutex // for known_hosts
 }
@@ -189,7 +194,9 @@ func newHop(t *testing.T) *hopServer {
 
 func (h *hopServer) startInProcess() {
 	h.Helper()
-	server, err := serve.Open(serve.Config{Database: h.path("data/hop.db"), HostKey: h.hostKey.file, PublicURL: publicURL}, must(net.Listen("tcp", "127.0.0.1:0")))
+	server, err := serve.Open(serve.Config{Database: h.path("data/hop.db"), HostKey: h.hostKey.file,
+		Address: install.Address{Host: "hop.example.com", Port: 17300}, PublicURL: publicURL},
+		serve.Listeners{SSH: must(net.Listen("tcp", "127.0.0.1:0")), HTTP: must(net.Listen("tcp", "127.0.0.1:0"))})
 	check(h.T, err)
 	h.Server = server
 	h.setPort(server.Addr().(*net.TCPAddr).Port)
@@ -207,21 +214,30 @@ func (h *hopServer) startInProcess() {
 // newHopProcess runs hop init and hop serve.
 func newHopProcess(t *testing.T) *hopServer {
 	t.Helper()
+	h := prepareHopProcess(t)
+	h.addr, h.publicURL = h.address(), fmt.Sprintf("http://127.0.0.1:%d", h.http)
+	h.startProcess()
+	return h
+}
+
+func prepareHopProcess(t *testing.T) *hopServer {
+	t.Helper()
 	h := &hopServer{T: t, dir: t.TempDir()}
 	if out, err := exec.Command(hopBinary(t), "init", "--data-dir", h.path("data")).CombinedOutput(); err != nil {
 		t.Fatalf("hop init: %v\n%s", err, out)
 	}
 	h.hostKey = keyPair{must(ssh.ParsePrivateKey(must(os.ReadFile(h.path("data/host_ed25519"))))), h.path("data/host_ed25519")}
 	h.setPort(freePort(t))
+	h.http = freePort(t)
 	printLogOnFailure(t, h.path("hop.log"))
-	h.startProcess()
 	return h
 }
 
 func (h *hopServer) startProcess() {
 	h.Helper()
 	h.process = start(h.T, h.path("hop.log"), hopBinary(h.T), "serve",
-		"--data-dir", h.path("data"), "--listen", h.address(), "--public-url", publicURL)
+		"--data-dir", h.path("data"), "--listen", h.address(), "--http", fmt.Sprintf("127.0.0.1:%d", h.http),
+		"--addr", h.addr, "--public-url", h.publicURL)
 	// It listens before it is ready, but says nothing until then.
 	waitFor(h.T, "hop to serve", func() bool {
 		if h.process.hasExited() {
@@ -383,7 +399,12 @@ func (p *person) ssh(args ...string) []string {
 // runProgram runs a program to its end. Not to end in time fails the test.
 func runProgram(t *testing.T, stdin string, command ...string) result {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	return runProgramFor(t, patience, stdin, command...)
+}
+
+func runProgramFor(t *testing.T, limit time.Duration, stdin string, command ...string) result {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, command[0], command[1:]...)
 	var out, errOut bytes.Buffer

@@ -2,12 +2,13 @@
 
 一个 Go 程序，让人用 `ssh 名字.hop` 登录分散在各处的服务器。连不进去的机器用系统自带的 `ssh -N -R` 拨入，人用系统自带的 `ssh` 经 `ProxyJump` 登录，hop 按名字把两边接起来。
 
-现状：第 1 期开发中。`hop serve` 能让机器拨入、人按名字登录，`ssh hop` 的命令都能用；机器还不能自己登记，要等第 4 步的安装脚本。进度看第 1 期 spec 的「实施步骤」。
+现状：第 1 期开发中。接入、登录、管理、修复、卸载都能用；还缺 README、部署说明，和照着它从零部署一遍。进度看第 1 期 spec 的「实施步骤」。
 
 ## 常用命令
 
 - `make test` — 全部静态检查和测试。只测一个包：`mise exec -- go test ./internal/store`
 - `scripts/e2e-linux.sh [Lima 模板]` — 在一次性的 Linux 虚拟机里跑端到端测试，默认 `debian-12`，约半分钟
+- `scripts/install-linux.sh [系统…]` — 在一次性虚拟机里测安装脚本，默认四个系统同时跑，约 17 分钟，只测 `debian-12` 约 6 分钟；改了 `internal/install/install.sh` 就要跑。加 `--slow` 测断网、重启、开机时没有网络
 - `make build` — 编译本机用的 `dist/hop`
 - `make -j2 dist` — 编译 Linux 用的 `dist/hop-linux-amd64`、`dist/hop-linux-arm64`，静态链接
 
