@@ -140,6 +140,24 @@
       badkey: true,
     },
     {
+      n: 'web-2',
+      g: '自有服务器',
+      s: 'mute',
+      refused: true,
+      since: 158.87,
+      note: '应用服务器，备用',
+      user: 'root',
+      on: [[0, NOW]],
+      bad: [[158.87, NOW]],
+      logins: [],
+      until: '',
+      os: 'Debian 13，x86_64',
+      host: 'web-2',
+      ip: '192.0.2.32',
+      at: '2026-10-19',
+      check: 2,
+    },
+    {
       n: 'db-1',
       g: '自有服务器',
       s: 'up',
@@ -180,6 +198,7 @@
     { n: '王工', at: '2026-12-02', keys: [['RSA 4096', 'SHA256:Nc9y…Ub0s', '', '12 月 18 日']] },
   ];
   const seedLog = () => [
+    [158.87, 'sshd_down', 'web-2', '', { refused: true }],
     [158.85, 'enrolled', 'vendor-b'],
     [158.7, 'login', 'db-1', 'alice'],
     [158.03, 'login', 'vendor-a', 'alice'],
@@ -220,7 +239,7 @@
     expired: () => '到期，自动吊销',
     online: (e) => `连上 hop，来自 ${e.d.ip}`,
     offline: () => '断开',
-    sshd_down: () => '登录服务没响应',
+    sshd_down: (e) => (e.d.refused ? '短时间内多次登录失败，机器暂时拒绝登录' : '登录服务没响应'),
     sshd_up: () => '登录服务恢复',
     host_key_changed: () => '主机密钥和接入时不同',
     key_reused: () => '另一处用同一把密钥连接，已拒绝',
@@ -280,6 +299,7 @@
   const stateOf = (x) => {
     if (x.s === 'inv' && !x.due) return '接入命令已过期';
     if (x.s === 'off' && x.never) return '已放行，等它连上来';
+    if (x.s === 'mute' && x.refused) return '暂时拒绝登录';
     return {
       up: '可以登录',
       conn: '刚连上，正在检查',
@@ -306,6 +326,10 @@
   // ---- 小部件 ----
   const cmd = (c, o = {}) =>
     `<div class="cmd${o.big ? ' big' : ''}"><code>${esc(c)}</code><button data-do="copy" data-arg="${esc(c)}">复制</button></div>`;
+  // 要到别处执行的命令，都写明在哪里执行
+  const run = (where, c, o) => `<div class="run"><b>${where}</b>${cmd(c, o)}</div>`;
+  const MINE = '在你自己的电脑上执行',
+    THEIRS = '在机器上用 root 执行';
   const same = (c) => `<p class="dim">命令行里是 <code>${esc(c)}</code></p>`;
   const fail = (k) => (S.err[k] ? `<p class="err" role="alert">${S.err[k]}</p>` : '');
   const bad = (k) => (S.err[k] ? ' aria-invalid="true"' : '');
@@ -331,13 +355,13 @@
     if (to > NOW) put(NOW, to, 'void');
     return out;
   };
-  const NAME = { on: '连着', gone: '离线', bad: '登录服务没响应' };
+  const NAME = { on: '连着', gone: '离线', bad: '连着，但登录不了' };
   const strip = (x, from, to, tips) =>
     `<span class="strip" role="img" aria-label="${esc(outages(x).text)}">` +
     segments(x, from, to)
       .map(
         (s) =>
-          `<i class="${s.c}" style="left:${((s.a - from) / (to - from)) * 100}%;width:${((s.b - s.a) / (to - from)) * 100}%"${tips && NAME[s.c] ? ` data-tip="${NAME[s.c]}|${tipOf(x, s)}"` : ''}></i>`,
+          `<i class="${s.c}" style="${s.b === to ? 'right:0' : `left:${((s.a - from) / (to - from)) * 100}%`};width:${((s.b - s.a) / (to - from)) * 100}%"${tips && NAME[s.c] ? ` data-tip="${NAME[s.c]}|${tipOf(x, s)}"` : ''}></i>`,
       )
       .join('') +
     '</span>';
@@ -352,7 +376,7 @@
       mute = all.filter((s) => s.c === 'bad');
     const long = Math.max(0, ...gone.map((s) => s.b - s.a));
     const t = [gone.length ? `断开过 ${gone.length} 次，最长 ${span(long)}` : '没有断开过'];
-    if (mute.length) t.push(`登录服务没响应 ${mute.length} 次`);
+    if (mute.length) t.push(`连着但登录不了 ${mute.length} 次`);
     return { text: t.join('；'), list: [...gone, ...mute].sort((a, b) => b.a - a.a) };
   };
   const week = (x) => {
@@ -360,7 +384,7 @@
       days = '日一二三四五六';
     return `<div class="week">${[...Array(7).keys()].filter((d) => (d + 1) * 24 > (x.from ?? 0)).map((d) => `<span>${d === 6 ? '今天' : `${DAY0 + d} 日 周${days[(3 + d) % 7]}`}</span>${strip(x, d * 24, d * 24 + 24, true)}`).join('')}
     <span></span><div class="hours">${[0, 6, 12, 18, 24].map((h) => `<span style="left:${(h / 24) * 100}%">${h} 点</span>`).join('')}</div></div>
-    <div class="key"><span style="--k:var(--ink)">连着</span><span style="--k:var(--track)">离线</span>${x.bad.length ? '<span style="--k:var(--red)">连着，但登录服务没响应</span>' : ''}</div>
+    <div class="key"><span style="--k:var(--ink)">连着</span><span style="--k:var(--track)">离线</span>${x.bad.length ? '<span style="--k:var(--red)">连着，但登录不了</span>' : ''}</div>
     ${o.list.length ? `<details class="dim" style="margin-top:8px"><summary>${o.text}</summary><ul class="plain">${o.list.map((s) => `<li>${when(s.a)} 到 ${s.b >= NOW ? '现在' : when(s.b)}，${NAME[s.c]} ${span(s.b - s.a)}</li>`).join('')}</ul></details>` : `<p class="dim">${o.text}</p>`}`;
   };
 
@@ -483,7 +507,7 @@
       if (S.fresh[x.n])
         return (
           head +
-          `<section><h3>把这条命令发给对方，用 root 执行</h3>${cmd(invitation(x))}<div class="acts" style="margin-top:12px"><button data-do="copy" data-arg="${esc(letter(x))}">连同说明一起复制</button></div>
+          `<section><h3>把这条命令发给对方</h3>${run(THEIRS, invitation(x))}<div class="acts" style="margin-top:12px"><button data-do="copy" data-arg="${esc(letter(x))}">连同说明一起复制</button></div>
       <p>24 小时内有效，只能用一次。<b>命令只显示这一次</b>，离开这个页面后要重新生成。</p></section>
       <section><h3>接下来</h3><ol><li>对方执行后，机器上会显示一个核对码。</li><li>这个页面会自动变成核对页面，把对方发来的核对码填进去。</li><li>对上了，机器约 10 秒后自动连上。</li></ol></section>${about(x)}${killer(x)}`
         );
@@ -510,12 +534,14 @@
 
     const help =
       {
-        mute: '<p>机器和 hop 之间的连接正常，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行。</p>',
+        mute: x.refused
+          ? '<p>短时间内有人多次登录失败，机器的 sshd 暂时拒绝所有经 hop 的登录，最长 10 分钟后自动恢复，不用处理。反复出现的话，多半是有人在用这台机器上没有的公钥反复尝试。</p>'
+          : '<p>机器和 hop 之间的连接正常，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行。</p>',
         off: x.never
-          ? '<p>通常 10 秒内会连上，页面会自动更新。超过 1 分钟还没连上，请对方在机器上执行：</p>' +
-            cmd(`curl -fsSL https://${HOST}/install.sh | bash -s -- --check`)
-          : '<p>可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。机器开着却一直离线，请对方在机器上执行下面这条命令，它会说明问题在哪里：</p>' +
-            cmd(`curl -fsSL https://${HOST}/install.sh | bash -s -- --check`),
+          ? '<p>通常 10 秒内会连上，页面会自动更新。超过 1 分钟还没连上，用下面的命令查原因：</p>' +
+            run(THEIRS, `curl -fsSL https://${HOST}/install.sh | bash -s -- --check`)
+          : '<p>可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。机器开着却一直离线，用下面的命令查原因：</p>' +
+            run(THEIRS, `curl -fsSL https://${HOST}/install.sh | bash -s -- --check`),
         conn: '',
       }[x.s] ?? cmd('ssh ' + sshTo(x), { big: true });
     const key = x.badkey
@@ -550,16 +576,22 @@
 
   // ---- 人员 ----
   const live = () => S.ms.filter((x) => ['up', 'mute', 'off', 'conn'].includes(x.s));
-  const loop = (body) => `for m in ${live().map(sshTo).join(' ')}; do\n  ${body}\ndone`;
-  const SYNC = () =>
-    loop(
-      `ssh hop keys | ssh $m 'while read -r k; do grep -qxF "$k" ~/.ssh/authorized_keys || printf "\\n%s\\n" "$k" >> ~/.ssh/authorized_keys; done'`,
-    );
+  // 这两条命令由 hop 里同一个函数生成，ssh hop person add、rm 显示的也是它们
+  const targets = () =>
+    live()
+      .map((x) => `${x.user}@${x.n}.hop`)
+      .join(' ');
+  const installKeys = () => `pub=$(ssh hop keys) && for m in ${targets()}; do
+  echo "$pub" | ssh $m 'while read -r k; do grep -qsxF "$k" ~/.ssh/authorized_keys || printf "\\n%s\\n" "$k" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+done`;
+  const removeKeys = (n) => `for m in ${targets()}; do
+  ssh -n $m 'sed -i.hop "/ hop:${n.replace(/\./g, '\\.')}\\$/d" ~/.ssh/authorized_keys && rm ~/.ssh/authorized_keys.hop' && echo "$m 已删除" || echo "$m 没删掉"
+done`;
   const offline = () => {
     const o = live()
       .filter((x) => x.s !== 'up')
       .map((x) => x.n);
-    return o.length ? `<p class="dim">${esc(o.join('、'))} 现在登录不了，等恢复后再执行一次。</p>` : '';
+    return o.length ? `<p class="dim">${esc(o.join('、'))} 现在登录不了，会显示没有成功。等恢复后再执行一次。</p>` : '';
   };
   const personForm = () => {
     const who = S.mode === 'key' ? S.sel2 : '';
@@ -575,9 +607,9 @@
       note = a
         ? `<div class="done" role="status"><b>${a.isNew ? `已加入 ${esc(a.n)}` : `已给 ${esc(a.n)} 加上这把公钥`}</b>
       ${a.isNew ? `<p>把 <code>https://${HOST}</code> 发给 ${esc(a.n)}，页面上有第一次使用的配置方法。</p>` : ''}
-      ${live().length ? `<p>以后接入的机器会自动带上这把公钥。已经接入的 ${live().length} 台上还没有，要在你自己的电脑上执行这条命令补装，否则 ${esc(a.n)} 登录不了这几台。可以重复执行，已经有的会跳过：</p>${cmd(SYNC())}${offline()}` : ''}</div>`
+      ${live().length ? `<p>以后接入的机器会自动带上这把公钥。已经接入的 ${live().length} 台上还没有，要补装上去，否则 ${esc(a.n)} 登录不了这几台。可以重复执行，已经有的会跳过。</p>${run(MINE, installKeys())}${offline()}` : ''}</div>`
         : r
-          ? `<div class="done" role="status"><b>已移除 ${esc(r)}</b><p>${esc(r)} 不能再通过 hop 登录任何机器。但机器上还留着 ${esc(r)} 的公钥，在能直接访问到机器的网络里仍然可以登录。在你自己的电脑上执行这条命令，把公钥从机器上删掉：</p>${cmd(loop(`ssh -n $m "sed -i '/ hop:${r}\$/d' ~/.ssh/authorized_keys"`))}${offline()}</div>`
+          ? `<div class="done" role="status"><b>已移除 ${esc(r)}</b><p>${esc(r)} 不能再通过 hop 登录任何机器。但机器上还留着 ${esc(r)} 的公钥，在能直接访问到机器的网络里仍然可以登录。用下面的命令把公钥从机器上删掉。</p>${run(MINE, removeKeys(r))}${offline()}</div>`
           : '';
     return `<div class="page"><div class="who"><h1>人员</h1><button class="pri" data-do="addperson">加人</button></div>
     <p>这里的每个人都能登录所有机器，也能接入、吊销机器和增减人员。只加完全信任的人。</p>${note}
@@ -591,7 +623,7 @@
       ${S.ask === 'rm:' + p.n ? `<div class="alert wide"><b>移除 ${esc(p.n)}？</b><p>${esc(p.n)} 正在进行的登录会立刻断开，打开的网页也会退出，之后不能再使用 hop。</p>${fail('rm')}<div class="acts"><button class="warn pri" data-do="rm" data-arg="${esc(p.n)}">移除</button><button data-do="noask">取消</button></div>${same('ssh hop person rm ' + p.n)}</div>` : ''}</div>`,
       )
       .join('')}
-    ${live().length ? `<details style="margin-top:28px;border-top:1px solid var(--line);padding-top:18px"><summary>有人能打开这个网页，却登录不了某台机器？</summary><p>多半是那台机器接入的时候，这个人还没有加入，机器上没有这个人的公钥。在你自己的电脑上执行这条命令，把所有人的公钥补装到所有机器上，已经有的会跳过：</p>${cmd(SYNC())}${offline()}</details>` : ''}</div>`;
+    ${live().length ? `<details style="margin-top:28px;border-top:1px solid var(--line);padding-top:18px"><summary>有人能打开这个网页，却登录不了某台机器？</summary><p>多半是那台机器接入的时候，这个人还没有加入，机器上没有这个人的公钥。用下面的命令把所有人的公钥补装到所有机器上，已经有的会跳过。</p>${run(MINE, installKeys())}${offline()}</details>` : ''}</div>`;
   };
 
   // ---- 记录 ----
@@ -835,7 +867,7 @@
         if (broken('check')) return;
         const x = cur();
         x.check = 0;
-        S.done = x.s === 'mute' ? '检查过了，登录服务仍然没响应' : '检查过了，登录服务正常';
+        S.done = x.refused ? '检查过了，仍然暂时拒绝登录' : x.s === 'mute' ? '检查过了，登录服务仍然没响应' : '检查过了，登录服务正常';
       });
     },
     logof: (a) => {
