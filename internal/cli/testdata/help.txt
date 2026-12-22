@@ -34,6 +34,7 @@ $ ssh hop help
 
 其他
   web [--qr]                取得登录网页的链接
+  notify test               发一条测试通知，看能不能收到
   help [命令]               显示用法
   version                   显示 hop 的版本号
 
@@ -206,6 +207,11 @@ $ ssh hop help web
 选项：
   --qr             连同二维码一起输出，用手机扫
   --json           输出 JSON，给程序用
+
+$ ssh hop help notify test
+用法：ssh hop notify test
+
+发一条测试通知，并显示送到了没有。机器断开、等你确认之类的通知发到哪里，由部署 hop 的人在启动参数里设置。
 
 $ ssh hop help help
 用法：ssh hop help [命令]

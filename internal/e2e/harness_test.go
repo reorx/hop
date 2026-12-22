@@ -178,6 +178,7 @@ type hopServer struct {
 	addr      string // what machines are told to connect to
 	publicURL string
 	http      int
+	flags     []string // more of them for hop serve
 
 	mu sync.Mutex // for known_hosts
 }
@@ -241,9 +242,9 @@ func prepareHopProcess(t *testing.T) *hopServer {
 
 func (h *hopServer) startProcess() {
 	h.Helper()
-	h.process = start(h.T, h.path("hop.log"), hopBinary(h.T), "serve",
+	h.process = start(h.T, h.path("hop.log"), append([]string{hopBinary(h.T), "serve",
 		"--data-dir", h.path("data"), "--listen", h.address(), "--http", fmt.Sprintf("127.0.0.1:%d", h.http),
-		"--addr", h.addr, "--public-url", h.publicURL)
+		"--addr", h.addr, "--public-url", h.publicURL}, h.flags...)...)
 	// It listens before it is ready, but says nothing until then.
 	waitFor(h.T, "hop to serve", func() bool {
 		if h.process.hasExited() {

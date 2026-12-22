@@ -148,6 +148,8 @@ func init() { // not an initializer, because the help refers back to sections
 		{sectionOther, []*command{
 			{name: "web", flags: []string{"qr", "json"}, usage: "[--qr]", summary: "取得登录网页的链接", run: (*CLI).web,
 				about: "输出一个登录网页的链接，5 分钟内有效，只能用一次。在 Mac 上可以直接打开浏览器：\n  open \"$(ssh hop web)\"\n要在手机上用，加上 --qr，再用手机扫屏幕上的二维码。", member: asItIs},
+			{name: "notify test", summary: "发一条测试通知，看能不能收到", run: (*CLI).notifyTest,
+				about: "发一条测试通知，并显示送到了没有。机器断开、等你确认之类的通知发到哪里，由部署 hop 的人在启动参数里设置。"},
 			{name: "help", params: []string{"命令"}, most: 1, rest: true, usage: "[命令]", summary: "显示用法", run: (*CLI).help, member: asItIs},
 			{name: "version", summary: "显示 hop 的版本号", run: (*CLI).version, member: asItIs},
 		}},
@@ -200,8 +202,8 @@ func findFor(member bool, args []string) (cmd *command, rest []string, err error
 		return new(cmd.member(*cmd)), rest, nil
 	case cmd != nil:
 		return cmd, rest, &notAllowedError{cmd.name}
-	case args[0] == "person":
-		return nil, nil, &notAllowedError{"person"}
+	case args[0] == "person", args[0] == "notify":
+		return nil, nil, &notAllowedError{args[0]}
 	}
 	return nil, nil, err
 }
@@ -221,6 +223,9 @@ func find(args []string) (cmd *command, rest []string, err error) {
 			return nil, nil, misuse("person 后面要写 ls、add、set 或 rm")
 		}
 		return nil, nil, misuse("person 后面只能写 ls、add、set 或 rm，没有 %s", quote(args[1]))
+	}
+	if args[0] == "notify" {
+		return nil, nil, misuse("notify 后面要写 test")
 	}
 	return nil, nil, misuse("没有 %s 这个命令", quote(args[0]))
 }

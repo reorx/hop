@@ -178,6 +178,7 @@ func explain(err error) failure {
 		admin      *ops.AdminError
 		member     *ops.MemberError
 		exists     *ops.PersonExistsError
+		alert      *ops.AlertError
 	)
 	message := ops.OneLine(err.Error()) // it may repeat what the user wrote
 	switch {
@@ -213,6 +214,10 @@ func explain(err error) failure {
 		return failure{"", ExitFailed, message, fmt.Sprintf("要开放：ssh hop grant %s --group 组\n要收回：ssh hop ungrant %s --group 组", member.Person, member.Person)}
 	case errors.As(err, &exists):
 		return failure{"", ExitFailed, message, fmt.Sprintf("只加公钥：ssh hop person add %s < 公钥文件.pub\n要开放：ssh hop grant %s --group 组", exists.Person, exists.Person)}
+	case errors.Is(err, ops.ErrAlertsOff):
+		return failure{"", ExitFailed, message, alertsOffHint}
+	case errors.As(err, &alert):
+		return failure{"", ExitFailed, message, alertErrorHint}
 	case errors.As(err, &inUse), errors.As(err, &notGranted), errors.As(err, &admin), errors.Is(err, ops.ErrRemoveSelf), errors.Is(err, ops.ErrDemoteSelf):
 		return failure{"", ExitFailed, message, ""}
 	}

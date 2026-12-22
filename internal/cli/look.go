@@ -42,6 +42,13 @@ func (c *CLI) list(ctx context.Context, in call) (result, error) {
 	case len(shown) == 0:
 		out.text = noMachines(len(machines))
 	}
+	if !in.member {
+		failing, err := c.alertsFailing(ctx, in)
+		if err != nil {
+			return result{}, err
+		}
+		out.text += failing
+	}
 	return out, nil
 }
 

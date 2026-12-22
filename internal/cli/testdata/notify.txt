@@ -1,0 +1,47 @@
+$ ssh hop notify test
+[stderr]
+hop 没有开启通知，机器出了问题不会告诉你
+由部署 hop 的人在 hop serve 的启动参数里设置，再重启 hop：
+  发到 ntfy：--ntfy-url 主题的完整地址，或环境变量 HOP_NTFY_URL
+  发到别的程序：--webhook-url 接收的地址，或环境变量 HOP_WEBHOOK_URL
+[exit 1]
+
+$ ssh hop notify test
+测试通知已经发出，看看手机收到没有。
+没有收到，就检查手机上订阅的主题和 hop 启动参数里写的是不是同一个。
+
+$ ssh hop notify test
+[stderr]
+测试通知没有送到：ntfy 服务器 10 秒内没有回应
+由部署 hop 的人检查 hop serve 启动参数里的通知地址和令牌，改了要重启 hop
+[exit 1]
+
+$ ssh hop notify
+[stderr]
+notify 后面要写 test
+查看用法：ssh hop help
+[exit 2]
+
+$ ssh hop notify me
+[stderr]
+notify 后面要写 test
+查看用法：ssh hop help
+[exit 2]
+
+$ ssh hop ls
+名字       状态             时间                登录中  到期
+ctrl-0     登录服务没响应   今天 12:30 起       0       -
+ctrl-1     离线             昨天 13:41 起       -       -
+vendor-a   可以登录         今天 07:13 起       1       2027-03-31
+vendor-b   等你确认         今天 14:51 登记     -       2027-01-31
+
+注意：通知从今天 12:40 起一直发不出去：ntfy 服务器 10 秒内没有回应。修好后发一条测试通知：ssh hop notify test
+
+$ ssh hop ls
+名字       状态             时间                   登录中  到期
+ctrl-0     登录服务没响应   2026-12-22 12:30 起    0       -
+ctrl-1     离线             2026-12-21 13:41 起    -       -
+vendor-a   可以登录         2026-12-22 07:13 起    1       2027-03-31
+vendor-b   等你确认         2026-12-22 14:51 登记  -       2027-01-31
+
+注意：通知从 2026-12-22 12:40 起一直发不出去：ntfy 服务器 10 秒内没有回应。修好后发一条测试通知：ssh hop notify test

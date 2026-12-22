@@ -35,6 +35,7 @@ type Ops struct {
 	publicURL     string
 	expiryChanged chan struct{} // tells Run to look again; holds one token
 	webLinks      webLinks
+	alerts        Alerts // nil if they are off
 }
 
 // New makes an Ops. publicURL is where the web pages and the install script are,
