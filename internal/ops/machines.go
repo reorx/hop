@@ -60,6 +60,15 @@ func (m Machine) TurnedAway() string {
 // Target is what to log in to with ssh.
 func (m Machine) Target() string { return m.LoginUser + "@" + m.Name + names.Suffix }
 
+// LoginCommand leaves out root: it is the user in the ssh config that people are
+// told to use.
+func (m Machine) LoginCommand() string {
+	if m.LoginUser == defaultUser {
+		return "ssh " + m.Name + names.Suffix
+	}
+	return "ssh " + m.Target()
+}
+
 // Machines sorts by name.
 func (o *Ops) Machines(ctx context.Context, withRevoked bool) ([]Machine, error) {
 	rows, err := o.store.ListMachines(ctx, withRevoked)
@@ -86,7 +95,9 @@ func (o *Ops) Machine(ctx context.Context, name string) (Machine, error) {
 	return o.viewOne(ctx, row)
 }
 
-func (o *Ops) machineByID(ctx context.Context, id int64) (Machine, error) {
+// MachineByID also finds the older ones of several revoked machines that had the
+// same name.
+func (o *Ops) MachineByID(ctx context.Context, id int64) (Machine, error) {
 	row, err := o.store.MachineByID(ctx, id)
 	if err != nil {
 		return Machine{}, err
@@ -280,7 +291,7 @@ func (o *Ops) Confirm(ctx context.Context, by int64, name, code string) (Machine
 	if err := o.store.Confirm(ctx, m.ID, by, now); err != nil {
 		return Machine{}, o.changed(ctx, m, ActionConfirm, err)
 	}
-	return o.machineByID(ctx, m.ID)
+	return o.MachineByID(ctx, m.ID)
 }
 
 // codeLength counts what names.MatchCheckCode compares.
@@ -302,7 +313,7 @@ func (o *Ops) Refuse(ctx context.Context, by int64, name string) (Machine, error
 	if err := o.store.Refuse(ctx, m.ID, by, time.Now()); err != nil {
 		return Machine{}, o.changed(ctx, m, ActionRefuse, err)
 	}
-	return o.machineByID(ctx, m.ID)
+	return o.MachineByID(ctx, m.ID)
 }
 
 // Revoke disconnects a machine and everybody logged in to it, and refuses its key
@@ -349,7 +360,7 @@ func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (Ma
 		return Machine{}, none, o.changed(ctx, m, ActionUpdate, err)
 	}
 	o.lookAgain()
-	m, err = o.machineByID(ctx, m.ID)
+	m, err = o.MachineByID(ctx, m.ID)
 	return m, u, err
 }
 
@@ -377,7 +388,7 @@ func (o *Ops) Check(ctx context.Context, name string) (Machine, error) {
 	if _, err := o.live.Check(ctx, m.ID); err != nil {
 		return Machine{}, err
 	}
-	return o.machineByID(ctx, m.ID)
+	return o.MachineByID(ctx, m.ID)
 }
 
 // KnownHosts has a line for each host key of the machines that were let in, for

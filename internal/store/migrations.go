@@ -101,5 +101,7 @@ CREATE INDEX web_sessions_person ON web_sessions(person_id);
 -- query must be written exactly like this for SQLite to use the index.
 CREATE INDEX events_sshd ON events(machine_id, at, id, kind) WHERE kind IN ('sshd_down', 'sshd_up');
 CREATE INDEX events_started ON events(at) WHERE kind = 'started';
+CREATE INDEX events_stopped ON events(at) WHERE kind = 'stopped';
+CREATE INDEX presence_server_stop ON presence(offline_at) WHERE reason = 'server_stop';
 `,
 }

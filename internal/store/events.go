@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -42,6 +43,7 @@ const (
 // Event is a recorded event. Machine and Person are names, empty if none.
 // Numbers in Detail are float64.
 type Event struct {
+	ID      int64
 	At      time.Time
 	Kind    string
 	Machine string
@@ -85,28 +87,57 @@ func idOrNull(id int64) any {
 
 // EventFilter selects events. The zero value selects all.
 type EventFilter struct {
-	Machine   string    // of every machine that ever had this name
-	MachineID int64     // of this machine only
-	Since     time.Time // at this time or later
-	Limit     int       // only the newest ones
+	Machine   string     // of every machine that ever had this name
+	MachineID int64      // of this machine only
+	Kinds     []string   // only these
+	Since     time.Time  // at this time or later
+	Before    EventPlace // only older ones, to go on where a list ended
+	Limit     int        // only the newest ones
 }
+
+// EventPlace is where an event stands in the order of all events, which is not
+// the order of their IDs: what a crash cut off is recorded later.
+type EventPlace struct {
+	At time.Time
+	ID int64
+}
+
+func (e Event) Place() EventPlace { return EventPlace{e.At, e.ID} }
 
 // Events returns the newest first.
 func (s *Store) Events(ctx context.Context, f EventFilter) ([]Event, error) {
+	where, args := []string{"e.at >= ?"}, []any{formatTime(f.Since)}
+	only := func(condition string, values ...any) { where, args = append(where, condition), append(args, values...) }
+	if f.Machine != "" {
+		only("e.machine_id IN (SELECT id FROM machines WHERE name = ?)", f.Machine)
+	}
+	if f.MachineID != 0 {
+		only("e.machine_id = ?", f.MachineID)
+	}
+	if len(f.Kinds) > 0 {
+		kinds := make([]any, len(f.Kinds))
+		for i, kind := range f.Kinds {
+			kinds[i] = kind
+		}
+		only("e.kind IN (?"+strings.Repeat(", ?", len(kinds)-1)+")", kinds...)
+	}
+	if f.Before != (EventPlace{}) {
+		only("(e.at, e.id) < (?, ?)", formatTime(f.Before.At), f.Before.ID)
+	}
 	limit := f.Limit
 	if limit == 0 {
 		limit = -1
 	}
 	return collect(ctx, s.db, scanEvent, `
-SELECT e.at, e.kind, COALESCE(m.name, ''), COALESCE(p.name, ''), e.detail
+SELECT e.id, e.at, e.kind, COALESCE(m.name, ''), COALESCE(p.name, ''), e.detail
 FROM events e LEFT JOIN machines m ON m.id = e.machine_id LEFT JOIN people p ON p.id = e.person_id
-WHERE (?1 = '' OR m.name = ?1) AND (?2 = 0 OR e.machine_id = ?2) AND e.at >= ?3
-ORDER BY e.at DESC, e.id DESC LIMIT ?4`, f.Machine, f.MachineID, formatTime(f.Since), limit)
+WHERE `+strings.Join(where, " AND ")+`
+ORDER BY e.at DESC, e.id DESC LIMIT ?`, append(args, limit)...)
 }
 
 func scanEvent(rows *sql.Rows) (e Event, err error) {
 	var detail []byte
-	if err := rows.Scan(into(&e.At), &e.Kind, &e.Machine, &e.Person, &detail); err != nil {
+	if err := rows.Scan(&e.ID, into(&e.At), &e.Kind, &e.Machine, &e.Person, &detail); err != nil {
 		return e, err
 	}
 	err = json.Unmarshal(detail, &e.Detail)

@@ -92,6 +92,8 @@ func (f *fakeLive) DropSessions(id int64) int {
 
 func (f *fakeLive) DropPerson(int64) {}
 
+func (f *fakeLive) KeysInUse() map[string]bool { return nil }
+
 // scene is a hop in a bubble of fake time, in which alice gives commands.
 type scene struct {
 	t     *testing.T

@@ -1,0 +1,45 @@
+{{define "console"}}<div data-part="console" data-state="{{.State}}"{{if and .Empty .Form}} data-hold{{end}}>
+{{- if .Empty}}
+{{- if .Form}}<div class="page narrow">{{template "invite" .Form}}</div>
+{{- else}}<div class="page"><h1>还没有机器</h1><p>接入第一台只要三步：</p>
+<ol><li>给它起个名字，生成一条接入命令。</li><li>请能操作那台机器的人用 root 执行，再把屏幕上的核对码发给你。</li><li>把核对码填进来。对上之后，就能用 <code>ssh 名字.hop</code> 登录。</li></ol>
+<div class="acts"><a class="btn pri" href="/new">接入第一台机器</a></div></div>
+{{- end}}
+{{- else}}<div class="two{{if .Open}} open{{end}}">{{template "list" .List}}
+{{- if .Form}}<div class="side" data-part="side" data-state="new" data-hold>{{template "invite" .Form}}</div>
+{{- else if .Detail}}{{template "detail" .Detail}}
+{{- else}}<div class="side" data-part="side" data-state=""></div>
+{{- end}}</div>
+{{- end}}</div>{{end}}
+
+{{define "list"}}<div class="list"><form class="tools" method="get" action="/" data-search role="search"><input id="q" name="q" type="search" value="{{.Filter.Query}}" placeholder="查找机器" aria-label="按名字、备注、主机名或分组查找机器" autocomplete="off">{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}<a class="btn pri" href="{{.New}}">接入新机器</a></form>
+<div class="pick" data-part="pick">{{range .Shows}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+<div data-part="rows">
+{{- with .None}}<p class="none">{{.}}</p>{{end}}
+{{- if .Waiting}}<p class="grp">等你确认</p>{{range .Waiting}}{{template "entry" .}}{{end}}{{end}}
+{{- if .Axis}}<div class="axis cols"><svg aria-hidden="true">{{range .Axis}}<text x="{{.X}}%" y="12">{{.Label}}</text>{{end}}</svg></div>{{end}}
+{{- range .Groups}}<p class="grp">{{.Name}}</p>{{range .Entries}}{{template "entry" .}}{{end}}{{end}}</div></div>{{end}}
+
+{{define "entry"}}
+<a class="row cols" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
+<span><b><i class="dot {{.Status.Dot}}"></i>{{.Name}}</b><small class="one">{{.About}}</small></span>
+<span>{{.Strip}}<small>{{.Status.State}}{{with .Status.Since}}，{{.}}{{end}}</small>
+{{- if .HostKeyChanged}}<small><em>主机密钥和接入时不同</em></small>{{end}}
+{{- with .Extra}}<small>{{.}}</small>{{end}}</span></a>
+{{- end}}
+
+{{define "error"}}{{with .}}<p class="err" role="alert">{{.}}</p>{{end}}{{end}}
+{{define "same"}}<p class="dim">命令行里是 <code>{{.}}</code></p>{{end}}
+
+{{define "invite"}}<a class="back" href="{{.Cancel}}">‹ 全部机器</a><h2>接入新机器</h2>
+<p>机器要能访问外网，系统是带 systemd 的 Linux。机器在内网、外面连不进去也可以。</p>
+<form method="post" action="{{.Do}}" data-invite novalidate>
+<label>名字<small>以后用 <code>ssh 名字.hop</code> 登录，接入后不能改</small><input name="name" value="{{.Name}}" placeholder="例如 vendor-d" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40"{{if .Errors.name}} aria-invalid="true"{{end}}{{if not .Name}} autofocus{{end}}></label>{{template "error" .Errors.name}}
+{{template "settings" .}}
+<label>登录这台机器用哪个用户<small>一般是 root。对方的机器禁止 root 登录时，填一个能登录的用户</small><input name="user" value="{{.User}}" placeholder="root" autocomplete="off" autocapitalize="none" spellcheck="false"{{if .Errors.user}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.user}}
+{{template "error" .Errors.invite}}<div class="acts"><button class="pri">生成接入命令</button><a class="btn" href="{{.Cancel}}">取消</a></div>
+<div data-line></div></form>{{end}}
+
+{{define "settings"}}<label>分组<small>可以选已有的，也可以写一个新的</small><input name="group" list="groups" value="{{.Group}}" autocomplete="off"{{if .Errors.group}} aria-invalid="true"{{end}}><datalist id="groups">{{range .Groups}}<option>{{.}}</option>{{end}}</datalist></label>{{template "error" .Errors.group}}
+<label>到期日<small>当天结束时自动吊销。不填就一直有效</small><input name="until" type="date" min="{{.Today}}" value="{{.Until}}"{{if .Errors.until}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.until}}
+<label>备注<input name="note" value="{{.Note}}" autocomplete="off"{{if .Errors.note}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.note}}{{end}}

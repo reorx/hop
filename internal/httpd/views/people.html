@@ -1,0 +1,23 @@
+{{define "people"}}<div class="page"><div class="who"><h1>人员</h1><a class="btn pri" href="/people/new">加人</a></div>
+<p>这里的每个人都能登录所有机器，也能接入、吊销机器和增减人员。只加完全信任的人。</p>
+<div data-part="news" data-keep>
+{{- with .Problem}}<p class="alert" role="alert"><b>{{.}}</b></p>{{end}}
+{{- if .Added}}<div class="done" role="status"><b>{{if .Added.New}}已加入 {{.Added.Name}}{{else}}已给 {{.Added.Name}} 加上这把公钥{{end}}</b>
+{{- if .Added.New}}<p>把 <code>{{.Added.Address}}</code> 发给 {{.Added.Name}}，页面上有第一次使用的配置方法。</p>{{end}}
+{{- if .Install}}<p>以后接入的机器会自动带上这把公钥。已经接入的 {{.Enrolled}} 台上还没有，要补装上去，否则 {{.Added.Name}} {{if not .Added.New}}用这把公钥{{end}}登录不了这几台。可以重复执行，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}{{end}}</div>
+{{- else if .Removed}}<div class="done" role="status"><b>已移除 {{.Removed}}</b><p>{{.Removed}} 不能再通过 hop 登录任何机器。
+{{- if .Remove}}但机器上还留着 {{.Removed}} 的公钥，在能直接访问到机器的网络里仍然可以登录。用下面的命令把公钥从机器上删掉。</p>{{template "command" (run "在你自己的电脑上执行" .Remove)}}{{template "unreachable" .}}{{else}}</p>{{end}}</div>
+{{- end}}</div>
+<div data-part="people" data-state="{{.State}}">{{range .People}}<div class="person" data-part="person-{{.ID}}"><div><h3>{{.Name}}</h3><span class="dim">{{if .Me}}这是你{{else}}{{.Since}} 加入{{end}}</span></div>
+<ul class="plain">{{range .Keys}}<li>{{or .Comment "没有注释的公钥"}}<br><span class="dim">{{.Type}}，<code>{{.Fingerprint}}</code>，{{.Used}}</span></li>{{end}}</ul>
+<div class="acts"><a class="btn small" href="{{.KeyFor}}">加公钥</a>{{if not .Me}}<a class="btn small warn" href="{{.AskRemove}}" data-soft>移除</a>{{end}}</div>
+{{- if .Asking}}<div class="alert wide" data-asking tabindex="-1"><b>移除 {{.Name}}？</b><p>{{.Name}} 正在进行的登录会立刻断开，打开的网页也会退出，之后不能再使用 hop。</p>{{template "error" .Error}}<form class="acts" method="post" action="/people/remove"><input type="hidden" name="name" value="{{.Name}}"><button class="warn pri">移除</button><a class="btn" href="/people" data-soft>取消</a></form><p class="dim">命令行里是 <code>ssh hop person rm {{.Name}}</code></p></div>{{end}}</div>{{end}}</div>
+<div data-part="install">{{if .Install}}<details class="help"><summary>有人能打开这个网页，却登录不了某台机器？</summary><p>多半是那台机器接入的时候，这个人还没有加入，机器上没有这个人的公钥。用下面的命令把所有人的公钥补装到所有机器上，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}</details>{{end}}</div></div>{{end}}
+
+{{define "unreachable"}}{{with .Unreachable}}<p class="dim">{{.}} 现在登录不了，会显示没有成功。等恢复后再执行一次。</p>{{end}}{{end}}
+
+{{define "person"}}<div class="page" data-part="form" data-hold><form method="post" action="/people/add" novalidate>
+{{- if .KeyFor}}<h1>给 {{.KeyFor}} 加一把公钥</h1><input type="hidden" name="key_for" value="{{.KeyFor}}">
+{{- else}}<h1>加人</h1><label>名字<input name="name" value="{{.Name}}" autocomplete="off" spellcheck="false"{{if .Errors.name}} aria-invalid="true"{{end}}{{if not .Name}} autofocus{{end}}></label>{{template "error" .Errors.name}}{{end}}
+<label>公钥<small>请{{if .Me}}在要用的电脑上{{else}}对方在自己的电脑上{{end}}执行 <code>cat ~/.ssh/id_ed25519.pub</code>，把输出的那一行粘贴到这里</small><textarea name="key" placeholder="ssh-ed25519 AAAA…" spellcheck="false"{{if .Errors.key}} aria-invalid="true"{{end}}>{{.Key}}</textarea></label>{{template "error" .Errors.key}}
+{{template "error" .Errors.add}}<div class="acts"><button class="pri">{{if .KeyFor}}加上这把公钥{{else}}加入{{end}}</button><a class="btn" href="/people">取消</a></div></form></div>{{end}}

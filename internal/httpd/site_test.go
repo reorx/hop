@@ -56,7 +56,10 @@ func keyLine(n byte, comment string) string {
 type fakeLive struct {
 	mu     sync.Mutex
 	status map[int64]hub.Status
+	keys   map[string]bool
 }
+
+func (f *fakeLive) KeysInUse() map[string]bool { return f.keys }
 
 func (f *fakeLive) Status(id int64) hub.Status {
 	f.mu.Lock()

@@ -42,6 +42,12 @@ func TestPresenceAndSessions(t *testing.T) {
 	got = slices.DeleteFunc(got, func(e Event) bool {
 		return !slices.Contains([]string{EventOnline, EventOffline, EventLogin, EventLogout}, e.Kind)
 	})
+	if !slices.IsSortedFunc(got, func(a, b Event) int { return int(b.ID - a.ID) }) {
+		t.Errorf("events are not in the order of their IDs: %+v", got)
+	}
+	for i := range got {
+		got[i].ID = 0
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("events: %+v\nwant %+v", got, want)
 	}
@@ -86,6 +92,16 @@ func TestEvents(t *testing.T) {
 	}
 	if got, want := kinds(EventFilter{Machine: "vendor-a", Limit: 3}), []string{EventSSHDUp, EventSSHDDown, EventConfirmed}; !slices.Equal(got, want) {
 		t.Errorf("of vendor-a: %v, want %v", got, want)
+	}
+	if got, want := kinds(EventFilter{Kinds: []string{EventSSHDUp, EventStarted}}), []string{EventSSHDUp, EventStarted}; !slices.Equal(got, want) {
+		t.Errorf("of two kinds: %v, want %v", got, want)
+	}
+	all := must(s.Events(ctx, EventFilter{}))
+	for i, e := range all { // two of them happened at the same time
+		older := kinds(EventFilter{Before: e.Place()})
+		if want := kinds(EventFilter{})[i+1:]; !slices.Equal(older, want) {
+			t.Errorf("older than number %d: %v, want %v", i, older, want)
+		}
 	}
 
 	// The history of a name goes on after the machine is replaced.

@@ -1,12 +1,14 @@
 package ops
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/reorx/hop/internal/names"
 	"github.com/reorx/hop/internal/store"
 )
 
@@ -47,6 +49,33 @@ func (s Settings) update(now time.Time) (u store.MachineUpdate, err error) {
 	}
 	u.Group, u.Note = s.Group, s.Note
 	return u, nil
+}
+
+// Mistakes finds all that is wrong with the settings, by field. Update and Invite
+// stop at the first.
+func (s Settings) Mistakes() map[string]error {
+	out := map[string]error{}
+	for _, one := range []Settings{{Group: s.Group}, {Until: s.Until}, {Note: s.Note}} {
+		var bad *InputError
+		if _, err := one.update(time.Now()); errors.As(err, &bad) {
+			out[bad.Field] = bad
+		}
+	}
+	return out
+}
+
+// Mistakes is like that of Settings, with the name and the user.
+func (o InviteOptions) Mistakes(name string) map[string]error {
+	out := o.Settings.Mistakes()
+	if _, err := names.ParseHost(name); err != nil {
+		out[FieldName] = err
+	}
+	if o.User != nil {
+		if err := checkUser(*o.User); err != nil {
+			out[FieldUser] = err
+		}
+	}
+	return out
 }
 
 func checkGroup(group string) error {
@@ -92,16 +121,16 @@ func endOfDay(date string, now time.Time) (time.Time, error) {
 	if err != nil || day.Year() > maxYear {
 		return time.Time{}, badInput(FieldUntil, "到期日要写成 %s 这样的日期", now.AddDate(0, 3, 0).Format(time.DateOnly))
 	}
-	end := startOfDay(day.Year(), day.Month(), day.Day()+1, now.Location())
+	end := StartOfDay(day.Year(), day.Month(), day.Day()+1, now.Location())
 	if !end.After(now) {
 		return time.Time{}, badInput(FieldUntil, "到期日不能早于今天")
 	}
 	return end, nil
 }
 
-// startOfDay differs from midnight where the clocks change at midnight. Then
+// StartOfDay differs from midnight where the clocks change at midnight. Then
 // midnight is skipped, so the day starts when they change, or it comes twice.
-func startOfDay(year int, month time.Month, day int, loc *time.Location) time.Time {
+func StartOfDay(year int, month time.Month, day int, loc *time.Location) time.Time {
 	midnight := time.Date(year, month, day, 0, 0, 0, 0, loc)
 	noon := time.Date(year, month, day, 12, 0, 0, 0, loc)
 	since, until := midnight.ZoneBounds()

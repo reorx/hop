@@ -82,7 +82,7 @@ func (c *CLI) confirm(ctx context.Context, in call) (result, error) {
 先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
 
   ssh hop known-hosts > ~/.ssh/known_hosts.hop
-`, m.Name, loginCommand(m))}, nil
+`, m.Name, m.LoginCommand())}, nil
 }
 
 func (c *CLI) refuse(ctx context.Context, in call) (result, error) {

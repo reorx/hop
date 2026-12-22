@@ -125,7 +125,7 @@ func details(m ops.Machine, now time.Time) [][]string {
 		add("状态", text.State(m, now)+"，"+text.Since(m, now))
 	}
 	if m.State == ops.StateOnline && !m.HostKeyChanged() {
-		add("登录命令", loginCommand(m))
+		add("登录命令", m.LoginCommand())
 	}
 	for i, l := range m.Logins {
 		name := "正在登录"
@@ -156,13 +156,6 @@ var revokeReasons = map[string]string{
 	store.RevokeManual:  "",
 	store.RevokeRefused: "，核对时被拒绝",
 	store.RevokeExpired: "，因为到期",
-}
-
-func loginCommand(m ops.Machine) string {
-	if m.LoginUser == "root" { // the user in the ssh config that people are told to use
-		return "ssh " + m.Name + ".hop"
-	}
-	return "ssh " + m.Target()
 }
 
 // advice tells what the state means and what helps, or is "" if all is well.

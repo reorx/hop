@@ -52,7 +52,7 @@ func TestNothingWithoutLoggingIn(t *testing.T) {
 		wants := func(when string, b *browser, hint string) {
 			t.Helper()
 			requests := h.everyRequest()
-			if len(requests) < 3 {
+			if len(requests) < 8 {
 				t.Fatalf("only %d routes", len(requests))
 			}
 			for _, r := range []struct{ method, path string }{

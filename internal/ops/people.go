@@ -19,6 +19,9 @@ func (o *Ops) People(ctx context.Context) ([]store.Person, error) {
 	return o.store.ListPeople(ctx)
 }
 
+// KeysInUse has the fingerprints of the keys with which people are connected now.
+func (o *Ops) KeysInUse() map[string]bool { return o.live.KeysInUse() }
+
 // AddedPerson is the result of AddPerson.
 type AddedPerson struct {
 	Person store.Person
@@ -50,8 +53,21 @@ func (o *Ops) AddPerson(ctx context.Context, by int64, name string, text []byte)
 			added.Key = k
 		}
 	}
-	added.Without, err = o.enrolledMachines(ctx)
+	added.Without, err = o.Enrolled(ctx)
 	return added, err
+}
+
+// PersonMistakes finds all that is wrong with the input for AddPerson, by field.
+// AddPerson itself stops at the first.
+func PersonMistakes(name string, text []byte) map[string]error {
+	out := map[string]error{}
+	if err := names.CheckPerson(name); err != nil {
+		out[FieldName] = err
+	}
+	if _, _, err := parsePublicKey(text); err != nil {
+		out[FieldKey] = err
+	}
+	return out
 }
 
 // RemovedPerson is the result of RemovePerson.
@@ -76,7 +92,7 @@ func (o *Ops) RemovePerson(ctx context.Context, by int64, name string) (RemovedP
 		return RemovedPerson{}, ErrRemoveSelf
 	}
 	removed := RemovedPerson{Name: p.Name}
-	removed.Machines, err = o.enrolledMachines(ctx)
+	removed.Machines, err = o.Enrolled(ctx)
 	if err != nil {
 		return RemovedPerson{}, err
 	}
@@ -95,9 +111,9 @@ func (o *Ops) RemovePerson(ctx context.Context, by int64, name string) (RemovedP
 	return removed, nil
 }
 
-// enrolledMachines are the machines that are not revoked and got login keys when
+// Enrolled are the machines that are not revoked and got login keys when
 // they enrolled.
-func (o *Ops) enrolledMachines(ctx context.Context) ([]Machine, error) {
+func (o *Ops) Enrolled(ctx context.Context) ([]Machine, error) {
 	all, err := o.store.ListMachines(ctx, false)
 	if err != nil {
 		return nil, err

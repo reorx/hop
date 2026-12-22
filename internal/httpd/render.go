@@ -145,8 +145,3 @@ func (s *site) fail(w http.ResponseWriter, r *http.Request, err error) {
 func (s *site) notFound(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 	s.show(w, r, http.StatusNotFound, "missing", frame{Title: "没有这个页面", Person: who.Person}, "没有这个页面")
 }
-
-// home is replaced in the next step.
-func (s *site) home(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	s.show(w, r, http.StatusOK, "missing", frame{Title: "机器", Person: who.Person, Section: "machines", Address: "/"}, "已登录")
-}

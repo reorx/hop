@@ -115,6 +115,8 @@ func (f *fakeLive) DropPerson(id int64) {
 	f.drop("person %d", id)
 }
 
+func (f *fakeLive) KeysInUse() map[string]bool { return nil }
+
 func (f *fakeLive) set(id int64, s hub.Status) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -672,6 +674,37 @@ func machineNames(machines []Machine) string {
 	return strings.Join(out, " ")
 }
 
+// Mistakes finds what Invite would refuse, but all of it at once.
+func TestMistakesOfAnInvitation(t *testing.T) {
+	inWorld(t, noon, func(w *world) {
+		wrong := map[string]string{FieldName: "a b", FieldGroup: "a b", FieldUntil: "2026-12-21", FieldNote: strings.Repeat("x", 501), FieldUser: "a b"}
+		invitation := func(use func(field string) bool) (string, InviteOptions) {
+			value := func(field, right string) *string {
+				if use(field) {
+					return new(wrong[field])
+				}
+				return &right
+			}
+			return *value(FieldName, "vendor-a"), InviteOptions{User: value(FieldUser, "root"),
+				Settings: Settings{Group: value(FieldGroup, "east"), Until: value(FieldUntil, "2026-12-22"), Note: value(FieldNote, "")}}
+		}
+		for field := range wrong {
+			name, o := invitation(func(f string) bool { return f == field })
+			_, err := w.ops.Invite(w.ctx, w.alice, name, o)
+			var bad *InputError
+			if all := o.Mistakes(name); !errors.As(err, &bad) || bad.Field != field || len(all) != 1 || all[field].Error() != err.Error() {
+				t.Errorf("%s: %v, all: %v", field, err, all)
+			}
+		}
+		if name, o := invitation(func(string) bool { return true }); len(o.Mistakes(name)) != len(wrong) {
+			t.Errorf("everything is wrong: %v", o.Mistakes(name))
+		}
+		if name, o := invitation(func(string) bool { return false }); len(o.Mistakes(name)) != 0 {
+			t.Errorf("nothing is wrong: %v", o.Mistakes(name))
+		}
+	})
+}
+
 func TestAddPersonChecksItsInput(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
 		for name, c := range map[string]struct {
@@ -693,7 +726,17 @@ func TestAddPersonChecksItsInput(t *testing.T) {
 			var bad *InputError
 			if !errors.Is(err, c.want) || !errors.As(err, &bad) {
 				t.Errorf("%s: %v", name, err)
+				continue
 			}
+			if all := PersonMistakes(c.person, []byte(c.key)); len(all) != 1 || !errors.Is(all[bad.Field], c.want) {
+				t.Errorf("%s: all mistakes: %v", name, all)
+			}
+		}
+		if all := PersonMistakes("a b", nil); len(all) != 2 {
+			t.Errorf("two mistakes: %v", all)
+		}
+		if all := PersonMistakes("bob", []byte(keyLine(1, ""))); len(all) != 0 {
+			t.Errorf("no mistake: %v", all)
 		}
 		if people := must(w.ops.People(w.ctx)); len(people) != 1 {
 			t.Errorf("people: %+v", people)

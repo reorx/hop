@@ -21,6 +21,7 @@ type Live interface {
 	DropMachine(machineID int64, reason string)
 	DropSessions(machineID int64) int
 	DropPerson(personID int64)
+	KeysInUse() map[string]bool
 }
 
 var _ Live = (*hub.Hub)(nil)

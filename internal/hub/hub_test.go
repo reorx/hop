@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -365,6 +367,32 @@ func TestAttachChecksAgain(t *testing.T) {
 		must(w.store.AddPerson(ctx, "bob", key, "", 0, time.Now())) // the key is somebody else's now
 		_, err = w.hub.AttachPerson(ctx, alice.ID, alice.Keys[0].Fingerprint, newLink(""))
 		wantErr(t, err, ErrNotAllowed)
+	})
+}
+
+func TestKeysInUse(t *testing.T) {
+	inWorld(t, func(w *world) {
+		wants := func(when string, want ...string) {
+			t.Helper()
+			got := slices.Sorted(maps.Keys(w.hub.KeysInUse()))
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: %v, want %v", when, got, want)
+			}
+		}
+		wants("nobody is connected")
+		alice := must(w.store.AddPerson(context.Background(), "alice", w.newKey(), "", 0, time.Now()))
+		bob := must(w.store.AddPerson(context.Background(), "bob", w.newKey(), "", 0, time.Now()))
+		_, first := w.connect(alice)
+		_, second := w.connect(alice)
+		w.connect(bob)
+		wants("alice twice, bob once", alice.Keys[0].Fingerprint, bob.Keys[0].Fingerprint)
+		first.Close()
+		synctest.Wait()
+		wants("alice once", alice.Keys[0].Fingerprint, bob.Keys[0].Fingerprint)
+		second.Close()
+		synctest.Wait()
+		wants("only bob", bob.Keys[0].Fingerprint)
 	})
 }
 

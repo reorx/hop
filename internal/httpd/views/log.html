@@ -1,0 +1,9 @@
+{{define "log"}}<div class="page"><h1>记录</h1><p>谁在什么时候登录了哪台机器、多久，以及机器的接入和上下线。登录后输入的内容 hop 看不到，也没有记录。保留一年。</p>
+<form class="filters" method="get" action="/log" data-filter><label>时间<select name="since">{{template "options" .Since}}</select></label>
+<label>机器<select name="machine">{{template "options" .Machines}}</select></label>
+<label>事情<select name="kind">{{template "options" .Kinds}}</select></label><noscript><div class="acts"><button>筛选</button></div></noscript></form>
+<div data-part="records">{{range .Days}}<h3 class="day">{{.Name}}</h3><ul class="log">{{range .Lines}}<li><time>{{.Time}}</time><span>{{with .Machine}}<a href="/m/{{.}}">{{.}}</a>{{end}}</span><span>{{.Text}}</span></li>{{end}}</ul>
+{{- else}}<p class="none">这个范围里没有记录。</p>{{end}}
+{{- with .Older}}<div class="acts"><a class="btn" href="{{.}}">更早的记录</a></div>{{end}}</div></div>{{end}}
+
+{{define "options"}}{{range .}}<option value="{{.Value}}"{{if .Chosen}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}

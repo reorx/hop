@@ -11,8 +11,9 @@ import (
 
 // PersonConn is a person's connection to hop. One person can have several.
 type PersonConn struct {
-	ID   int64
-	Name string
+	ID          int64
+	Name        string
+	fingerprint string
 
 	hub    *Hub
 	peer   Peer
@@ -37,7 +38,7 @@ func (h *Hub) AttachPerson(ctx context.Context, personID int64, fingerprint stri
 		return nil, fmt.Errorf("look up person %d: %w", personID, err)
 	}
 	connCtx, cancel := context.WithCancel(context.Background())
-	p := &PersonConn{ID: row.ID, Name: row.Name, hub: h, peer: peer, ctx: connCtx, cancel: cancel, logins: map[*login]struct{}{}}
+	p := &PersonConn{ID: row.ID, Name: row.Name, fingerprint: fingerprint, hub: h, peer: peer, ctx: connCtx, cancel: cancel, logins: map[*login]struct{}{}}
 	h.people[p] = struct{}{}
 	go func() {
 		if keepAlive(p.ctx, p.peer) != nil {
@@ -45,6 +46,17 @@ func (h *Hub) AttachPerson(ctx context.Context, personID int64, fingerprint stri
 		}
 	}()
 	return p, nil
+}
+
+// KeysInUse has the fingerprints of the keys with which people are connected.
+func (h *Hub) KeysInUse() map[string]bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	keys := map[string]bool{}
+	for p := range h.people {
+		keys[p.fingerprint] = true
+	}
+	return keys
 }
 
 // Detach ends the connection and the sessions that go through it.

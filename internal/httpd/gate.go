@@ -45,9 +45,14 @@ type page func(w http.ResponseWriter, r *http.Request, who ops.WebSession)
 // handler.
 func (s *site) pages() map[string]page {
 	return map[string]page{
-		"GET /{$}":     s.home,
-		"POST /logout": s.logOut,
-		"/":            s.notFound,
+		"GET /{$}":        s.home,
+		"GET /m/{name}":   s.machine,
+		"GET /new":        s.newMachine,
+		"GET /people":     s.people,
+		"GET /people/new": s.newPerson,
+		"GET /log":        s.log,
+		"POST /logout":    s.logOut,
+		"/":               s.notFound,
 	}
 }
 

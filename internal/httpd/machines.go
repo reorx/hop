@@ -1,0 +1,694 @@
+package httpd
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/reorx/hop/internal/names"
+	"github.com/reorx/hop/internal/ops"
+	"github.com/reorx/hop/internal/store"
+	"github.com/reorx/hop/internal/text"
+)
+
+// console is the page with the list of machines and, beside it, either one
+// machine or the form for a new one.
+type console struct {
+	Empty  bool // there has never been a machine
+	Open   bool // narrow screens show what is beside the list
+	List   list
+	Detail *detail
+	Form   *inviteForm
+}
+
+// State tells the script when the page is another one altogether.
+func (c console) State() string {
+	switch {
+	case !c.Empty:
+		return "machines"
+	case c.Form != nil:
+		return "first"
+	}
+	return "none"
+}
+
+// filter is what the list is narrowed down to. It stays while people go from
+// machine to machine.
+type filter struct{ Query, Show string }
+
+func filterOf(r *http.Request) filter {
+	f := filter{Query: strings.TrimSpace(r.URL.Query().Get("q")), Show: r.URL.Query().Get("show")}
+	if !slices.ContainsFunc(shows, func(s show) bool { return s.key == f.Show }) {
+		f.Show = ""
+	}
+	return f
+}
+
+// to is an address that keeps the filter. more are names and values.
+func (f filter) to(path string, more ...string) string {
+	q := url.Values{}
+	for _, pair := range [][2]string{{"q", f.Query}, {"show", f.Show}} {
+		if pair[1] != "" {
+			q.Set(pair[0], pair[1])
+		}
+	}
+	for i := 0; i < len(more); i += 2 {
+		q.Set(more[i], more[i+1])
+	}
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
+}
+
+// address is a path with names and values after it.
+func address(path string, more ...string) string { return filter{}.to(path, more...) }
+
+type show struct {
+	key, label string
+	has        func(ops.Machine) bool
+}
+
+func canLogIn(m ops.Machine) bool { return m.State == ops.StateOnline }
+func isRevoked(m ops.Machine) bool {
+	return m.State == ops.StateRevoked
+}
+
+var shows = []show{
+	{"", "在用", func(m ops.Machine) bool { return !isRevoked(m) }},
+	{"up", "能登录", canLogIn},
+	{"no", "不能登录", func(m ops.Machine) bool { return !isRevoked(m) && !canLogIn(m) }},
+	{"dead", "已吊销", isRevoked},
+}
+
+// matches looks for the words in the name, the note, the hostname and the group.
+func (f filter) matches(m ops.Machine) bool {
+	one := slices.IndexFunc(shows, func(s show) bool { return s.key == f.Show })
+	return shows[one].has(m) &&
+		strings.Contains(strings.ToLower(strings.Join([]string{m.Name, m.Note, m.Hostname, m.Group}, " ")), strings.ToLower(f.Query))
+}
+
+// fleet is all machines at one moment, with what they did in the last week.
+type fleet struct {
+	now       time.Time
+	week      week
+	machines  []ops.Machine
+	timelines map[int64][]ops.Segment
+	stories   map[int64]story
+}
+
+func (s *site) fleet(ctx context.Context) (*fleet, error) {
+	now := time.Now()
+	f := &fleet{now: now, week: lastWeek(now), stories: map[int64]story{}}
+	var err error
+	if f.machines, err = s.Ops.Machines(ctx, true); err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, m := range f.machines {
+		if m.Active() && !m.NeverConnected {
+			ids = append(ids, m.ID)
+		}
+	}
+	if f.timelines, err = s.Ops.Timeline(ctx, ids, f.week.from, now); err != nil {
+		return nil, err
+	}
+	for id, segments := range f.timelines {
+		f.stories[id] = f.week.tell(segments)
+	}
+	return f, nil
+}
+
+// find works like ops.Machine: of several machines that had the name, it is the
+// one that has it now or had it last.
+func (f *fleet) find(name string) (found ops.Machine, ok bool) {
+	for _, m := range f.machines {
+		if m.Name == name && (!ok || !isRevoked(m) || isRevoked(found) && m.Since.After(found.Since)) {
+			found, ok = m, true
+		}
+	}
+	return found, ok
+}
+
+func (f *fleet) byID(id int64) (ops.Machine, bool) {
+	i := slices.IndexFunc(f.machines, func(m ops.Machine) bool { return m.ID == id })
+	if i < 0 {
+		return ops.Machine{}, false
+	}
+	return f.machines[i], true
+}
+
+// addressOf is the page of a machine. Older ones that share their name need the ID.
+func (f *fleet) addressOf(m ops.Machine) (path string, more []string) {
+	if last, _ := f.find(m.Name); last.ID != m.ID {
+		more = []string{"id", strconv.FormatInt(m.ID, 10)}
+	}
+	return "/m/" + m.Name, more
+}
+
+// groups are the names of all groups in use.
+func (f *fleet) groups() []string {
+	var out []string
+	for _, m := range f.machines {
+		if m.Group != "" && !isRevoked(m) {
+			out = append(out, m.Group)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// ---- The list ----
+
+type list struct {
+	Filter  filter
+	Shows   []choice
+	New     string // the address of the form for a new machine
+	Waiting []entry
+	Axis    []mark
+	Groups  []group
+	None    string // why there is nothing in it
+
+	first ops.Machine // the one on top
+	found bool
+}
+
+type choice struct {
+	Label, Href string
+	Current     bool
+}
+
+type group struct {
+	Name    string
+	Entries []entry
+}
+
+type entry struct {
+	Href, Name, About string
+	Status            status
+	Strip             template.HTML
+	HostKeyChanged    bool
+	Extra             string
+	Current           bool
+}
+
+// status is how a machine is doing, in a form, a color and words.
+type status struct{ Dot, State, Since string }
+
+func statusOf(m ops.Machine, now time.Time) status {
+	s := status{State: text.State(m, now), Since: text.Since(m, now)}
+	switch m.State {
+	case ops.StateInvited:
+		s.Dot, s.Since = "inv", ""
+		if !m.InviteExpired(now) && m.InviteExpiresAt != nil {
+			s.Since = text.When(*m.InviteExpiresAt, now) + " 前有效"
+		}
+	case ops.StatePending:
+		s.Dot = "wait"
+	case ops.StateConnecting:
+		s.Dot, s.Since = "conn", ""
+	case ops.StateOnline:
+		s.Dot = "up"
+	case ops.StateUnresponsive:
+		s.Dot = "mute"
+	case ops.StateOffline:
+		s.Dot = "off"
+		if m.NeverConnected { // the state says already that it was let in
+			s.Since = text.When(m.Since, now)
+		}
+	case ops.StateRevoked:
+		s.Dot, s.Since = "dead", text.When(m.Since, now)
+	}
+	return s
+}
+
+func (f *fleet) list(by filter) list {
+	l := list{Filter: by, New: by.to("/new")}
+	for _, s := range shows {
+		count := 0
+		for _, m := range f.machines {
+			if s.has(m) {
+				count++
+			}
+		}
+		l.Shows = append(l.Shows, choice{Label: fmt.Sprintf("%s %d", s.label, count), Href: filter{by.Query, s.key}.to("/"), Current: s.key == by.Show})
+	}
+	var rest []ops.Machine
+	for _, m := range f.machines {
+		switch {
+		case !by.matches(m):
+		case m.State == ops.StatePending:
+			l.Waiting = append(l.Waiting, f.entry(m, by))
+			l.offer(m)
+		default:
+			rest = append(rest, m)
+		}
+	}
+	slices.SortStableFunc(rest, func(a, b ops.Machine) int {
+		if a.Group == "" || b.Group == "" { // those without a group come last
+			return cmp.Compare(b.Group, a.Group)
+		}
+		return cmp.Compare(a.Group, b.Group)
+	})
+	for _, m := range rest {
+		l.offer(m)
+		if _, ok := f.timelines[m.ID]; ok {
+			l.Axis = f.week.axis()
+		}
+		name := m.Group
+		if name == "" {
+			name = "没有分组"
+		}
+		if n := len(l.Groups); n == 0 || l.Groups[n-1].Name != name {
+			l.Groups = append(l.Groups, group{Name: name})
+		}
+		last := &l.Groups[len(l.Groups)-1]
+		last.Entries = append(last.Entries, f.entry(m, by))
+	}
+	if !l.found {
+		l.None = map[string]string{"": "没有在用的机器。", "up": "没有能登录的机器。", "no": "没有不能登录的机器。", "dead": "没有已吊销的机器。"}[by.Show]
+		if by.Query != "" {
+			l.None = "没有找到“" + by.Query + "”。可以按名字、备注、主机名或分组查找。"
+		}
+	}
+	return l
+}
+
+func (l *list) offer(m ops.Machine) {
+	if !l.found {
+		l.first, l.found = m, true
+	}
+}
+
+// mark says which entry is shown beside the list.
+func (l *list) mark(href string) {
+	for i := range l.Waiting {
+		l.Waiting[i].Current = l.Waiting[i].Href == href
+	}
+	for _, g := range l.Groups {
+		for i := range g.Entries {
+			g.Entries[i].Current = g.Entries[i].Href == href
+		}
+	}
+}
+
+func (f *fleet) entry(m ops.Machine, by filter) entry {
+	path, more := f.addressOf(m)
+	e := entry{Href: by.to(path, more...), Name: m.Name, About: cmp.Or(m.Note, system(m), "没有备注"), Status: statusOf(m, f.now)}
+	if segments, ok := f.timelines[m.ID]; ok {
+		e.Strip = f.week.whole(segments, f.stories[m.ID].Text)
+	}
+	if isRevoked(m) {
+		return e
+	}
+	e.HostKeyChanged = m.HostKeyChanged()
+	var extra []string
+	if who := loggedInTo(m); len(who) > 0 {
+		extra = append(extra, strings.Join(who, "、")+" 在登录")
+	}
+	if soon := expiresSoon(m, f.now); soon != "" {
+		extra = append(extra, soon)
+	}
+	e.Extra = strings.Join(extra, "，")
+	return e
+}
+
+func system(m ops.Machine) string { return strings.Trim(m.OS+"，"+m.Arch, "，") }
+
+// loggedInTo names everybody once, however often they are logged in.
+func loggedInTo(m ops.Machine) []string {
+	var who []string
+	for _, l := range m.Logins {
+		if !slices.Contains(who, l.Person) {
+			who = append(who, l.Person)
+		}
+	}
+	return who
+}
+
+const soonDays = 14
+
+func expiresSoon(m ops.Machine, now time.Time) string {
+	if m.ExpiresAt == nil {
+		return ""
+	}
+	// Noon to noon, because days are not always 24 hours long.
+	noon := func(t time.Time) time.Time {
+		t = t.In(time.Local)
+		return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, time.UTC)
+	}
+	switch days := int(noon(m.ExpiresAt.Add(-time.Nanosecond)).Sub(noon(now)) / (24 * time.Hour)); {
+	case days <= 0:
+		return "今天到期"
+	case days == 1:
+		return "明天到期"
+	case days <= soonDays:
+		return fmt.Sprintf("%d 天后到期", days)
+	}
+	return ""
+}
+
+// ---- One machine ----
+
+// detail is what is known about one machine and what can be done to it.
+type detail struct {
+	Machine ops.Machine
+	Status  status
+	Expired bool // the invite command has not been used in time
+
+	filter filter
+	path   string
+	more   []string
+
+	Ask     string            // which question is open: revoke, refuse or kick
+	Done    string            // what has just been done
+	Problem string            // why something could not be done, unless that belongs to a button or field
+	Errors  map[string]string // by action or field
+	Typed   string            // the check code that did not fit
+	Edit    *settingsForm
+	Fresh   *freshCommand
+
+	Diagnose  string // the command that tells why it does not connect
+	Checked   string // how long ago its sshd was checked
+	Week      []row
+	Story     story
+	Hours     []mark
+	Until     string
+	Recent    []line
+	WhyDead   string
+	Log       string // the address of all that is recorded about it
+	Reuse     string // the address of the form that brings it back
+	LoggedIn  string // who is logged in
+	ExpiresOn string
+}
+
+// freshCommand is shown once: hop does not keep the code in it.
+type freshCommand struct{ Command, Letter string }
+
+// To is another state of the page of this machine.
+func (d *detail) To(more ...string) string {
+	return d.filter.to(d.path, append(slices.Clone(d.more), more...)...)
+}
+
+// Do is where the form for an action goes.
+func (d *detail) Do(action string) string { return d.filter.to(d.path + "/" + action) }
+
+// Back leads to the list on narrow screens.
+func (d *detail) Back() string { return d.filter.to("/") }
+
+// Kind is which of the four pages it is.
+func (d *detail) Kind() string { return d.Machine.Status }
+
+// State changes with all that the page as a whole depends on.
+func (d *detail) State() string {
+	return fmt.Sprintf("%d %s %s", d.Machine.ID, d.Machine.Status, d.Status.State)
+}
+
+func (d *detail) Count() int { return len(d.Machine.Logins) }
+
+type login struct{ Person, Since string }
+
+func (d *detail) Logins() []login {
+	out := make([]login, len(d.Machine.Logins))
+	for i, l := range d.Machine.Logins {
+		out[i] = login{l.Person, text.When(l.StartedAt, time.Now()) + " 起"}
+	}
+	return out
+}
+
+func (d *detail) System() string { return system(d.Machine) }
+
+func (d *detail) EnrolledOn() string {
+	if d.Machine.EnrolledAt == nil {
+		return ""
+	}
+	return d.Machine.EnrolledAt.In(time.Local).Format(time.DateOnly)
+}
+
+const recentEvents = 5
+
+func (s *site) detail(ctx context.Context, f *fleet, m ops.Machine, by filter) (*detail, error) {
+	d := &detail{Machine: m, Status: statusOf(m, f.now), Expired: m.InviteExpired(f.now), filter: by, Errors: map[string]string{},
+		Diagnose: s.Ops.ScriptCommand("--check"), LoggedIn: strings.Join(loggedInTo(m), "、"), Hours: hours,
+		Log: "/log?" + url.Values{"machine": {m.Name}, "since": {"all"}}.Encode(), Reuse: by.to("/new", "name", m.Name)}
+	d.path, d.more = f.addressOf(m)
+	if m.ExpiresAt != nil {
+		d.ExpiresOn = ops.LastDay(*m.ExpiresAt)
+	}
+	if m.Check != nil {
+		d.Checked = "刚刚"
+		if ago := f.now.Sub(m.Check.At); ago >= time.Minute {
+			d.Checked = text.Span(ago) + "前"
+		}
+	}
+	if segments, ok := f.timelines[m.ID]; ok {
+		d.Story = f.stories[m.ID]
+		d.Week = f.week.rows(segments, *m.ConfirmedAt, d.Story.Text)
+	}
+	if m.State == ops.StateInvited || m.State == ops.StatePending {
+		return d, nil
+	}
+	events, err := s.Ops.Events(ctx, store.EventFilter{MachineID: m.ID, Limit: recentEvents})
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range events {
+		d.Recent = append(d.Recent, line{Time: text.When(e.At, f.now), Text: text.Event(e)})
+	}
+	if isRevoked(m) {
+		d.WhyDead, err = s.whyRevoked(ctx, m)
+	}
+	return d, err
+}
+
+func (s *site) whyRevoked(ctx context.Context, m ops.Machine) (string, error) {
+	events, err := s.Ops.Events(ctx, store.EventFilter{MachineID: m.ID, Limit: 1,
+		Kinds: []string{store.EventRevoked, store.EventRefused, store.EventExpired}})
+	if err != nil {
+		return "", err
+	}
+	who := ""
+	if len(events) > 0 && events[0].Person != "" { // records are only kept for a year
+		who = events[0].Person + " "
+	}
+	switch {
+	case m.RevokeReason == store.RevokeExpired:
+		return "到期，自动吊销", nil
+	case m.RevokeReason == store.RevokeRefused:
+		return who + "拒绝了这次接入", nil
+	case m.EnrolledAt == nil:
+		return who + "作废了接入命令", nil
+	}
+	return who + "手动吊销", nil
+}
+
+// ---- Pages ----
+
+// home is the page of all machines. On wide screens it shows the first one
+// beside the list.
+func (s *site) home(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
+	f, err := s.fleet(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	by := filterOf(r)
+	c := console{Empty: len(f.machines) == 0, List: f.list(by)}
+	shown, ok := c.List.first, c.List.found
+	// An open page stays with the machine that it shows, although another one may
+	// have come first in the meantime.
+	if m, still := f.find(r.Header.Get(shownHeader)); still && by.matches(m) {
+		shown, ok = m, true
+	}
+	if ok {
+		if c.Detail, err = s.detail(r.Context(), f, shown, by); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	s.showConsole(w, r, who, http.StatusOK, "机器", by.to("/"), c)
+}
+
+const shownHeader = "X-Hop-Shown" // which machine is beside the list on the page that asks
+
+func (s *site) showConsole(w http.ResponseWriter, r *http.Request, who ops.WebSession, code int, title, address string, c console) {
+	if c.Detail != nil {
+		c.List.mark(c.Detail.To())
+	}
+	s.show(w, r, code, "console", frame{Title: title, Address: address, Person: who.Person, Section: "machines"}, c)
+}
+
+func (s *site) machine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
+	f, m, ok := s.lookUp(w, r, who)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	if id, err := strconv.ParseInt(q.Get("id"), 10, 64); err == nil {
+		if m, ok = f.byID(id); !ok || m.Name != machineName(r) {
+			s.noMachine(w, r, who)
+			return
+		}
+	}
+	d, err := s.detail(r.Context(), f, m, filterOf(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d.Done = doneIn(q)
+	address := []string{}
+	switch ask := q.Get("ask"); {
+	case q.Get("edit") != "" && !isRevoked(m):
+		d.Edit = editForm(m, f)
+		address = []string{"edit", "1"}
+	case ask == "revoke" && !isRevoked(m), ask == "refuse" && m.State == ops.StatePending, ask == "kick" && len(m.Logins) > 0:
+		d.Ask = ask
+		address = []string{"ask", ask}
+	}
+	s.showMachine(w, r, who, http.StatusOK, f, d, address...)
+}
+
+// showMachine shows a machine beside the list. more is the state of the page
+// that belongs into its address.
+func (s *site) showMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession, code int, f *fleet, d *detail, more ...string) {
+	s.showConsole(w, r, who, code, d.Machine.Name, d.To(more...), console{Open: true, List: f.list(d.filter), Detail: d})
+}
+
+func machineName(r *http.Request) string {
+	name, err := names.ParseHost(r.PathValue("name"))
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
+// lookUp finds the machine in the address, or answers that there is none.
+func (s *site) lookUp(w http.ResponseWriter, r *http.Request, who ops.WebSession) (*fleet, ops.Machine, bool) {
+	f, err := s.fleet(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return nil, ops.Machine{}, false
+	}
+	m, ok := f.find(machineName(r))
+	if !ok {
+		s.noMachine(w, r, who)
+	}
+	return f, m, ok
+}
+
+func (s *site) noMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
+	message := "没有这台机器"
+	if name := machineName(r); name != "" {
+		message = (&ops.NotFoundError{Machine: name}).Error()
+	}
+	s.show(w, r, http.StatusNotFound, "missing", frame{Title: message, Person: who.Person, Section: "machines"}, message)
+}
+
+// What an action did is in the address that it leads to, as a word, so that
+// nobody can make this page say something else with a link.
+var doneWords = map[string]string{
+	"saved":    "已保存",
+	"same":     "没有改动",
+	"checked":  "检查过了，登录服务正常",
+	"mute":     "检查过了，登录服务仍然没响应",
+	"refused":  "检查过了，仍然暂时拒绝登录",
+	"offline":  "没有检查成，机器现在没有连上 hop",
+	"unkicked": "现在没有人在登录，没有断开任何登录",
+}
+
+func doneIn(q url.Values) string {
+	if n, err := strconv.Atoi(q.Get("n")); err == nil && n > 0 && q.Get("done") == "kicked" {
+		return fmt.Sprintf("已断开 %d 个登录", n)
+	}
+	return doneWords[q.Get("done")]
+}
+
+// ---- Forms ----
+
+// settingsForm is what people decide about a machine. It has what they typed,
+// even if it cannot be used.
+type settingsForm struct {
+	Group, Until, Note string
+	WasGroup, WasUntil string // before anybody changed it
+	WasNote            string
+	Groups             []string
+	Today              string
+	Errors             map[string]string
+}
+
+func editForm(m ops.Machine, f *fleet) *settingsForm {
+	form := &settingsForm{Group: m.Group, Note: m.Note, WasGroup: m.Group, WasNote: m.Note, Groups: f.groups(), Today: today(f.now), Errors: map[string]string{}}
+	if m.ExpiresAt != nil {
+		form.Until = ops.LastDay(*m.ExpiresAt)
+		form.WasUntil = form.Until
+	}
+	return form
+}
+
+func today(now time.Time) string { return now.In(time.Local).Format(time.DateOnly) }
+
+// inviteForm is for a new machine.
+type inviteForm struct {
+	settingsForm
+	Name, User string
+	Do, Cancel string
+}
+
+func (s *site) newMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
+	f, err := s.fleet(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	form := &inviteForm{}
+	again := []string{}
+	if name := r.URL.Query().Get("name"); name != "" {
+		again = []string{"name", name}
+		form.Name = name
+		if m, ok := f.find(name); ok {
+			form.Group, form.Note = m.Group, m.Note
+			if m.LoginUser != "root" {
+				form.User = m.LoginUser
+			}
+		}
+	}
+	s.showNew(w, r, who, http.StatusOK, f, form, again...)
+}
+
+func (s *site) showNew(w http.ResponseWriter, r *http.Request, who ops.WebSession, code int, f *fleet, form *inviteForm, more ...string) {
+	by := filterOf(r)
+	form.Do, form.Cancel, form.Groups, form.Today = by.to("/new"), by.to("/"), f.groups(), today(f.now)
+	s.showConsole(w, r, who, code, "接入新机器", by.to("/new", more...), console{Empty: len(f.machines) == 0, Open: true, List: f.list(by), Form: form})
+}
+
+// ---- What the actions share ----
+
+// broken is the message for an error that is not about what somebody entered.
+const broken = "没有成功，hop 内部出错了，什么都没有改变。可以再试一次。"
+
+// explain puts an error where it belongs on the page: at the field, at the button
+// of the action, or on top if the machine is not what the page said it was.
+func (d *detail) explain(action string, err error) (code int) {
+	var status *ops.StatusError
+	var bad *ops.InputError
+	switch {
+	case errors.As(err, &status), errors.Is(err, store.ErrNotFound):
+		d.Problem = err.Error() + "。"
+	case errors.As(err, &bad):
+		d.Errors[bad.Field] = err.Error()
+	case errors.Is(err, ops.ErrCodeMismatch):
+		d.Errors[ops.FieldCode] = err.Error() + "。请对方重新看一遍屏幕；还是对不上，说明这不是要接入的机器，应该拒绝。"
+	default:
+		d.Errors[action] = broken
+		return http.StatusInternalServerError
+	}
+	return http.StatusUnprocessableEntity
+}

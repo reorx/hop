@@ -76,7 +76,11 @@ func (s *Store) LastOffline(ctx context.Context) (map[int64]time.Time, error) {
 	rows, err := collect(ctx, s.db, func(rows *sql.Rows) (r row, err error) {
 		err = rows.Scan(&r.id, into(&r.at))
 		return r, err
-	}, "SELECT machine_id, MAX(offline_at) FROM presence WHERE offline_at IS NOT NULL GROUP BY machine_id")
+	}, `
+SELECT id, offline_at FROM (
+	SELECT id, (SELECT offline_at FROM presence WHERE machine_id = machines.id AND offline_at IS NOT NULL ORDER BY online_at DESC, id DESC LIMIT 1) AS offline_at
+	FROM machines
+) WHERE offline_at IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
