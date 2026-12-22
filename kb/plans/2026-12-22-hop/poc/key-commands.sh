@@ -6,7 +6,9 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 if [ $# = 0 ]; then
+  echo "== $(uname -s), $(grep --version | head -1)"
   for l in /bin/bash /bin/zsh; do for r in /bin/sh /bin/dash; do
+    [ -x $l ] && [ -x $r ] || continue
     bash "$PWD/${0##*/}" $l $r >"run-cmd-$(basename $l)-$(basename $r).out" 2>&1 &
   done; done
   wait
@@ -75,6 +77,8 @@ want "remove" plain "$OLD"$'\n'"$A"$'\n'"ssh-ed25519 AAAAother hop:bobxli"
 for h in nonl has; do want "remove" $h "$OLD"$'\n'"$A"; done
 want "remove" nofile "$A"
 want "remove" limited "$LIMIT$A"; want "remove" own "$OWN"; want "remove" off "$OFF"$'\n'"$A"
-[ "$(stat -f %Lp "$(keyfile plain)" 2>/dev/null || stat -c %a "$(keyfile plain)")" = 600 ] || { fail=1; echo "WRONG mode"; }
+# GNU stat first: to it, the -f of macOS is another question, which it answers
+mode=$(stat -c %a "$(keyfile plain)" 2>/dev/null || stat -f %Lp "$(keyfile plain)")
+[ "$mode" = 600 ] || { fail=1; echo "WRONG mode: $mode"; }
 [ -z "$(find "$W/home" -name '*.hop' -type f)" ] || { fail=1; echo "WRONG backup left behind"; }
 [ $fail = 0 ] && echo "$LOCAL + $REMOTE: all as expected"
