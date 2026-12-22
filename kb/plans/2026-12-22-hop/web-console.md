@@ -104,7 +104,7 @@ tags:
 
 **记录**
 
-按天分组，可以按时间（今天、7 天、30 天、全部）、机器、事情（登录、上下线、接入和吊销、人员）筛选。每一条的写法和 `ssh hop log` 相同。一次显示 200 条，再往前点“更早的记录”。
+按天分组，可以按时间（今天、7 天、30 天、全部）、机器、事情（登录、上下线、接入和吊销、人员、hop 启动和停止）筛选。每一条的写法和 `ssh hop log` 相同。一次显示 200 条，再往前点“更早的记录”。
 
 **页面怎么保持最新**
 
@@ -215,18 +215,22 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
 
 - **三个产品决定按推荐的写，等用户确认**：核对码由 hop 比对（Q2）；手机用终端里的二维码登录（Q3）；7 天没用才失效（Q4）。用户选了别的，就改 PRD 对应的段落和原型。
 - **网页是新的攻击面**。以前只有 SSH 密钥能操作 hop，现在拿到浏览器的人也能吊销机器、加人。加进来的人不能立刻登录已接入的机器（机器上没有他的公钥），但能登录以后接入的。所以加人和登录网页都有记录，`ssh hop log` 能看到。
-- **依赖第 1 期的几处细节**，都已经和写第 1 期的人说好，开工前核对代码，名字以代码为准：
-  - `ops` 的失败能用 `errors.Is`、`errors.As` 区分，才能把错误放到对应的输入框旁边。
-  - `ops` 的机器信息能分清“放行后还没连上来过”和“连上过又断开”，也能分清“没响应”和“暂时拒绝登录”（两种的 `status` 都是 `unresponsive`，检查结果里有 `Refused`）。
-  - 机器每次重新连上后，第一次检查仍没响应时，会再记一条 `sshd_down`。只在状态变化时才记的话，断线重连之后的时段会画成正常。
-  - 补装和删除公钥的命令由 `ops` 里的一个函数生成，网页原样显示，不自己拼。
-  - 事件写成中文句子的函数在 `internal/text`，和 `ssh hop log` 共用。
+- **7 天在线条依赖一条规则**：机器每次重新连上后，第一次检查仍没响应时，要再记一条 `sshd_down`。只在状态变化时才记的话，断线重连之后的时段会画成正常。做 `Timeline` 前先确认代码是这样。
 
 > 以上是用户确认过的决定，实现时要偏离先问用户；用户不在场就选最保守的做法继续，交付时第一条汇报。以下是实现细节，可以按实际调整，改的地方写一句原因。
 
 ### 现状
 
-第 1 期正在开发，写这份 spec 时还没有 HTTP 服务。第 1 期完成后，`internal/httpd` 有 `/install.sh` 和 `/healthz`，只监听本机，放在 HTTPS 反向代理后面；`internal/store` 有 `presence`、`sessions`、`events`，按机器和时间的索引都有。
+`internal/httpd` 还没有写，第 1 期第 4 步完成后有 `/install.sh` 和 `/healthz`，只监听本机，放在 HTTPS 反向代理后面。`internal/store` 有 `presence`、`sessions`、`events`，按机器和时间的索引都有。命令行已经写好，下面这些直接用，网页不另写一份：
+
+| 用来显示 | 函数 |
+|---|---|
+| 状态，从什么时候起 | `text.State`、`text.Since`。“等机器执行命令”改为显示到什么时候有效；“已吊销”和“已放行，等它连上来”只显示时间，不带后面的“吊销”“放行”，否则和状态重复 |
+| 时间、时长 | `text.When`、`text.Span` |
+| 一条记录，改了哪些资料 | `text.Event`、`text.Changes` |
+| 主机密钥变了、暂时拒绝登录、从没连上过、命令过期 | `ops.Machine` 的 `HostKeyChanged()`、`TurnedAway()`、`NeverConnected`、`InviteExpired()` |
+| 登录、接入、体检、补装和删除公钥的命令 | `Machine.Target()`、`Ops.ScriptCommand`、`ops.InstallKeysCommand`、`ops.RemoveKeysCommand` |
+| 失败的说明 | `ops` 返回的错误的 `Error()`，网页只在后面补一句该点哪里。类型在 `internal/ops/errors.go`，`InputError.Field` 指出是哪个输入框 |
 
 - 原型的 [console.css](mockups/console.css) 就是产品的样式，移过去用。`console.js` 是假数据和演示，不用；文案以它显示的为准。
 - 字体 `mockups/archivo-latin.woff2`（Archivo，只含拉丁字母，90 KB）编进程序，连同许可证 `archivo-OFL.txt`。不从外部网站加载任何东西。
@@ -241,7 +245,8 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
   - 以 `server_stop` 结束的 `presence`，到下一条 `started` 事件之间是 `unknown`。如果机器在 `started` 之后 2 分钟内连回，整段当作一直连着。
   - 一次查出所有机器，不逐台查询。
 - 凭证和登录状态都用 32 字节随机数，base64url 编码。
-- `internal/text` 加上 `web_login` 的句子。
+- `text.Event` 加上 `web_login`：“alice 登录了网页”。
+- 有两处网页要先查一遍再调用 `ops`，因为命令行有意允许、在网页上却多半是弄错了：接入新机器时，同名的已经有一条没用过的命令（`Ops.Invite` 会直接换新的，旧的作废）；加人时，同名的人已经在（`Ops.AddPerson` 会给那个人加一把公钥）。
 
 **`httpd`**：在现有的包里加文件，`views/*.html` 是模板，`static/` 是样式、脚本和字体。
 - 默认要登录：路由表外面包一层，只放行 `/login`、`/static/`、`/install.sh`、`/healthz`。新加的地址忘了处理，也是拒绝。没登录时一律 401 加登录页，不管地址存不存在。

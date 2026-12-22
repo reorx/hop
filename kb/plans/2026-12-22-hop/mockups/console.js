@@ -13,11 +13,16 @@
     const m = Math.round((((h % 24) + 24) % 24) * 60);
     return pad((m / 60) | 0) + ':' + pad(m % 60);
   };
-  const dayName = (d) => (d === 6 ? '今天' : d === 5 ? '昨天' : `12 月 ${DAY0 + d} 日`);
+  const dateOf = (d) => new Date(Date.UTC(2026, 11, DAY0 + d)).toISOString().slice(0, 10);
+  const dayName = (d) => (d === 6 ? '今天' : d === 5 ? '昨天' : dateOf(d));
   const when = (h) => dayName(Math.floor(h / 24)) + ' ' + clock(h);
   const span = (h) => {
-    const m = Math.round(h * 60);
-    return m < 60 ? `${m} 分钟` : m % 60 ? `${(m / 60) | 0} 小时 ${m % 60} 分` : `${m / 60} 小时`;
+    const m = Math.round(h * 60),
+      hh = (m / 60) | 0,
+      d = (hh / 24) | 0;
+    if (m < 60) return m < 1 ? '不到 1 分钟' : `${m} 分钟`;
+    if (d) return hh % 24 ? `${d} 天 ${hh % 24} 小时` : `${d} 天`;
+    return m % 60 ? `${hh} 小时 ${m % 60} 分` : `${hh} 小时`;
   };
 
   // ---- 示例数据 ----
@@ -68,7 +73,7 @@
       g: '现场',
       s: 'up',
       since: -376,
-      sinceText: '11 月 30 日 09:12',
+      sinceText: '2026-11-30 09:12',
       note: '中继服务器',
       user: 'ubuntu',
       on: [[0, NOW]],
@@ -191,11 +196,11 @@
       at: '2026-10-19',
       keys: [
         ['ED25519', 'SHA256:q3Vd…8kXo', 'alice@laptop', '正在使用'],
-        ['ED25519', 'SHA256:Zt1w…mP4c', 'alice@desktop', '12 月 19 日'],
+        ['ED25519', 'SHA256:Zt1w…mP4c', 'alice@desktop', '2026-12-19 18:20'],
       ],
     },
     { n: 'bob', at: '2026-11-02', keys: [['ED25519', 'SHA256:7hGa…Lr2E', 'bob@work', '今天 13:24']] },
-    { n: '王工', at: '2026-12-02', keys: [['RSA 4096', 'SHA256:Nc9y…Ub0s', '', '12 月 18 日']] },
+    { n: '王工', at: '2026-12-02', keys: [['RSA 4096', 'SHA256:Nc9y…Ub0s', '', '2026-12-18 10:33']] },
   ];
   const seedLog = () => [
     [158.87, 'sshd_down', 'web-2', '', { refused: true }],
@@ -209,13 +214,13 @@
     [154.3, 'invited', 'vendor-c', 'bob'],
     [153.25, 'host_key_changed', 'web-1'],
     [153.2, 'online', 'web-1', '', { ip: '192.0.2.31' }],
-    [152.9, 'offline', 'web-1'],
+    [152.9, 'offline', 'web-1', '', { r: 'timeout' }],
     [151.22, 'online', 'vendor-a', '', { ip: '203.0.113.17' }],
-    [142.17, 'offline', 'vendor-a'],
+    [142.17, 'offline', 'vendor-a', '', { r: 'timeout' }],
     [134.1, 'updated', 'ctrl-1', 'alice', { t: '备注改为“西门控制器”' }],
-    [133.68, 'offline', 'ctrl-1'],
+    [133.68, 'offline', 'ctrl-1', '', { r: 'timeout' }],
     [127.22, 'online', 'vendor-a', '', { ip: '203.0.113.17' }],
-    [118.17, 'offline', 'vendor-a'],
+    [118.17, 'offline', 'vendor-a', '', { r: 'timeout' }],
     [108, 'invited', 'ctrl-2', 'alice'],
     [82.5, 'revoked', 'old-nas', 'alice'],
     [72, 'expired', 'trial-1'],
@@ -227,7 +232,15 @@
     [34, 'confirmed', 'db-1', 'alice'],
     [33.8, 'code_mismatch', 'db-1', 'alice'],
     [10.2, 'person_key_added', '', 'alice', { p: 'alice' }],
+    [1.02, 'online', 'relay-1', '', { ip: '198.51.100.8' }],
+    [1.01, 'started', '', '', { v: '0.1.0' }],
+    [1, 'offline', 'relay-1', '', { r: 'server_stop' }],
+    [1, 'stopped'],
+    [-1382, 'person_added', '', '', { p: 'alice' }],
+    [-1382.2, 'started', '', '', { v: '0.1.0' }],
   ];
+  // 和 internal/text 的 Event 一字不差，只有 web_login 是第 2 期新加的
+  const REASON = { timeout: '，机器没有回应', replaced: '，机器重新连了一次', server_stop: '，hop 停止运行' };
   const SENTENCE = {
     invited: (e) => `${e.p} 生成了接入命令`,
     enrolled: () => '机器执行了接入命令，等你确认',
@@ -238,7 +251,7 @@
     revoked: (e) => `${e.p} 吊销了这台机器`,
     expired: () => '到期，自动吊销',
     online: (e) => `连上 hop，来自 ${e.d.ip}`,
-    offline: () => '断开',
+    offline: (e) => '断开' + (REASON[e.d.r] || ''),
     sshd_down: (e) => (e.d.refused ? '短时间内多次登录失败，机器暂时拒绝登录' : '登录服务没响应'),
     sshd_up: () => '登录服务恢复',
     host_key_changed: () => '主机密钥和接入时不同',
@@ -246,10 +259,12 @@
     login: (e) => `${e.p} 开始登录`,
     logout: (e) => `${e.p} 结束登录，用时 ${span(e.d.d)}`,
     kicked: (e) => `${e.p} 断开了 ${e.d.c} 个登录`,
-    person_added: (e) => `${e.p} 加入了 ${e.d.p}`,
-    person_key_added: (e) => `${e.p} 给 ${e.d.p} 加了一把公钥`,
+    person_added: (e) => `${e.p ? e.p + ' ' : '在服务器上'}加入了 ${e.d.p}`,
+    person_key_added: (e) => `${e.p ? e.p + ' ' : '在服务器上'}给 ${e.d.p} 加了一把公钥`,
     person_removed: (e) => `${e.p} 移除了 ${e.d.p}`,
     web_login: (e) => `${e.p} 登录了网页`,
+    started: (e) => `hop 开始运行，版本 ${e.d.v}`,
+    stopped: () => 'hop 停止运行',
   };
   const KINDS = {
     全部: null,
@@ -257,6 +272,7 @@
     上下线: ['online', 'offline', 'sshd_down', 'sshd_up', 'host_key_changed', 'key_reused'],
     接入和吊销: ['invited', 'enrolled', 'code_mismatch', 'confirmed', 'refused', 'updated', 'revoked', 'expired'],
     人员: ['person_added', 'person_key_added', 'person_removed'],
+    'hop 启动和停止': ['started', 'stopped'],
   };
   const sentence = ([at, k, m, p, d]) => SENTENCE[k]({ p: p || '', d: d || {}, m });
 
@@ -316,7 +332,7 @@
       up: `${sinceOf(x)} 起`,
       mute: `${sinceOf(x)} 起`,
       off: `${sinceOf(x)} 起`,
-      wait: `${sinceOf(x)} 执行了命令`,
+      wait: `${sinceOf(x)} 登记`,
       inv: x.due ? `${x.due} 前有效` : '',
       dead: sinceOf(x),
       conn: '',
@@ -447,9 +463,9 @@
   // ---- 机器详情 ----
   const groupsOf = () => [...new Set(S.ms.map((x) => x.g).filter(Boolean))];
   const groupField = (v) =>
-    `<label>分组<small>可以选已有的，也可以写一个新的</small><input data-form="g" list="groups" value="${esc(v)}" autocomplete="off"><datalist id="groups">${groupsOf()
+    `<label>分组<small>可以选已有的，也可以写一个新的</small><input data-form="g" list="groups" value="${esc(v)}" autocomplete="off"${bad('g')}><datalist id="groups">${groupsOf()
       .map((g) => `<option>${esc(g)}</option>`)
-      .join('')}</datalist></label>`;
+      .join('')}</datalist></label>${fail('g')}`;
   const untilField = (v) =>
     `<label>到期日<small>当天结束时自动吊销。不填就一直有效</small><input data-form="u" type="date" min="2026-12-22" value="${esc(v)}"${bad('u')}></label>${fail('u')}`;
   const noteField = (v) => `<label>备注<input data-form="note" value="${esc(v)}" autocomplete="off"></label>`;
@@ -927,13 +943,14 @@ done`;
       S.err = {};
       if (!n) S.err.n = '请填一个名字';
       else if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(n))
-        S.err.n = '只能用小写字母、数字和连字符，以字母或数字开头，最长 31 个字符';
+        S.err.n = '机器名只能用字母、数字和连字符，以字母或数字开头，最长 31 个字符';
       else if (old)
         S.err.n =
           old.s === 'inv'
             ? `${n} 已经有一条接入命令，要换一条就打开它重新生成`
             : `已经有一台叫 ${n} 的机器，换一个名字`;
       if (f.u && f.u < '2026-12-22') S.err.u = '到期日不能早于今天';
+      if (/\s/.test(f.g.trim())) S.err.g = '分组名里不能有空格和看不见的字符';
       if (Object.keys(S.err).length || broken('all')) return;
       S.ms = S.ms.filter((x) => x.n !== n);
       S.ms.push({
@@ -958,9 +975,9 @@ done`;
       S.err = {};
       S.ask = '';
       if (!t) S.err.code = '请填对方发来的核对码';
-      else if (t.length !== 16) S.err.code = `核对码是 16 位，现在是 ${t.length} 位`;
+      else if (t.length !== 16) S.err.code = `核对码是 16 位，收到的是 ${t.length} 位`;
       else if (t !== x.code) {
-        S.err.code = '对不上，没有放行。请对方重新看一遍屏幕；还是对不上，说明这不是要接入的机器，应该拒绝。';
+        S.err.code = '核对码对不上，没有放行。请对方重新看一遍屏幕；还是对不上，说明这不是要接入的机器，应该拒绝。';
         log('code_mismatch', x.n, 'alice');
       }
       if (S.err.code || broken('code')) return;
@@ -980,11 +997,12 @@ done`;
         f = S.form;
       S.err = {};
       if (f.u && f.u < '2026-12-22') S.err.u = '到期日不能早于今天';
-      if (S.err.u || broken('all')) return;
+      if (/\s/.test(f.g.trim())) S.err.g = '分组名里不能有空格和看不见的字符';
+      if (S.err.u || S.err.g || broken('all')) return;
       const t = [
-        [f.g.trim() !== x.g, `分组改为“${f.g.trim() || '没有分组'}”`],
-        [f.u !== x.until, `到期改为 ${f.u || '一直有效'}`],
-        [f.note.trim() !== x.note, `备注改为“${f.note.trim()}”`],
+        [f.g.trim() !== x.g, f.g.trim() ? `分组改为“${f.g.trim()}”` : '去掉了分组'],
+        [f.u !== x.until, f.u ? `到期改为 ${f.u}` : '到期改为一直有效'],
+        [f.note.trim() !== x.note, f.note.trim() ? `备注改为“${f.note.trim()}”` : '去掉了备注'],
       ]
         .filter((c) => c[0])
         .map((c) => c[1])
@@ -1003,7 +1021,7 @@ done`;
       S.err = {};
       if (isNew) {
         if (!n) S.err.n = '请填名字';
-        else if (!/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,30}$/u.test(n)) S.err.n = '可以用文字、数字和 - _ .，以文字或数字开头，不能有空格，最长 31 个字符';
+        else if (!/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,30}$/u.test(n)) S.err.n = '人名只能用字母、数字和 - _ .，以字母或数字开头，最长 31 个字符，不能有空格';
         else if (S.ps.some((x) => x.n === n)) S.err.n = `已经有 ${esc(n)} 了。要加一把公钥，点名字旁边的“加公钥”`;
       }
       if (/PRIVATE KEY/.test(k)) {
@@ -1011,7 +1029,7 @@ done`;
         p.k = '';
       } else if (!k) S.err.k = '请粘贴公钥';
       else if (!/^(ssh-(ed25519|rsa)|ecdsa-sha2-\S+|sk-\S+)\s+[A-Za-z0-9+/=]{40,}/.test(k))
-        S.err.k = '这不是一把完整的公钥。应该是一整行，以 ssh-ed25519 或 ssh-rsa 开头';
+        S.err.k = '这不是一把完整的公钥。公钥是一整行，以 ssh-ed25519 或 ssh-rsa 之类的类型开头';
       if (Object.keys(S.err).length || broken('all')) return;
       const [type, blob, note] = k.split(/\s+/),
         key = [type === 'ssh-rsa' ? 'RSA' : 'ED25519', 'SHA256:Wb5t…c1Hq', note || '', ''];
