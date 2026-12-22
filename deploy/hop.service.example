@@ -1,0 +1,46 @@
+# hop 的系统服务。用法见 kb/docs/deploy.md。
+# 复制成 /etc/systemd/system/hop.service，把两处 hop.example.com 改成自己的域名。
+
+[Unit]
+Description=hop, log in to servers by name
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=hop
+ExecStart=/usr/local/bin/hop serve --addr hop.example.com:17300 --public-url https://hop.example.com
+Restart=always
+RestartSec=5
+# 退出码 2 是上面的参数写错了，重启也没用。
+RestartPreventExitStatus=2
+
+# 只有 /var/lib/hop 可以写，看不到别人的家目录，没有任何特权。
+StateDirectory=hop
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# 用 --listen 监听 1024 以下的端口时，把下面这行改成 CapabilityBoundingSet=CAP_NET_BIND_SERVICE，
+# 再加一行 AmbientCapabilities=CAP_NET_BIND_SERVICE。
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -285,7 +285,7 @@ type Link interface {
 
 ### 现状
 
-没有正式代码。[poc/main.go](poc/main.go) 里 `attach`、`open`、`patch`、`check` 对应下面 hub 和 sshd 的核心部分，换成 `x/crypto` v0.62.0 后重跑 `poc/test2.sh`，结果不变。SQLite 的打开方式和迁移照 `~/Code/hookploy/internal/store/store.go`（单连接、WAL、`migrations` 数组），命令行参数加环境变量的写法照 `~/Code/tinyhost/cmd/tinyhost-server/flags.go`。
+第 1 到 5 步已经实现，只剩上线。代码在哪、测试怎么跑见 `AGENTS.md`，部署见 `kb/docs/deploy.md`。
 
 ### 逻辑变动
 
@@ -460,7 +460,7 @@ func cli.New(o *ops.Ops) *cli.CLI
 - [x] **2. 接线**：`hub`，用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争；`sshd` 和端到端测试框架，用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝；检查 sshd；`hop serve`
 - [x] **3. 操作和命令**：`ops` 和 `cli` 的全部命令，文本和 JSON 输出，命令行拆分带属性测试；到期、清理；`hop person add`
 - [x] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载
-- [ ] **5. 交付**：`README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明、`deploy/hop.service.example`、`make dist`；照着部署说明在全新的虚拟机上从零部署一遍，逐条过验收标准
+- [x] **5. 交付**：`README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明、`deploy/hop.service.example`、`make dist`；照着部署说明在全新的虚拟机上从零部署一遍，逐条过验收标准
 - [ ] **6. 上线**：在部署方的环境上线并完成验收（部署方自己的上线 plan）
 
 ### 测试与验证

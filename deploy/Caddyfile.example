@@ -1,0 +1,6 @@
+# hop 前面的反向代理，用 Caddy。证书由它自动申请和续期。用法见 kb/docs/deploy.md。
+# 复制成 /etc/caddy/Caddyfile，把 hop.example.com 改成自己的域名。
+
+hop.example.com {
+	reverse_proxy 127.0.0.1:7300
+}

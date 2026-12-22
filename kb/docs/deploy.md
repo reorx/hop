@@ -1,0 +1,333 @@
+---
+created: 2026-12-23
+tags:
+  - deploy
+  - backup
+  - upgrade
+  - runbook
+---
+
+# 部署和维护 hop
+
+写给部署和维护 hop 服务器的人：从一台空服务器做到能接入机器，以及备份、恢复、升级、回退怎么做。每个使用的人怎么设置自己的电脑，见 [配置自己的电脑](your-computer.md)。
+
+文中的 `hop.example.com` 都换成你自己的域名，`alice` 换成第一个使用的人的名字。每段命令前面写了在哪里执行，“在服务器上”的都用 root 执行。
+
+## 需要准备什么
+
+- **一台 Linux 服务器**，x86_64 或 arm64，用 systemd，机器和人都能连到它。1 核 1 GB 内存足够：100 台机器同时在线，hop 占用不到 100 MB。
+- **一个域名**，解析到这台服务器。机器记住的是域名，以后换服务器只要改解析，所以不要直接用 IP。
+- **三个对外开放的 TCP 端口**，云服务商的安全组和服务器自己的防火墙都要放行：
+
+  | 端口 | 用途 |
+  |---|---|
+  | 17300 | 机器和人都用 SSH 连接这里。要对所有来源开放，机器从哪里连过来通常不固定 |
+  | 443 | 机器从这里下载安装脚本 |
+  | 80 | 自动申请 HTTPS 证书时验证域名 |
+
+- **自己的电脑**，能用 `ssh root@hop.example.com` 登录服务器。编译 hop 需要 `make`、`git` 和 Go 1.21 以上，Go 会自动下载项目指定的版本。
+
+服务器自己的登录端口（一般是 22）和 hop 没有关系，照旧使用。
+
+## 部署
+
+### 1. 编译，传到服务器
+
+在自己的电脑上，进入 hop 的源码目录：
+
+```sh
+make dist GO=go
+ssh root@hop.example.com uname -m
+```
+
+第二条命令显示 `x86_64` 就用 `dist/hop-linux-amd64`，显示 `aarch64` 就把下面的 `amd64` 换成 `arm64`：
+
+```sh
+scp dist/hop-linux-amd64 root@hop.example.com:/tmp/hop
+scp deploy/hop.service.example deploy/Caddyfile.example root@hop.example.com:/tmp/
+scp ~/.ssh/id_ed25519.pub root@hop.example.com:/tmp/alice.pub
+```
+
+最后一个文件是第一个使用的人的**公钥**，文件名以 `.pub` 结尾。还没有的话，先按 [配置自己的电脑](your-computer.md) 的第 1 步生成。
+
+### 2. 安装程序，生成数据
+
+在服务器上：
+
+```sh
+install -m 755 /tmp/hop /usr/local/bin/hop
+useradd --system --user-group --home-dir /var/lib/hop --shell /usr/sbin/nologin hop
+install -d -o hop -g hop -m 700 /var/lib/hop
+runuser -u hop -- /usr/local/bin/hop init
+runuser -u hop -- /usr/local/bin/hop person add alice --key-file /tmp/alice.pub
+```
+
+- 用 `install` 而不是 `mv`：开着 SELinux 的系统上，从 `/tmp` 移过去的程序会被拦住，启动不了。
+- 数据必须属于 `hop` 这个账号，所以后两条用 `runuser` 执行。直接用 root 执行，服务会读不了自己的数据。
+- `hop init` 会显示主机密钥指纹，形如 `SHA256:…`。**记下来，发给每个要使用的人**，他们第一次连接时要核对。以后再看：`ssh-keygen -lf /var/lib/hop/host_ed25519.pub`。
+- 加进来的人能登录和管理所有机器，只加完全信任的人。以后加人不用再登录服务器，见 [加人和移除人](#加人和移除人)。
+
+hop 显示的时间和机器的到期日，都按服务器的时区。需要的话先改好：
+
+```sh
+timedatectl set-timezone Asia/Shanghai
+```
+
+### 3. 启动 hop
+
+在服务器上，把两处域名改成自己的，再启动：
+
+```sh
+install -m 644 /tmp/hop.service.example /etc/systemd/system/hop.service
+sed -i 's/hop\.example\.com/hop.example.com/g' /etc/systemd/system/hop.service
+systemctl daemon-reload
+systemctl enable --now hop
+systemctl status hop --no-pager
+```
+
+`sed` 那条命令里，后一个 `hop.example.com` 换成你的域名。最后一条命令应该显示 `active (running)`。没有的话看日志：`journalctl -u hop -n 50`。
+
+### 4. 反向代理和防火墙
+
+hop 的 HTTP 只监听本机的 7300 端口，HTTPS 由前面的反向代理提供。把整个域名都转给 hop，不要只转某几个地址。
+
+**用 Caddy**，证书会自动申请和续期。Debian 和 Ubuntu 上：
+
+```sh
+apt-get update
+apt-get install -y caddy
+sed 's/hop\.example\.com/hop.example.com/g' /tmp/Caddyfile.example > /etc/caddy/Caddyfile
+systemctl restart caddy
+```
+
+这里的 `sed` 也一样，后一个 `hop.example.com` 换成你的域名。它会覆盖 Caddy 原来的配置，这台服务器上已经有别的网站时，改成把那几行加进去。
+
+**用 nginx**，适合已经在用它、有现成证书的服务器：参考 `deploy/nginx.conf.example`。开着 SELinux 的系统还要允许 nginx 连接 hop：`setsebool -P httpd_can_network_connect 1`。
+
+服务器开着防火墙的话，放行端口。用 ufw 的（Ubuntu 常见）：
+
+```sh
+ufw allow 80,443,17300/tcp
+```
+
+用 firewalld 的（AlmaLinux、Rocky Linux 常见）：
+
+```sh
+firewall-cmd --permanent --add-port=80/tcp --add-port=443/tcp --add-port=17300/tcp
+firewall-cmd --reload
+```
+
+### 5. 检查
+
+在自己的电脑上：
+
+```sh
+curl https://hop.example.com/healthz
+ssh-keyscan -t ed25519 -p 17300 hop.example.com | ssh-keygen -lf -
+```
+
+第一条显示 `"status":"ok"` 和版本号，说明 HTTPS 通了。第二条显示的指纹和 `hop init` 给出的一样，说明 SSH 端口也通了。
+
+- 第一条失败：Caddy 刚启动时，申请证书要几秒到一分钟，先等一会儿再试。还不行就在服务器上看 `journalctl -u caddy -n 50`，常见原因是域名还没解析过来，或者 80 端口没有放行，证书申请不下来。
+- 第二条没有输出：17300 端口没有放行，检查安全组和防火墙。
+
+都正常之后：
+
+1. **马上备份一次**，见下一节。
+2. 按 [配置自己的电脑](your-computer.md) 设置好自己的电脑，执行 `ssh hop`，它会说明怎么接入第一台机器。
+
+## 备份
+
+要备份的只有两样，`hop backup` 会放在一起：
+
+- **主机密钥**，机器和人都靠它认出 hop，丢了没有办法补救，见 [主机密钥丢了会怎样](#主机密钥丢了会怎样)。它一直不变。
+- **数据库**，记着有哪些机器、哪些人，和所有记录。
+
+在服务器上，hop 不用停：
+
+```sh
+install -d -o hop -g hop -m 700 /var/backups/hop
+runuser -u hop -- /usr/local/bin/hop backup /var/backups/hop/$(date +%Y%m%d-%H%M%S)
+```
+
+备份要放到别的地方才有用。在自己的电脑上，取回最近的一份：
+
+```sh
+(umask 077; ssh root@hop.example.com 'cd /var/backups/hop/$(ls /var/backups/hop | tail -n 1) && tar cf - .' > hop-backup.tar)
+tar tf hop-backup.tar
+```
+
+第二条命令应该列出 `hop.db`、`host_ed25519`、`host_ed25519.pub` 三个文件。拿到这份备份的人能冒充 hop，请像私钥一样保管。
+
+**什么时候备份**：接入新机器、加人或移除人之后，以及每次升级之前。用旧的备份恢复，备份之后接入的机器要重新接入，之后移除的人会重新能登录。
+
+## 恢复，或者换一台服务器
+
+有备份就能在新服务器上恢复，机器不用重新接入，每个人的电脑也不用改。
+
+1. 旧服务器还在运行的话，先停掉它，再做一次备份并取回。否则机器会继续连着旧的。在旧服务器上：
+
+   ```sh
+   systemctl disable --now hop
+   ```
+
+2. 把域名解析到新服务器。提前把解析的缓存时间（TTL）改短，机器能更快连过来。
+3. 在自己的电脑上，照着 [编译，传到服务器](#1-编译传到服务器) 把文件传到新服务器，另外传上备份：
+
+   ```sh
+   scp hop-backup.tar root@hop.example.com:/tmp/
+   ```
+
+   同一个域名换了服务器，`ssh root@hop.example.com` 会提示服务器的主机密钥变了，这是正常的。清掉旧的再连：`ssh-keygen -R hop.example.com`。
+
+4. 在新服务器上安装程序，用备份代替 `hop init` 和 `hop person add`：
+
+   ```sh
+   install -m 755 /tmp/hop /usr/local/bin/hop
+   useradd --system --user-group --home-dir /var/lib/hop --shell /usr/sbin/nologin hop
+   install -d -o hop -g hop -m 700 /var/lib/hop
+   tar xf /tmp/hop-backup.tar -C /var/lib/hop
+   chown -R hop:hop /var/lib/hop
+   rm /tmp/hop-backup.tar
+   ```
+
+5. 接着做「部署」的第 3、4、5 步。机器会自己连过来，用 `ssh hop ls` 查看。
+
+服务器没有换，只是数据坏了或者误删了，就在原来的服务器上恢复。先像第 3 步那样把 `hop-backup.tar` 传到服务器，再在服务器上：
+
+```sh
+systemctl stop hop
+mv /var/lib/hop /var/lib/hop.broken
+install -d -o hop -g hop -m 700 /var/lib/hop
+tar xf /tmp/hop-backup.tar -C /var/lib/hop
+chown -R hop:hop /var/lib/hop
+rm /tmp/hop-backup.tar
+systemctl start hop
+```
+
+## 升级
+
+升级会让所有登录断开一次，机器约 10 秒后自己连回来，不用重新接入。
+
+1. 按「备份」一节做一次备份，并取回自己的电脑。
+2. 在自己的电脑上，更新源码后重新编译，传到服务器（arm64 的服务器换成 `arm64`）：
+
+   ```sh
+   make dist GO=go
+   scp dist/hop-linux-amd64 root@hop.example.com:/tmp/hop
+   ```
+
+3. 在服务器上，留下现在的程序，换上新的：
+
+   ```sh
+   cp -p /usr/local/bin/hop /usr/local/bin/hop.old
+   install -m 755 /tmp/hop /usr/local/bin/hop
+   systemctl restart hop
+   ```
+
+4. 在自己的电脑上确认版本号变了，机器都连回来了：
+
+   ```sh
+   ssh hop version
+   ssh hop ls
+   ```
+
+## 回退到旧版本
+
+在服务器上，换回升级时留下的程序：
+
+```sh
+install -m 755 /usr/local/bin/hop.old /usr/local/bin/hop
+systemctl restart hop
+systemctl status hop --no-pager
+```
+
+显示 `active (running)` 就完成了。
+
+如果 hop 启动不了，日志（`journalctl -u hop -n 20`）里说数据库是更新版本的 hop 写的，说明那次升级改过数据的格式，要连同升级前的备份一起换回。升级之后接入的机器要重新接入，加的人要重新加：
+
+```sh
+systemctl stop hop
+mv /var/lib/hop /var/lib/hop.new
+install -d -o hop -g hop -m 700 /var/lib/hop
+cp /var/backups/hop/$(ls /var/backups/hop | tail -n 1)/* /var/lib/hop/
+chown -R hop:hop /var/lib/hop
+systemctl start hop
+```
+
+这里用的是最近一份备份，确认它是升级之前做的。
+
+## 主机密钥丢了会怎样
+
+每台机器都记着 hop 的主机密钥，只肯连接有这把密钥的 hop。它丢了又没有备份，**所有机器都要重新接入**，没有别的办法。所以 hop 找不到主机密钥时会拒绝启动，不会自己换一把新的。
+
+真的丢了：
+
+1. 像「部署」第 1 步那样，把第一个人的公钥传到服务器的 `/tmp/alice.pub`。然后在服务器上生成新的密钥，把他加进去：
+
+   ```sh
+   systemctl stop hop
+   mv /var/lib/hop /var/lib/hop.lost
+   install -d -o hop -g hop -m 700 /var/lib/hop
+   runuser -u hop -- /usr/local/bin/hop init
+   runuser -u hop -- /usr/local/bin/hop person add alice --key-file /tmp/alice.pub
+   systemctl start hop
+   ```
+
+2. 每个人清掉旧的指纹 `ssh-keygen -R '[hop.example.com]:17300'`，再核对新的指纹。
+3. 每台机器用 `ssh hop invite` 生成新的接入命令，请对方执行。机器上原来装的不用先卸载。
+
+主机密钥**泄露**了也要这样换掉。拿到它的人能冒充 hop，看到谁在连接哪台机器，但看不到登录后的内容，也登录不了机器。
+
+## 日常维护
+
+### 加人和移除人
+
+请对方按 [配置自己的电脑](your-computer.md) 生成密钥，把公钥文件（`.pub` 结尾）发给你。在自己的电脑上：
+
+```sh
+ssh hop person add bob < bob.pub
+```
+
+它会接着给出一条命令，把 bob 的公钥补装到已经接入的机器上。把 hop 的主机密钥指纹一起告诉 bob。
+
+移除：`ssh hop person rm bob`。bob 的登录立刻断开，不能再经过 hop 登录。他的公钥还留在机器上，照着输出里的命令删掉。
+
+### 密钥丢了，没有人能用 `ssh hop` 时
+
+还有别人能用的话，不用登录服务器，请他执行上面的 `person add` 就行，名字写原来的。
+
+没有别人时，在自己的电脑上生成新的密钥，把公钥传到服务器：
+
+```sh
+scp ~/.ssh/id_ed25519.pub root@hop.example.com:/tmp/alice.pub
+```
+
+在服务器上加进去，名字写原来的：
+
+```sh
+runuser -u hop -- /usr/local/bin/hop person add alice --key-file /tmp/alice.pub
+```
+
+现在能用 `ssh hop` 了，但已经接入的机器上还没有这把公钥。输出里的补装命令要能登录机器才有用，所以改成请对方在每台机器上用 root 执行一次安装脚本，不带接入码，它会补上缺的公钥：
+
+```sh
+curl -fsSL https://hop.example.com/install.sh | bash
+```
+
+旧密钥可能被别人拿走了的话，要让它失效。不能移除自己，所以上面的 `person add` 改用一个新名字（如 `alice2`），再用新密钥移除旧的：`ssh hop person rm alice`。
+
+### 监控
+
+`https://hop.example.com/healthz` 正常时返回 200，数据库出问题时返回 503。hop 停了，经它登录的机器就都登录不了，建议用外部的监控定时访问这个地址。
+
+### 日志
+
+`journalctl -u hop`。公网上总有人扫描端口，日志里会有很多 `connection refused`，这是正常的。
+
+## 相关文件
+
+- `deploy/hop.service.example`、`deploy/Caddyfile.example`、`deploy/nginx.conf.example`：配置示例
+- `hop help`、`hop serve -h`：服务器上的命令和全部参数，每个参数都可以用环境变量设置
+- `cmd/hop/`：这些命令的代码
+- [总 plan](../plans/2026-12-22-hop/index.md)：为什么这样设计
