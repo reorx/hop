@@ -49,7 +49,7 @@ tags:
 | 命令 | 作用 |
 |---|---|
 | `person add 名字 [--admin] [--group 组]… [--machine 机器]…` | 加人时一起开放。`--admin` 是加一个管理员 |
-| `person set 名字 --admin` 或 `--member` | 改成管理员或成员 |
+| `person set 名字 --admin`，或 `--member [--group 组]… [--machine 机器]…` | 改成管理员或成员。改成成员时可以一起开放，仍然允许的登录不会断开 |
 | `grant 人 [--group 组]… [--machine 机器]…` | 开放分组或单台机器 |
 | `ungrant 人 [--group 组]… [--machine 机器]…`，或 `--all` | 收回 |
 | `person ls` | 多了每个人是哪一种、能登录哪些 |
@@ -59,6 +59,8 @@ tags:
 - 开放一个现在没有任何机器的分组会被拒绝，并列出现有的分组，防止写错字。
 - 已经开放过的再开放一次不算错，会再给一次补装公钥的命令。命令找不到了就这样取。
 - 没有分组的机器只有管理员能登录，除非单独开放。
+- 还没接入的机器也可以开放。输出里写明接入后才能登录，那时会自动装上公钥。
+- 吊销或拒绝一台机器时，单独开放它的授权一起去掉，输出里写明原来开放给谁。用同一个名字重新接入后，要再开放一次；按分组开放的不用。
 - 会改变“谁能登录”的操作（开放、收回、改成管理员或成员、接入、加入直连的机器、换分组），输出里都写明现在谁能登录。收回之后仍然能登录的，说明原因：`alice 仍然能登录 relay-1，因为开放了分组 学校现场`。
 - 收回、改成成员、换分组之后，不再允许的登录在 1 秒内断开，其他登录不受影响。
 
@@ -204,7 +206,7 @@ ssh root@web-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-1
 
 - **`people`** 加 `role`（`admin` / `member`，默认 `member`）。迁移时，没被移除的人都设成 `admin`。被移除的人以后重新加回来，按新加的人处理。
 - **`grants`**：`id`、`person_id`、`group_name`、`machine_id`、`created_at`。`group_name` 和 `machine_id` 有且只有一个有值，同一个人不重复。
-  - 移除一个人、把他改成管理员时，删掉他的授权；吊销机器时，删掉单独开放它的授权。都在同一个事务里。
+  - 移除一个人、把他改成管理员时，删掉他的授权；吊销机器时（拒绝和到期也算），删掉单独开放它的授权。都在同一个事务里。
 - **`access`**（视图）：`person_id`、`machine_id`、`via`（`admin` / `group` / `machine`）。没被移除的管理员对所有机器；成员对没吊销的机器里分组名相同的、单独开放的。同一个人可以凭几种理由登录同一台，各占一行。
 - **`machines`** 加 `mode`（`dial` / `direct`，默认 `dial`）、`address`（`主机:端口`，只有直连的有）、`alert_after`（秒；空是用默认值，0 是不通知）。
   - 直连的机器加入时就是 `active`，`enrolled_at`、`confirmed_at` 都是加入的时间，没有 `public_key` 和 `fingerprint`。
@@ -244,6 +246,9 @@ SSH 用户名、目标主机名、已有命令的名字和已有的 JSON 字段�
 | `POST /m/{name}/set` | 多了 `address`、`alert_after` |
 | `POST /notify/test` | 发一条测试通知 |
 
+- `/people/access`、`/people/add`、`/m/{name}/set`、`/new`、`/add` 的 POST 带上 `preview=1` 时，只返回“保存后会怎样”那一小块，不保存。
+- 第 2 期的 `POST /m/{name}/{action}` 按每个 `action` 分别标明谁能用，成员只有 `check`。
+
 **JSON**：
 
 ```go
@@ -275,7 +280,7 @@ func (s *Store) MayLogin(ctx context.Context, personID, machineID int64) (bool, 
 
 // internal/ops：Machines、Machine、Check、KnownHosts 也都收 by，0 是 hop 自己，什么都看得到。
 // 成员只得到他能登录的机器，不该看到的字段是空的；名字存在但他没有权限，和名字不存在是同一个错误。
-// People、Keys、Events 只给管理员
+// 网页按 id 查也一样。People、Keys、Events、Timeline 也收 by，不是管理员就是 ErrNotAllowed
 func (o *Ops) Machines(ctx context.Context, by int64, withRevoked bool) ([]Machine, error)
 func (o *Ops) Machine(ctx context.Context, by int64, name string) (Machine, error)
 
@@ -283,32 +288,50 @@ func (o *Ops) Machine(ctx context.Context, by int64, name string) (Machine, erro
 type Alerts interface {
 	Test(ctx context.Context) error
 	Failing() (since time.Time, reason string) // 一直发不出去时
+	OfflineAfter() time.Duration               // 没有单独设过的机器断开多久才通知，显示用
 }
 
-// AccessChange 是一次操作让谁多了、少了哪些机器。命令行和网页都用它显示结果
+// AccessEdit 是对一个人的权限的一次修改，都在一个事务里，所以仍然允许的登录不会中途断开。
+// grant、ungrant、person set、person add 和网页的保存都用它
+type AccessEdit struct {
+	Role                      string // 空是不改；加人时空是成员
+	AddGroups, DropGroups     []string
+	AddMachines, DropMachines []string
+	DropAll                   bool // ungrant --all
+}
+func (o *Ops) EditAccess(ctx context.Context, by int64, person string, e AccessEdit) (AccessChange, error)
+func (o *Ops) AddPerson(ctx context.Context, by int64, name string, text []byte, e AccessEdit) (AddedPerson, error)
+
+// 预览：保存后会怎样，什么都不保存。person 空着是还没加的人，machine 空着是还没接入的机器，
+// 所以表单没填完也能算
+func (o *Ops) PreviewAccess(ctx context.Context, by int64, person string, e AccessEdit) (AccessChange, error)
+func (o *Ops) PreviewGroup(ctx context.Context, by int64, machine, group string) (AccessChange, error)
+
+// AccessChange 是一次操作让谁多了、少了哪些机器。命令行和网页都用它显示结果。
+// AddPerson、RemovePerson、Invite、Confirm、Update、Refuse、Revoke 和加入直连机器的结果里也带着它。
+// 吊销或拒绝之后，Lost 里 Via 是 machine 的就是单独开放过的人；这时经 hop 已经连不上，没有 Remove
 type AccessChange struct {
+	Now          []PersonMachine // 做完以后：改一个人的，是他能登录的所有机器；改一台机器的，是能登录它的所有人
 	Gained, Lost []PersonMachine
 	Still        []PersonMachine // 这次收回了，但凭别的理由仍然能登录
-	Dropped      int             // 断开了几个登录
-	Install      string          // 要在自己电脑上执行的命令，不需要时是空的
+	Dropped      []PersonMachine // 断开的登录，一个登录一项；预览时是会断开的
+	Install      string          // 要在自己电脑上执行的命令，不需要时和预览时是空的
 	Remove       string
 	Unreachable  []string // 命令里现在连不上的机器
 }
-type PersonMachine struct{ Person, Machine, Via string }
 
-// AccessEdit 是对一个人的权限的一次修改。网页一次保存可以同时开放、收回和改角色，都在一个事务里，
-// 所以仍然允许的登录不会中途断开。grant、ungrant、person set 也用它，每次只填其中一项
-type AccessEdit struct {
-	Role                          string // 空是不改
-	AddGroups, DropGroups         []string
-	AddMachines, DropMachines     []string
+// PersonMachine 是一个人能登录一台机器。凭几种理由都能登录时只有一项，Via 按 admin、group、machine 取第一个
+type PersonMachine struct {
+	Person, Machine, Via string
+	User                 string // 登录用户
+	Enrolled             bool   // false 是还没接入，接入后才能登录
 }
-func (o *Ops) EditAccess(ctx context.Context, by int64, person string, e AccessEdit, dryRun bool) (AccessChange, error) // dryRun 只算结果，不保存
 
 // internal/hub，ops.Live 跟着增加
-var ErrNoAccess error                       // 他不能登录这台机器。ErrNotAllowed 已经用来表示人被移除了
-func (h *Hub) DropNotAllowed() (int, error) // 断开 access 里已经没有的登录
-func (h *Hub) Watch(machineID int64)        // 直连：开始检查，地址从数据库读；换了地址再调用一次
+var ErrNoAccess error                             // 他不能登录这台机器。ErrNotAllowed 已经用来表示人被移除了
+func (h *Hub) DropNotAllowed() ([]Dropped, error) // 断开 access 里已经没有的登录，返回断开的是谁、在哪台上
+type Dropped struct{ PersonID, MachineID int64 }
+func (h *Hub) Watch(machineID int64) // 直连：开始检查，地址从数据库读；换了地址再调用一次
 // Probe 在加入和换地址之前连一次。连不上、sshd 没响应、被拒绝、主机公钥对不上，各是一种错误
 func (h *Hub) Probe(ctx context.Context, address string, hostKeys []string) error
 
@@ -356,10 +379,15 @@ webhook 收到的就是 `Message` 的 JSON。
 - `access` 是唯一的规则。`Machines`、`MayLogin`、`enrollResult`、`keys --machine`、`DropNotAllowed` 都查它，不在 Go 里再写一遍。试过这种写法：和直接照规则写的实现随机比对一致，500 台机器、50 个人时整个查一遍不到 1 毫秒。
 - 是哪一种人、能登录哪些，每次用到时现查，不记在连接或网页的登录状态里。一个 SSH 连接可以开好几天，改成成员之后，他在旧连接上的下一条命令就要被拒绝。
 - 成员的列表里只有已经放行的机器。等机器执行命令、等待确认、已吊销的不列给他，这些状态他也处理不了。
+- 给成员的说明不提他做不了的事。`show`、`check` 现在的说明（`cli` 的 `advice`）里有 `invite`、`revoke` 和体检命令，给成员的另写一份：一直没恢复就告诉管理员，主机密钥变了就先不要登录、请管理员确认。这几句和网页共用，放在 `internal/text`。没有这台机器、没有开放给他，命令行和网页里也是同一句：`没有叫 vendor-x 的机器，或者没有开放给你`。
 - `store` 的写操作在事务开头确认 `by`。两个管理员同时把对方改成成员或移除，后到的那个会被拒绝，不会一个管理员都不剩。
 - `cli` 的命令表和 `httpd` 的路由表，每一项标明成员能不能用，没标的就是不能。网页返回 403。
 - `sshd.lookUp` 里就查权限，在端口和状态之前。成员没有权限时，不管机器存不存在、是离线还是已吊销、端口对不对，看到的都是同一句。管理员看到的仍是原来的 `is not a known machine`。`hub.startLogin` 在锁内再查一次 `MayLogin`，不行就是 `ErrNoAccess`，也是这一句。
 - `AccessChange` 用同一个办法得出：在写入的事务里，改动前后各查一次 `access`，差别就是多了谁、少了谁。`grant`、`ungrant`、改角色、换分组、移除人、加人都走它，然后调用 `DropNotAllowed`。
+- `EditAccess` 在一个事务里先改角色，再开放，再收回，最后只调用一次 `DropNotAllowed`。只为真正变了的几项写事件。
+  - 改成管理员时不能同时开放或收回。管理员改成成员时从什么都没有开始，加上这次开放的。已经是成员的，`person set --member` 带着 `--group`、`--machine` 就拒绝，提示用 `grant`。
+  - 收回没有开放过的会报错，说明他现在凭什么能登录，什么都不改。写错了字却以为已经收回，比多看一条报错危险得多。
+- 预览和保存走同一段代码，在事务里做完、查过 `access` 再回滚；还没加的人、还没接入的机器，先临时插入一行。会断开的登录由 `Lost` 和 hub 里正在进行的登录比对得出。写成单独的函数，不在保存的函数上加参数，这样传错参数也不会存进去。
 - `InstallKeysCommand` 加一个参数，写在 `ssh hop keys` 后面：一次涉及一个人时是人名，换分组涉及一台机器时是 `--machine 机器`。不能再用不带参数的 `keys`，那会把没有权限的人的公钥也装上去。命令里列出这次操作涉及、并且他能登录的所有机器，不只是新增的，也不去猜哪些已经装过，因为重复执行没有坏处。
 - 删除命令可以一次删几个人。两种命令都只列已经登记的机器，等待确认的也算；其中现在登录不了的，另外写出名字。
 - 移除人时，“以前登录过的机器”从 `sessions` 里取，去掉已经吊销的。
@@ -395,8 +423,11 @@ webhook 收到的就是 `Message` 的 JSON。
 
 **网页**
 - 样式是第 2 期的加上 [console-phase3.css](mockups/console-phase3.css)，原来的没有改。`console-phase3.js` 是假数据和演示，不用；文案以它显示的为准，和命令行共用的句子放在 `internal/text`。
-- 勾选或改分组时写出的“保存后会怎样”由服务器算：脚本把表单发给同一个地址，带上 `preview=1`，服务器用 `dryRun` 得出结果，返回那一小块页面。规则只有 `access` 一份，不在脚本里再写一遍。没有脚本时没有预览，保存后照样有结果。
-- 表单里带着打开时的勾选，提交时只处理有变化的几项。两个管理员同时改同一个人，不会把对方刚改的盖掉。
+- 勾选或改分组时写出的“保存后会怎样”由服务器算：脚本把表单发给同一个地址，带上 `preview=1`，服务器用 `PreviewAccess` 或 `PreviewGroup` 得出结果，返回那一小块页面。规则只有 `access` 一份，不在脚本里再写一遍。只看是哪一种人、勾选和分组：名字、公钥、地址没填好也照样算，也不去连填的地址。没有脚本时没有预览，保存后照样有结果。
+- 表单里带着打开时是哪一种人和勾选，提交时只处理有变化的几项。两个管理员同时改同一个人，不会把对方刚改的盖掉；对方已经改成一样的，跳过，不算错。
+- 勾了分组的，下面的机器不参与比较。浏览器不提交不能点的勾选框，当成取消了，就会悄悄去掉原来的单独开放。
+- 已经开放、现在没有机器的分组也要列出来，否则没法收回。
+- “断开多久才通知”里默认的那一项，显示 `OfflineAfter()`，不一定是 10 分钟。
 - 操作的结果和 `POST /new` 一样，直接返回带结果的页面，不跳转：里面的命令和断开的个数刷新之后就没有了。
 - 自动更新时，正在改权限的表单不替换。自己被改成成员后，下一次更新返回 403 的页面，整页替换。
 
@@ -406,7 +437,7 @@ webhook 收到的就是 `Message` 的 JSON。
 
 每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，所以两步都要改的 `set` 命令全部放在第 2 步，两步都要用的数据库字段全部放在第 1 步。
 
-- [ ] **1. 授权**：迁移（三个部分的表和列都在这一次加完，`store.Machine` 和 `MachineUpdate` 也一起加上读写它们的字段）；`access` 和权限判断；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
+- [ ] **1. 授权**：迁移（三个部分的表和列都在这一次加完，`store.Machine` 和 `MachineUpdate` 也一起加上读写它们的字段）；`access` 和权限判断；`EditAccess` 和两个预览函数；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
 - [ ] **2. 直连**：`hub/direct.go`、`add`、状态和记录；`set --address`、`set --alert-after`
 - [ ] **3. 通知**：`internal/notify`、启动参数、`notify test`、发不出去时的提示
 - [ ] **4. 网页**：按第 3 期的原型
@@ -418,7 +449,7 @@ webhook 收到的就是 `Message` 的 JSON。
 |---|---|---|
 | 1 | 1、5 | 用第 2 期的数据库升级，比对升级前后每个命令的输出；旧程序打开新数据库时拒绝启动 |
 | 2 | 1、4 | 遍历命令表和路由表：以成员身份执行，要么在允许的名单里，要么被拒绝且数据库没有变化；输出、网页和错误里不出现他没有权限的机器名。没有权限的和不存在的机器，用真实的 ssh 登录、换个端口登录、执行 `show`，得到的输出除了名字都一样 |
-| 3 | 1 | 端到端：两个成员各登录两台机器，收回、改成成员、换分组、移除，只有该断的在 1 秒内断开；另测打开登录的途中被收回，以及改成成员之后，在早就建好的 SSH 连接和网页登录里继续操作 |
+| 3 | 1 | 端到端：两个成员各登录两台机器，收回、改成成员、换分组、移除，只有该断的在 1 秒内断开；管理员改成成员、同时开放一个分组，他在这个分组里的登录不断；另测打开登录的途中被收回，以及改成成员之后，在早就建好的 SSH 连接和网页登录里继续操作 |
 | 4 | 1、5 | 端到端测 hop 一侧；虚拟机上接入一台带分组的机器，查看 `authorized_keys` |
 | 5 | 1、5 | 用 `poc/key-commands.sh` 的办法在 bash、zsh、dash 里跑生成的命令；虚拟机上用真实的命令走一遍装和删 |
 | 6 | 2 | 端到端：另起一个 sshd 当直连的机器；主机公钥不对、没给、给成私钥、带 `@revoked` 的行、地址连不上；对方一个共同的算法都不给时，加不进去 |
@@ -427,5 +458,7 @@ webhook 收到的就是 `Message` 的 JSON。
 | 10 | 2 | 重跑第 1 期的越权用例，加上直连的机器 |
 
 - `access` 用属性测试，固定种子：随机的人、分组、机器和操作序列，结果和一份直接照规则写的 Go 实现一致；没有授权的成员永远没有任何机器；没有分组的机器不会因为分组授权被放开。
+- 预览和保存互相比对，也用固定种子（第 1 步）：随机的权限加随机的修改，先预览再保存，两次的 `Now`、`Gained`、`Lost` 一致，预览之后数据库没有变化。
+- 网页的权限表单（第 4 步）：打开之后别人改过的，保存时不被盖掉；勾着分组保存，原来单独开放的还在；每个带 `preview=1` 的请求都不改变数据库。
 - `alerts` 用属性测试，固定种子：任意的断开和恢复序列，“断开”和“恢复”总是成对交替，比设定时间短的断开从不通知。
 - 通知的每一种文字放进 golden 文件，提交一份给用户看措辞。
