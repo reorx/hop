@@ -1,0 +1,39 @@
+OpenSSH_10.3p1, LibreSSL 3.3.6
+
+## failures
+persourcepenaltyexemptlist none
+persourcepenalties crash:90.000000 authfail:5.000000 noauth:1.000000 invaliduser:5.000000 grace-exceeded:10.000000 refuseconnection:10.000000 max:600.000000 min:15.000000 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+ 0s wrong key, try 1: me@127.0.0.1: Permission denied (publickey). 
+ 0s wrong key, try 2: me@127.0.0.1: Permission denied (publickey). 
+ 0s wrong key, try 3: me@127.0.0.1: Permission denied (publickey). 
+ 1s wrong key, try 4: me@127.0.0.1: Permission denied (publickey). 
+ 1s wrong key, try 5: kex_exchange_identification: read: Connection reset by peer Connection reset by 127.0.0.1 port 17621 
+ 1s somebody else, right key: kex_exchange_identification: read: Connection reset by peer Connection reset by 127.0.0.1 port 17621 
+ 1s hop's check: no host key, server's first line: "Not allowed at this time"
+22s right key works again: logged in 
+sshd log:
+  13 drop connection #0 from [127.0.0.1]:N on [127.0.0.1]:N penalty: failed authentication
+   1 srclimit_penalise: 127.0.0.1/32: activating ipv4 penalty of 19.818 seconds for penalty: failed authentication
+
+## check
+hop's check, over and over: number 17 is refused: no host key, server's first line: "Not allowed at this time"
+sshd log:
+   1 srclimit_penalise: 127.0.0.1/32: activating ipv4 penalty of 15.696 seconds for penalty: connections without attempting authentication
+   1 drop connection #0 from [127.0.0.1]:N on [127.0.0.1]:N penalty: connections without attempting authentication
+
+## ask-mixed
+connection 1: refused [], accepted good
+connection 2: refused [bad], accepted good2
+connection 3: refused [bad2], server's first line: "SSH-2.0-OpenSSH_10.3"
+somebody else, right key, after asking once about four keys: logged in 
+and after asking a second time:
+  Connection closed by 127.0.0.1 port 17641 
+sshd log:
+   2 drop connection #1 from [127.0.0.1]:N on [127.0.0.1]:N penalty: failed authentication
+   1 srclimit_penalise: 127.0.0.1/32: activating ipv4 penalty of 19.763 seconds for penalty: failed authentication
+
+## ask-installed
+asking about one installed key, over and over: number 6 is refused: connection 1: refused [good], server's first line: "Not allowed at this time"
+sshd log:
+   1 srclimit_penalise: 127.0.0.1/32: activating ipv4 penalty of 19.921 seconds for penalty: failed authentication
+   1 drop connection #1 from [127.0.0.1]:N on [127.0.0.1]:N penalty: failed authentication

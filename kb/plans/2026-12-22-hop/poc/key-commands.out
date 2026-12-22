@@ -1,0 +1,20 @@
+hop down:  []
+install:   root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+again:     root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+remove:    root@plain.hop 已删除 root@nonl.hop 已删除 root@has.hop 已删除 root@nofile.hop 已删除 root@gone.hop 没删掉 
+/bin/bash + /bin/dash: all as expected
+hop down:  []
+install:   root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+again:     root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+remove:    root@plain.hop 已删除 root@nonl.hop 已删除 root@has.hop 已删除 root@nofile.hop 已删除 root@gone.hop 没删掉 
+/bin/bash + /bin/sh: all as expected
+hop down:  []
+install:   root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+again:     root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+remove:    root@plain.hop 已删除 root@nonl.hop 已删除 root@has.hop 已删除 root@nofile.hop 已删除 root@gone.hop 没删掉 
+/bin/zsh + /bin/dash: all as expected
+hop down:  []
+install:   root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+again:     root@plain.hop 已装好 root@nonl.hop 已装好 root@has.hop 已装好 root@nofile.hop 已装好 root@gone.hop 没装上 
+remove:    root@plain.hop 已删除 root@nonl.hop 已删除 root@has.hop 已删除 root@nofile.hop 已删除 root@gone.hop 没删掉 
+/bin/zsh + /bin/sh: all as expected
