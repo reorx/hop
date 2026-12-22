@@ -43,6 +43,9 @@ func newSite(c Config) (*site, error) {
 type page struct {
 	answer func(w http.ResponseWriter, r *http.Request, who ops.WebSession)
 	member bool
+	// preview answers a form that is sent with preview=1: with what sending it would
+	// do, without doing anything. A page without it does not take such a form.
+	preview func(w http.ResponseWriter, r *http.Request, who ops.WebSession)
 }
 
 // pages are the addresses behind the gate. What does not need a login is in
@@ -54,11 +57,15 @@ func (s *site) pages() map[string]page {
 		"GET /new":                {answer: s.newMachine},
 		"GET /people":             {answer: s.people},
 		"GET /people/new":         {answer: s.newPerson},
+		"GET /people/access":      {answer: s.access},
 		"GET /log":                {answer: s.log},
-		"POST /new":               {answer: s.invite},
-		"POST /m/{name}/{action}": {answer: s.act, member: true}, // each action says who can use it
-		"POST /people/add":        {answer: s.addPerson},
+		"POST /new":               {answer: s.invite, preview: s.previewNew(false)},
+		"POST /add":               {answer: s.addDirect, preview: s.previewNew(true)},
+		"POST /m/{name}/{action}": {answer: s.act, preview: s.previewAct, member: true}, // each action says who can use it
+		"POST /people/add":        {answer: s.addPerson, preview: s.previewPerson},
+		"POST /people/access":     {answer: s.saveAccess, preview: s.previewAccess},
 		"POST /people/remove":     {answer: s.removePerson},
+		"POST /notify/test":       {answer: s.testAlert},
 		"POST /logout":            {answer: s.logOut, member: true},
 		"/":                       {answer: s.notFound, member: true},
 	}
@@ -103,10 +110,21 @@ func (s *site) inside(pages map[string]page) http.Handler {
 			if r.Method == http.MethodPost { // is finished and recorded even if the browser goes away
 				r = r.WithContext(context.WithoutCancel(r.Context()))
 			}
-			p.answer(w, r, who)
+			switch {
+			case !r.PostForm.Has("preview"):
+				p.answer(w, r, who)
+			case p.preview == nil:
+				noPreview(w)
+			default:
+				p.preview(w, r, who)
+			}
 		})
 	}
 	return mux
+}
+
+func noPreview(w http.ResponseWriter) {
+	http.Error(w, "这里没有可以预览的，hop 没有执行。", http.StatusBadRequest)
 }
 
 // guarded sets what every answer of the pages has in common.

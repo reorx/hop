@@ -40,8 +40,17 @@ func Machines(names []string) string {
 
 // CanLogIn is a sentence about all that a person may log in to now.
 func CanLogIn(person, role string, now []ops.PersonMachine) string {
+	return canLogIn(person+" 现在", role, now)
+}
+
+// WillLogIn is the same about what is not so yet, such as 保存后.
+func WillLogIn(when, person, role string, then []ops.PersonMachine) string {
+	return canLogIn(when+"，"+person+" ", role, then)
+}
+
+func canLogIn(who, role string, now []ops.PersonMachine) string {
 	if role == store.RoleAdmin {
-		return person + " 现在能登录所有机器，也能管理 hop。"
+		return who + "能登录所有机器，也能管理 hop。"
 	}
 	var users, later []string
 	byUser := map[string][]string{}
@@ -57,9 +66,9 @@ func CanLogIn(person, role string, now []ops.PersonMachine) string {
 	}
 	switch {
 	case len(users) == 0 && len(later) == 0:
-		return person + " 现在什么都登录不了。"
+		return who + "什么都登录不了。"
 	case len(users) == 0:
-		return person + " 现在还没有能登录的机器。" + Machines(later) + " 接入后就能登录，公钥会自动装上。"
+		return who + "还没有能登录的机器。" + Machines(later) + " 接入后就能登录，公钥会自动装上。"
 	}
 	can := make([]string, len(users))
 	for i, u := range users {
@@ -71,7 +80,7 @@ func CanLogIn(person, role string, now []ops.PersonMachine) string {
 			can[0] += " 等"
 		}
 	}
-	t := person + " 现在能" + strings.Join(can, "，") + "。"
+	t := who + "能" + strings.Join(can, "，") + "。"
 	if len(later) > 0 {
 		t += Machines(later) + " 接入后也能登录，公钥会自动装上。"
 	}
@@ -133,15 +142,42 @@ func Enrolled(l []ops.PersonMachine) (names []string) {
 
 // GrantsGone tells what else ends with a machine that people could log in to
 // because it was granted to them by itself, or is "" if nobody could.
-func GrantsGone(m ops.EndedMachine) string {
-	if len(m.Granted) == 0 {
+func GrantsGone(m ops.EndedMachine) string { return grants(m.Granted, "也去掉了", m.Machine) }
+
+// GrantsWillGo is the same before it happens.
+func GrantsWillGo(granted []string, m ops.Machine) string { return grants(granted, "也会去掉", m) }
+
+func grants(granted []string, gone string, m ops.Machine) string {
+	if len(granted) == 0 {
 		return ""
 	}
-	again := "重新接入"
+	return "单独开放给 " + strings.Join(granted, "、") + " 的授权" + gone + "，用同一个名字" + Again(m) + "后要再开放。"
+}
+
+// Again is what brings back a machine that has been revoked.
+func Again(m ops.Machine) string {
 	if m.Direct() {
-		again = "重新加入"
+		return "重新加入"
 	}
-	return "单独开放给 " + strings.Join(m.Granted, "、") + " 的授权也去掉了，用同一个名字" + again + "后要再开放。"
+	return "重新接入"
+}
+
+// LaterMachines tells who else gets the keys of somebody without anybody doing
+// anything: machines that enroll from now on. It is "" if that is up to what is
+// granted then. done tells whether there is a command for those of today.
+func LaterMachines(role string, groups []string, done bool) string {
+	which := "以后接入的机器"
+	switch {
+	case role == store.RoleAdmin:
+	case len(groups) > 0:
+		which = "以后接入到 " + strings.Join(groups, "、") + " 的机器"
+	default:
+		return ""
+	}
+	if done {
+		return which + "会自动装上，不用再执行。"
+	}
+	return which + "会自动装上公钥。"
 }
 
 // NothingGranted is for a member who cannot log in to any machine: what is the

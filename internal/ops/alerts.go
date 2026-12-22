@@ -12,12 +12,18 @@ import (
 type Alerts interface {
 	// Test sends a message that says that it is a test, and returns why it did not arrive.
 	Test(ctx context.Context) error
-	// Failing tells since when messages do not arrive any more, and why. The reason
-	// is "" if there is nothing wrong.
-	Failing() (since time.Time, reason string)
+	// Failing is the zero value if there is nothing wrong.
+	Failing() AlertTrouble
 	// OfflineAfter is how long a machine has to be away before anybody is told,
 	// unless it has a setting of its own. It is 0 if nobody is told about that.
 	OfflineAfter() time.Duration
+}
+
+// AlertTrouble is messages that do not arrive any more.
+type AlertTrouble struct {
+	Since  time.Time
+	Reason string
+	Partly bool // they still arrive in another way
 }
 
 // ErrAlertsOff is asking for a test when hop has not been told where to send.
@@ -47,13 +53,15 @@ func (o *Ops) TestAlert(ctx context.Context, by int64) error {
 }
 
 // AlertsFailing is Alerts.Failing for administrators.
-func (o *Ops) AlertsFailing(ctx context.Context, by int64) (since time.Time, reason string, err error) {
+func (o *Ops) AlertsFailing(ctx context.Context, by int64) (AlertTrouble, error) {
 	if err := o.store.RequireAdmin(ctx, by); err != nil || o.alerts == nil {
-		return since, "", err
+		return AlertTrouble{}, err
 	}
-	since, reason = o.alerts.Failing()
-	return since, reason, nil
+	return o.alerts.Failing(), nil
 }
+
+// AlertsOn tells whether hop has been told where to send alerts.
+func (o *Ops) AlertsOn() bool { return o.alerts != nil }
 
 // OfflineAfter is Alerts.OfflineAfter, and also 0 if alerts are off.
 func (o *Ops) OfflineAfter() time.Duration {

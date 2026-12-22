@@ -30,8 +30,8 @@ type crew struct {
 type result struct {
 	Title   string
 	Say     []string
-	Grant   string // somebody who cannot log in to anything yet
-	Address string // of these pages, to send to somebody new
+	Address string // of these pages, to send to Person, who is new
+	Person  string
 	Keys    keysLeft
 }
 
@@ -39,13 +39,15 @@ type result struct {
 // cannot change by itself.
 type keysLeft struct {
 	Install, Need string // the command, and why
+	Later         string // what needs no command
 	Remove, Of    string // the command, and whose keys are still there
+	On            string // the machines
 	Unreachable   string // machines that they will not reach now
 }
 
 func keysAfter(c ops.AccessChange, gained, lost []string) keysLeft {
 	return keysLeft{Install: c.Install, Need: "机器上有了 " + strings.Join(gained, "、") + " 的公钥才能登录。",
-		Remove: c.Remove, Of: strings.Join(lost, "、"), Unreachable: strings.Join(c.Unreachable, "、")}
+		Remove: c.Remove, Of: strings.Join(lost, "、"), On: "机器", Unreachable: strings.Join(c.Unreachable, "、")}
 }
 
 func dropped(c ops.AccessChange) string {
@@ -61,7 +63,10 @@ type member struct {
 	Role      string
 	Me        bool
 	Since     string
+	All       bool // may log in to all machines
+	Reach     []reach
 	Keys      []memberKey
+	Access    string // the address of the form for what they may do
 	KeyFor    string // the address of the form for another key
 	AskRemove string // the address of the question whether to remove them
 	Asking    bool
@@ -110,11 +115,16 @@ func (s *site) crew(ctx context.Context, who ops.WebSession, asking string) (*cr
 	if err != nil {
 		return nil, err
 	}
+	machines, err := s.Ops.Machines(ctx, who.PersonID, false)
+	if err != nil {
+		return nil, err
+	}
 	c := &crew{}
 	inUse := s.Ops.KeysInUse()
 	for _, p := range people {
 		m := member{ID: p.ID, Name: p.Name, Role: text.Role(p.Role), Me: p.ID == who.PersonID, Since: p.CreatedAt.In(time.Local).Format(time.DateOnly),
-			KeyFor: address("/people/new", "key_for", p.Name), AskRemove: address("/people", "remove", p.Name)}
+			All: p.Role == store.RoleAdmin, Reach: reachOf(p, machines),
+			Access: accessOf(p.Name), KeyFor: address("/people/new", "key_for", p.Name), AskRemove: address("/people", "remove", p.Name)}
 		m.Asking = p.Name == asking && !m.Me
 		for _, k := range p.Keys {
 			used := "还没用过"
@@ -163,6 +173,11 @@ type personForm struct {
 	KeyFor    string
 	Me        bool
 	Errors    map[string]string
+
+	// Only for a new person.
+	ticks  ticks
+	Picker picker
+	Sum    sum
 }
 
 func (s *site) newPerson(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
@@ -204,6 +219,23 @@ func (s *site) showPersonForm(w http.ResponseWriter, r *http.Request, who ops.We
 	title, path := "加人", "/people/new"
 	if form.KeyFor != "" {
 		title, path = "加公钥", address("/people/new", "key_for", form.KeyFor)
+	} else if err := s.fillIn(r.Context(), who, &form); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	s.show(w, r, code, "person", frame{Title: title, Address: path, Who: who, Section: "people"}, form)
+}
+
+// fillIn adds the machines to choose from and what is chosen.
+func (s *site) fillIn(ctx context.Context, who ops.WebSession, form *personForm) error {
+	machines, err := s.Ops.Machines(ctx, who.PersonID, false)
+	if err != nil {
+		return err
+	}
+	form.Picker = newPicker(machines, ticks{}, form.ticks)
+	form.Sum, err = s.sumOfNew(ctx, who.PersonID, form.Name, form.ticks.forNew())
+	if err != nil && understood(err) { // the form says so already
+		form.Sum, err = sum{Problem: why(err)}, nil
+	}
+	return err
 }

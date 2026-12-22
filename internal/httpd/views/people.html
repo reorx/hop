@@ -3,24 +3,51 @@
 <div data-part="news" data-keep>
 {{- with .Problem}}<p class="alert" role="alert"><b>{{.}}</b></p>{{end}}
 {{- with .Result}}{{template "result" .}}{{end}}</div>
-<div data-part="people" data-state="{{.State}}">{{range .People}}<div class="person" data-part="person-{{.ID}}"><div><h3>{{.Name}}</h3><span class="dim">{{.Role}}，{{if .Me}}这是你{{else}}{{.Since}} 加入{{end}}</span></div>
-<ul class="plain">{{range .Keys}}<li>{{or .Comment "没有注释的公钥"}}<br><span class="dim">{{.Type}}，<code title="{{.Fingerprint}}">{{.Short}}</code>，{{.Used}}</span></li>{{end}}</ul>
-<div class="acts"><a class="btn small" href="{{.KeyFor}}">加公钥</a>{{if not .Me}}<a class="btn small warn" href="{{.AskRemove}}" data-soft>移除</a>{{end}}</div>
+<div class="folks" data-part="people" data-state="{{.State}}">{{range .People}}<div class="person wide4" data-part="person-{{.ID}}"><div><h3>{{.Name}}</h3><p class="role">{{.Role}}</p><span class="dim">{{if .Me}}这是你{{else}}{{.Since}} 加入{{end}}</span></div>
+<div><span class="dim">能登录</span><ul class="plain">{{if .All}}<li>所有机器</li>{{else}}{{range .Reach}}<li>{{.What}}<br><span class="dim">{{.Which}}</span></li>{{else}}<li>还没有开放任何机器</li>{{end}}{{end}}</ul></div>
+<div><span class="dim">公钥</span><ul class="plain">{{range .Keys}}<li>{{or .Comment "没有注释的公钥"}}<br><span class="dim">{{.Type}}，<code title="{{.Fingerprint}}">{{.Short}}</code>，{{.Used}}</span></li>{{end}}</ul></div>
+<div class="acts">{{if not .Me}}<a class="btn small" href="{{.Access}}">改权限</a>{{end}}<a class="btn small" href="{{.KeyFor}}">加公钥</a>{{if not .Me}}<a class="btn small warn" href="{{.AskRemove}}" data-soft>移除</a>{{end}}</div>
 {{- if .Asking}}<div class="alert wide" data-asking tabindex="-1"><b>移除 {{.Name}}？</b><p>{{.Name}} 正在进行的登录会立刻断开，打开的网页也会退出，之后不能再使用 hop。</p>{{template "error" .Error}}<form class="acts" method="post" action="/people/remove"><input type="hidden" name="name" value="{{.Name}}"><button class="warn pri">移除</button><a class="btn" href="/people" data-soft>取消</a></form><p class="dim">命令行里是 <code>ssh hop person rm {{.Name}}</code></p></div>{{end}}</div>{{end}}</div></div>{{end}}
 
 {{define "result"}}<div class="done" role="status"><b>{{.Title}}</b>{{range .Say}}<p>{{.}}</p>{{end}}
-{{- with .Grant}}<p>要给 {{.}} 开放机器，在你自己的电脑上执行其中一条，把“分组”或“机器”换成名字：</p>{{template "command" (line (printf "ssh hop grant %s --group 分组" .))}}{{template "command" (line (printf "ssh hop grant %s --machine 机器" .))}}{{end}}
-{{- with .Address}}<p>把 <code>{{.}}</code> 发给对方，页面上有第一次使用的配置方法。</p>{{end}}{{template "keys" .Keys}}</div>{{end}}
+{{- with .Address}}<p>把 <code>{{.}}</code> 发给 {{$.Person}}，页面上有第一次使用的配置方法。</p>{{end}}{{template "keys" .Keys}}</div>{{end}}
 
 {{define "keys"}}
 {{- if .Install}}<p><b>还要补装公钥。</b>{{.Need}}可以重复执行，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{end}}
-{{- if .Remove}}<p><b>还要删除公钥。</b>{{.Of}} 的公钥还留在机器上，在能直接访问到机器的网络里仍然可以登录。</p>{{template "command" (run "在你自己的电脑上执行" .Remove)}}{{end}}
+{{- with .Later}}<p class="dim">{{.}}</p>{{end}}
+{{- if .Remove}}<p><b>还要删除公钥。</b>{{.Of}} 的公钥还留在{{.On}}上，在能直接访问到机器的网络里仍然可以登录。</p>{{template "command" (run "在你自己的电脑上执行" .Remove)}}{{end}}
 {{- template "unreachable" .}}{{end}}
 
 {{define "unreachable"}}{{with .Unreachable}}<p class="dim">{{.}} 现在登录不了，会显示没有成功。等恢复后再执行一次。</p>{{end}}{{end}}
 
-{{define "person"}}<div class="page" data-part="form" data-hold><form method="post" action="/people/add" novalidate>
+{{define "person"}}<div class="page" data-part="form" data-hold><form class="wide" method="post" action="/people/add"{{if not .KeyFor}} data-preview="name role group machine"{{end}} autocomplete="off" novalidate>
 {{- if .KeyFor}}<h1>给 {{.KeyFor}} 加一把公钥</h1><input type="hidden" name="key_for" value="{{.KeyFor}}">
 {{- else}}<h1>加人</h1><label>名字<input name="name" value="{{.Name}}" autocomplete="off" spellcheck="false"{{if .Errors.name}} aria-invalid="true"{{end}}{{if not .Name}} autofocus{{end}}></label>{{template "error" .Errors.name}}{{end}}
 <label>公钥<small>请{{if .Me}}在要用的电脑上{{else}}对方在自己的电脑上{{end}}执行 <code>cat ~/.ssh/id_ed25519.pub</code>，把输出的那一行粘贴到这里</small><textarea name="key" placeholder="ssh-ed25519 AAAA…" spellcheck="false"{{if .Errors.key}} aria-invalid="true"{{end}}>{{.Key}}</textarea></label>{{template "error" .Errors.key}}
-{{template "error" .Errors.add}}<div class="acts"><button class="pri">{{if .KeyFor}}加上这把公钥{{else}}加入{{end}}</button><a class="btn" href="/people">取消</a></div></form></div>{{end}}
+{{if not .KeyFor}}{{template "picker" .Picker}}{{template "sum" .Sum}}
+{{end}}{{template "error" .Errors.add}}<div class="acts"><button class="pri">{{if .KeyFor}}加上这把公钥{{else}}加入{{end}}</button><a class="btn" href="/people">取消</a></div></form></div>{{end}}
+
+{{define "access"}}<div class="page" data-part="form" data-hold>{{with .Problem}}<p class="alert" role="alert"><b>{{.}}</b></p>{{end}}<form class="wide" method="post" action="/people/access" data-preview="role group machine" autocomplete="off" novalidate><h1>{{.Name}} 的权限</h1><input type="hidden" name="name" value="{{.Name}}">
+{{template "picker" .Picker}}{{template "sum" .Sum}}
+{{template "error" .Error}}<div class="acts">{{template "save" .Sum}}<a class="btn" href="/people">取消</a></div></form>
+{{- with .Keys}}<details class="help wide"><summary>{{$.Name}} 登录不了其中某一台？</summary><p>多半是那台机器上还没有 {{$.Name}} 的公钥。下面的命令补装到 {{$.Name}} 现在能登录的所有机器上，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}</details>{{end}}</div>{{end}}
+
+{{define "picker"}}{{with .WasRole}}<input type="hidden" name="was_role" value="{{.}}">{{end}}{{range .WasGroups}}<input type="hidden" name="was_group" value="{{.}}">{{end}}{{range .WasMachines}}<input type="hidden" name="was_machine" value="{{.}}">{{end}}
+<fieldset><legend>是哪一种人</legend>
+<label class="choice"><input type="radio" name="role" value="member"{{if not .Admin}} checked{{end}}><span>成员<small>只能登录下面勾选的机器，也只看得到这些</small></span></label>
+<label class="choice"><input type="radio" name="role" value="admin"{{if .Admin}} checked{{end}}><span>管理员<small>能登录所有机器，也能接入、吊销机器和增减人员。只给完全信任的人</small></span></label></fieldset>
+<fieldset class="for-members"><legend>能登录哪些机器</legend><div class="grants">
+{{- range .Groups}}<div data-group><label class="tick"><input type="checkbox" name="group" value="{{.Name}}"{{if .On}} checked{{end}}><span><b>{{.Name}}</b> <small>整个分组，包括以后加入的机器</small></span></label><div class="ones">{{range .Machines}}{{template "pick" .}}{{end}}</div></div>{{end}}
+{{- if .Loose}}<div><p class="dim">没有分组的机器</p><div class="ones top0">{{range .Loose}}{{template "pick" .}}{{end}}</div></div>{{end}}
+{{- if .None}}<div><p class="dim">还没有机器。接入之后再来开放。</p></div>{{end}}</div></fieldset>{{end}}
+
+{{define "pick"}}<label class="tick"><input type="checkbox" name="machine" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Name}}{{if .Later}} <span class="dim">还没接入</span>{{end}}</span></label>{{end}}
+
+{{define "sum"}}<div data-effect="sum"><div class="sum">{{if .Problem}}<p>{{.Problem}}</p>{{else}}<p>{{.Say}}</p>
+{{- with .More}}<p>比现在多了 <b>{{.}}</b>。</p>{{end}}
+{{- with .Less}}<p>比现在少了 <b>{{.}}</b>{{with $.Cut}}，在 {{.}} 上正在进行的登录会立刻断开{{end}}。</p>{{end}}
+{{- if .Closes}}<p>打开着的网页里，管理类的页面和按钮会马上消失。</p>{{end}}{{end}}</div>
+{{- if .Commands}}<p class="dim">命令行里是 {{range $i, $c := .Commands}}{{if $i}}<br>再执行 {{end}}<code>{{$c}}</code>{{end}}</p>{{end}}</div>{{end}}
+
+{{define "save"}}<span data-effect="save"><button class="pri{{if .Takes}} warn{{end}}">{{if .Takes}}收回并保存{{else}}保存{{end}}</button></span>{{end}}
+{{define "sum-effects"}}{{template "sum" .}}{{template "save" .}}{{end}}

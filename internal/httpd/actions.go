@@ -1,7 +1,6 @@
 package httpd
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,11 +27,13 @@ type action struct {
 	// do answers by itself, or returns why it did not work.
 	do     func(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error
 	member bool
+	// preview is like that of a page.
+	preview func(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine)
 }
 
 func (s *site) actions() map[string]action {
 	return map[string]action{
-		"invite": {do: s.inviteAgain}, "confirm": {do: s.confirm}, "refuse": {do: s.refuse}, "set": {do: s.set},
+		"invite": {do: s.inviteAgain}, "confirm": {do: s.confirm}, "refuse": {do: s.refuse}, "set": {do: s.set, preview: s.previewSet},
 		"check": {do: s.check, member: true}, "kick": {do: s.kick}, "revoke": {do: s.revoke},
 	}
 }
@@ -45,6 +46,17 @@ func (s *site) act(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 		return
 	}
 	s.perform(w, r, who, name, a)
+}
+
+// previewAct tells what an action would do, if it is one that can.
+func (s *site) previewAct(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
+	a := s.actions()[r.PathValue("action")]
+	m, err := s.Ops.Machine(r.Context(), who.PersonID, machineName(r))
+	if a.preview == nil || who.Member || err != nil || s.sameMachine(r, m) != nil {
+		noPreview(w)
+		return
+	}
+	a.preview(w, r, who, m)
 }
 
 // perform refuses members before it looks at the machine: whether there is one is
@@ -92,7 +104,7 @@ func (s *site) didNot(w http.ResponseWriter, r *http.Request, who ops.WebSession
 	}
 	now, ok := f.byID(m.ID)
 	if !ok { // a member cannot log in to it any more
-		s.noMachine(w, r, who)
+		s.noMachine(w, r, who, f)
 		return
 	}
 	m = now
@@ -104,19 +116,23 @@ func (s *site) didNot(w http.ResponseWriter, r *http.Request, who ops.WebSession
 	var status *ops.StatusError
 	var bad *ops.InputError
 	var several mistakes
+	var probe *ops.ProbeError
+	var noAddress *ops.NoAddressError
 	var more []string
 	switch {
-	case errors.Is(err, errOtherMachine), errors.As(err, &status), errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, errOtherMachine), errors.As(err, &status), errors.As(err, &noAddress), errors.Is(err, store.ErrNotFound):
 		d.Problem, unexpected = err.Error()+"。", false
 	case errors.As(err, &bad):
 		d.Errors[bad.Field], unexpected = err.Error(), false
+	case errors.As(err, &probe): // the keys are not in the form, so it is about the address in any case
+		d.Errors[ops.FieldAddress], unexpected = err.Error()+"。", false
 	case errors.As(err, &several):
 		d.Errors, unexpected = several.inWords(), false
 	case errors.Is(err, ops.ErrCodeMismatch):
 		d.Errors[ops.FieldCode], unexpected = err.Error()+"。请对方重新看一遍屏幕；还是对不上，说明这不是要接入的机器，应该拒绝。", false
 	case errors.Is(err, errNotRecorded):
 		d.Errors[action] = errNotRecorded.Error()
-	case action == "check" && d.Checked == "": // the button has gone
+	case action == "check" && !d.CanCheck(): // the button has gone
 		d.Problem = broken
 	default:
 		d.Errors[action] = broken
@@ -126,14 +142,20 @@ func (s *site) didNot(w http.ResponseWriter, r *http.Request, who ops.WebSession
 		slog.Error("an action on the web page failed", "action", action, "machine", m.Name, "person", who.Person, "error", err)
 	}
 	if d.Problem == "" {
-		more = d.reopen(action, r, f)
+		more, readErr = s.reopen(d, action, r, who, f)
+	}
+	if readErr != nil {
+		s.fail(w, r, errors.Join(err, readErr))
+		return
 	}
 	s.showMachine(w, r, who, code, f, d, more...)
 }
 
 // reopen brings back the question or the form that the action came from, with
-// what was typed into it. It returns the state of the page for its address.
-func (d *detail) reopen(action string, r *http.Request, f *fleet) (more []string) {
+// what was typed into it. It returns the state of the page for its address. What
+// another group would change is left out if it cannot be worked out: the page is
+// about what went wrong.
+func (s *site) reopen(d *detail, action string, r *http.Request, who ops.WebSession, f *fleet) (more []string, err error) {
 	switch action {
 	case "revoke", "refuse":
 		d.Ask = action
@@ -144,81 +166,23 @@ func (d *detail) reopen(action string, r *http.Request, f *fleet) (more []string
 	case "confirm":
 		d.Typed = r.PostFormValue("code")
 	case "set":
-		d.Edit = editForm(d.Machine, f)
+		d.Edit = editForm(d.Machine, f, s.Ops.OfflineAfter())
 		d.Edit.typed(r)
 		d.Edit.Errors = d.Errors
-		return []string{"edit", "1"}
+		if effect, err := s.effectOn(r.Context(), who.PersonID, d.Machine, d.Edit.Group); err == nil {
+			d.Edit.Effect = effect
+		}
+		return []string{"edit", "1"}, nil
 	}
 	if d.Ask != "" {
-		return []string{"ask", d.Ask}
+		return []string{"ask", d.Ask}, s.warnAboutGrants(r.Context(), who, d)
 	}
-	return nil
-}
-
-// typed fills in the form as it was sent.
-func (f *settingsForm) typed(r *http.Request) {
-	f.Group, f.Until, f.Note = entered(r, "group"), entered(r, "until"), entered(r, "note")
+	return nil, nil
 }
 
 func entered(r *http.Request, field string) string { return strings.TrimSpace(r.PostFormValue(field)) }
 
 // ---- Machines ----
-
-func (s *site) invite(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	form := &inviteForm{Name: entered(r, "name"), User: entered(r, "user")}
-	form.typed(r)
-	o := ops.InviteOptions{Settings: ops.Settings{Group: &form.Group, Until: &form.Until, Note: &form.Note}}
-	o.User = new(cmp.Or(form.User, "root"))
-	form.Errors = mistakes(o.Mistakes(form.Name)).inWords()
-	if form.Name == "" {
-		form.Errors[ops.FieldName] = "请填一个名字"
-	}
-	f, err := s.fleet(r.Context(), who)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if m, ok := f.find(hostName(form.Name)); ok && !isRevoked(m) {
-		form.Errors[ops.FieldName] = nameTaken(&ops.StatusError{Action: ops.ActionInvite, Machine: m.Name, Status: m.Status})
-	}
-	if len(form.Errors) > 0 {
-		s.showNew(w, r, who, http.StatusUnprocessableEntity, f, form)
-		return
-	}
-	in, err := s.Ops.Invite(r.Context(), who.PersonID, form.Name, o)
-	if err == nil {
-		s.showFresh(w, r, who, in, filter{})
-		return
-	}
-	if errors.Is(err, ops.ErrNotAllowed) {
-		s.forbidden(w, r, who)
-		return
-	}
-	code := http.StatusUnprocessableEntity
-	var status *ops.StatusError
-	var bad *ops.InputError
-	switch {
-	case errors.As(err, &status):
-		form.Errors[ops.FieldName] = nameTaken(status)
-	case errors.As(err, &bad):
-		form.Errors[bad.Field] = err.Error()
-	default:
-		code = http.StatusInternalServerError
-		form.Errors["invite"] = broken
-		slog.Error("cannot invite a machine from the web page", "person", who.Person, "error", err)
-	}
-	s.showNew(w, r, who, code, f, form)
-}
-
-// nameTaken is why there cannot be a new machine of that name. On the command
-// line, a new invitation replaces the earlier one on purpose. Here it is more
-// likely that somebody forgot about it.
-func nameTaken(by *ops.StatusError) string {
-	if by.Status == store.StatusInvited {
-		return by.Machine + " 已经有一条接入命令，要换一条就打开它重新生成"
-	}
-	return by.Error() + "，换一个名字"
-}
 
 // mistakes is all that is wrong with a form, by field.
 type mistakes map[string]error
@@ -241,26 +205,12 @@ func (s *site) inviteAgain(w http.ResponseWriter, r *http.Request, who ops.WebSe
 	if err != nil {
 		return err
 	}
-	s.showFresh(w, r, who, in, filterOf(r))
+	s.showDone(w, r, who, in.Machine, filterOf(r), fresh(in))
 	return nil
 }
 
-// showFresh answers with the invite command right away instead of leading to the
-// page of the machine: hop does not keep the command and could not show it there.
-func (s *site) showFresh(w http.ResponseWriter, r *http.Request, who ops.WebSession, in ops.Invitation, by filter) {
-	fresh := &freshCommand{Command: in.Command, Letter: letter(in.Command)}
-	f, err := s.fleet(r.Context(), who)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d, err := s.detail(r.Context(), who, f, in.Machine, by)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d.Fresh = fresh
-	s.showMachine(w, r, who, http.StatusOK, f, d)
+func fresh(in ops.Invitation) func(*detail) {
+	return func(d *detail) { d.Fresh = &freshCommand{Command: in.Command, Letter: letter(in.Command)} }
 }
 
 // letter is what to send to whoever is at the machine.
@@ -301,61 +251,6 @@ func (s *site) revoke(w http.ResponseWriter, r *http.Request, who ops.WebSession
 	return nil
 }
 
-// set only touches what was changed on this page: somebody else may have changed
-// the rest since it was opened.
-func (s *site) set(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error {
-	changed := func(field string) *string {
-		// Browsers take line breaks out of what is in an input.
-		was := strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(r.PostFormValue("was_" + field)))
-		if now := entered(r, field); now != was {
-			return &now
-		}
-		return nil
-	}
-	settings := ops.Settings{Group: changed("group"), Until: changed("until"), Note: changed("note")}
-	if wrong := settings.Mistakes(); len(wrong) > 0 {
-		return mistakes(wrong)
-	}
-	out, update, err := s.Ops.Update(r.Context(), who.PersonID, m.Name, settings)
-	if err != nil {
-		return err
-	}
-	if len(out.Access.Gained)+len(out.Access.Lost) > 0 {
-		s.showMoved(w, r, who, out)
-		return nil
-	}
-	done := "saved"
-	if update == (store.MachineUpdate{}) {
-		done = "same"
-	}
-	seeOther(w, r, filterOf(r).to("/m/"+m.Name, "done", done))
-	return nil
-}
-
-// showMoved tells who can log in to a machine now that it is in another group. It
-// answers right away: the commands about keys are only known now.
-func (s *site) showMoved(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.ChangedMachine) {
-	f, err := s.fleet(r.Context(), who)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d, err := s.detail(r.Context(), who, f, m.Machine, filterOf(r))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	gained, lost := text.People(m.Access.Gained), text.People(m.Access.Lost)
-	d.Result = &result{Title: "已保存", Keys: keysAfter(m.Access, gained, lost)}
-	if len(gained) > 0 {
-		d.Result.Say = append(d.Result.Say, strings.Join(gained, "、")+" 现在也能登录这台机器。")
-	}
-	if len(lost) > 0 {
-		d.Result.Say = append(d.Result.Say, strings.Join(lost, "、")+" 不能再登录这台机器。"+dropped(m.Access))
-	}
-	s.showMachine(w, r, who, http.StatusOK, f, d)
-}
-
 func (s *site) check(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error {
 	m, err := s.Ops.Check(r.Context(), who.PersonID, m.Name)
 	if err != nil {
@@ -363,6 +258,10 @@ func (s *site) check(w http.ResponseWriter, r *http.Request, who ops.WebSession,
 	}
 	done := "checked"
 	switch {
+	case m.JustMissed():
+		done = "missed"
+	case m.State == ops.StateOffline && m.Direct():
+		done = "unreachable"
 	case m.State == ops.StateOffline:
 		done = "offline"
 	case m.TurnedAway() != "":
@@ -396,7 +295,7 @@ func (s *site) kick(w http.ResponseWriter, r *http.Request, who ops.WebSession, 
 // ---- People ----
 
 func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	form := personForm{Name: entered(r, "name"), Key: strings.TrimSpace(r.PostFormValue("key")), KeyFor: r.PostFormValue("key_for")}
+	form := personForm{Name: entered(r, "name"), Key: strings.TrimSpace(r.PostFormValue("key")), KeyFor: r.PostFormValue("key_for"), ticks: ticksIn(r, "")}
 	name := form.Name
 	if form.KeyFor != "" {
 		name = form.KeyFor
@@ -418,19 +317,18 @@ func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 		form.Errors[ops.FieldKey] = "请粘贴公钥"
 	}
 	if known && form.KeyFor == "" {
-		form.Errors[ops.FieldName] = "已经有 " + name + " 了。要加一把公钥，点名字旁边的“加公钥”"
+		form.Errors[ops.FieldName] = personTaken(name)
 	}
-	// Whatever holds a private key must not come back in the page.
-	for _, field := range []*string{&form.Key, &form.Name} {
-		if ops.HasPrivateKey([]byte(*field)) {
-			*field = ""
-		}
-	}
+	forgetPrivateKeys(form.Errors, map[string]*string{ops.FieldKey: &form.Key, ops.FieldName: &form.Name})
 	if len(form.Errors) > 0 {
 		s.showPersonForm(w, r, who, http.StatusUnprocessableEntity, form)
 		return
 	}
-	added, err := s.Ops.AddPerson(r.Context(), who.PersonID, name, []byte(form.Key), ops.AccessEdit{})
+	access := ops.AccessEdit{}
+	if form.KeyFor == "" {
+		access = form.ticks.forNew()
+	}
+	added, err := s.Ops.AddPerson(r.Context(), who.PersonID, name, []byte(form.Key), access)
 	if err != nil && added.Person.ID == 0 {
 		if errors.Is(err, ops.ErrNotAllowed) {
 			s.forbidden(w, r, who)
@@ -439,11 +337,16 @@ func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 		code := http.StatusUnprocessableEntity
 		var bad *ops.InputError
 		var used *ops.KeyInUseError
+		var exists *ops.PersonExistsError
 		switch {
 		case errors.As(err, &bad):
 			form.Errors[bad.Field] = err.Error()
 		case errors.As(err, &used):
 			form.Errors[ops.FieldKey] = err.Error()
+		case errors.As(err, &exists): // since a moment ago
+			form.Errors[ops.FieldName] = personTaken(name)
+		case understood(err):
+			form.Errors["add"] = why(err)
 		default:
 			code = http.StatusInternalServerError
 			form.Errors["add"] = broken
@@ -455,19 +358,26 @@ func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 	s.showResult(w, r, who, s.added(added))
 }
 
+func personTaken(name string) string {
+	return "已经有 " + name + " 了。要加一把公钥，点名字旁边的“加公钥”"
+}
+
 func (s *site) added(a ops.AddedPerson) *result {
-	name := a.Person.Name
+	name, role := a.Person.Name, a.Person.Role
 	out := &result{Title: "已给 " + name + " 加上这把公钥", Keys: keysAfter(a.Access, []string{name}, nil)}
-	if !a.New {
-		out.Keys.Need = "机器上有了这把公钥，" + name + " 才能用它登录。"
+	if a.New {
+		out.Title = "已加入" + text.Role(role) + " " + name
+		out.Say = []string{text.CanLogIn(name, role, a.Access.Now)}
+		out.Address, out.Person = s.origin, name
+		out.Keys.Later = text.LaterMachines(role, a.Person.Groups, a.Access.Install != "")
 		return out
 	}
-	out.Title = "已加入" + text.Role(a.Person.Role) + " " + name
-	out.Say = []string{text.CanLogIn(name, a.Person.Role, a.Access.Now)}
-	if len(a.Access.Now) == 0 {
-		out.Grant = name
+	out.Keys.Need = "机器上有了这把公钥，" + name + " 才能用它登录。"
+	if len(a.Access.Now) == 0 && role == store.RoleMember {
+		out.Say = []string{name + " 现在什么都登录不了，开放机器之后这把公钥才用得上。"}
+	} else if a.Access.Install != "" {
+		out.Keys.Later = "以后接入的、" + name + " 能登录的机器会自动装上，不用再执行。"
 	}
-	out.Address = s.origin
 	return out
 }
 

@@ -83,16 +83,45 @@ type frame struct {
 	Address string         // what the browser should show; empty leaves it as it is
 	Who     ops.WebSession // nobody on the login page
 	Section string         // of the navigation: machines, people or log
+	Refused string         // see refusal
+	Tested  *tested        // the test message that has just been sent
 
+	Alerts bool // on
+	Bell   *bell
 	Clock  string // when this was the case, such as 14:58
 	Zone   string // the time zone of all times, such as UTC+8
 	Offset int    // the same in minutes
 	Body   template.HTML
 }
 
+// Viewer changes with who is looking and what they may do.
+func (f frame) Viewer() string {
+	if f.Who.Member {
+		return f.Who.Person + " member"
+	}
+	return f.Who.Person + " admin"
+}
+
+// refusal marks a page that is there instead of what was asked for. An open page
+// that asks again shows it, or goes back from it. What came of a form stays until
+// somebody goes on: the page would answer something else when it is asked again.
+func refusal(r *http.Request) string {
+	if r.Method == http.MethodPost {
+		return "sent"
+	}
+	return "asked"
+}
+
 // show renders the view with that name inside the frame.
 func (s *site) show(w http.ResponseWriter, r *http.Request, code int, view string, f frame, data any) {
 	now := time.Now().In(time.Local)
+	if f.Who.Person != "" && !f.Who.Member {
+		var err error
+		if f.Alerts, f.Bell, err = s.bell(r.Context(), f.Who, f.Tested, now); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	f.Clock = now.Format("15:04")
 	_, seconds := now.Zone()
 	f.Offset, f.Zone = seconds/60, zoneName(seconds)
@@ -118,6 +147,17 @@ func (s *site) show(w http.ResponseWriter, r *http.Request, code int, view strin
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
+	w.Write(out.Bytes())
+}
+
+// effects answers only with what a form would do, for the page to put in place.
+func (s *site) effects(w http.ResponseWriter, r *http.Request, view string, data any) {
+	var out bytes.Buffer
+	if err := views.ExecuteTemplate(&out, view, data); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write(out.Bytes())
 }
 
@@ -150,7 +190,7 @@ func (s *site) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *site) notFound(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	s.show(w, r, http.StatusNotFound, "missing", frame{Title: "没有这个页面", Who: who}, "没有这个页面")
+	s.show(w, r, http.StatusNotFound, "missing", frame{Title: "没有这个页面", Refused: refusal(r), Who: who}, missing{Name: "没有这个页面"})
 }
 
 // forbidden is for members who ask for what only administrators can do.
@@ -160,5 +200,5 @@ func (s *site) forbidden(w http.ResponseWriter, r *http.Request, who ops.WebSess
 	if r.Method == http.MethodPost {
 		title = "没有执行，这个操作只有管理员能用"
 	}
-	s.show(w, r, http.StatusForbidden, "forbidden", frame{Title: title, Who: who}, title)
+	s.show(w, r, http.StatusForbidden, "forbidden", frame{Title: title, Refused: refusal(r), Who: who}, title)
 }

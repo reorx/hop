@@ -67,7 +67,10 @@ type fakeLive struct {
 	status   map[int64]hub.Status
 	keys     map[string]bool
 	checking func() // is called while a check is going on
-	dropped  []hub.Dropped
+	may      func(person, machine int64) bool
+	probed   []string   // addresses
+	probing  error      // is what trying an address comes to
+	watching hub.Status // of a machine that hop has begun to connect to, or zero if it works
 }
 
 func (f *fakeLive) KeysInUse() map[string]bool { return f.keys }
@@ -116,11 +119,51 @@ func (f *fakeLive) DropSessions(id int64) int {
 
 func (f *fakeLive) DropPerson(int64) {}
 
-func (f *fakeLive) Watch(int64) {}
+// Watch finds a machine that works, unless the test wants another one.
+func (f *fakeLive) Watch(id int64) {
+	s := f.watching
+	if s.State == "" {
+		s = hub.Status{State: hub.StateOnline, Check: &hub.Check{OK: true, HostKeyOK: true}}
+	}
+	s.Since = time.Now()
+	f.set(id, s)
+}
 
-func (f *fakeLive) Probe(context.Context, string, []string) error { return nil }
+func (f *fakeLive) Probe(_ context.Context, address string, _ []string) error {
+	f.probed = append(f.probed, address)
+	return f.probing
+}
 
-func (f *fakeLive) DropNotAllowed() ([]hub.Dropped, error) { return f.dropped, nil }
+// DropNotAllowed leaves logins alone that a test has not given a person.
+func (f *fakeLive) DropNotAllowed() (dropped []hub.Dropped, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, s := range f.status {
+		var kept []hub.Login
+		for _, l := range s.Logins {
+			if l.PersonID == 0 || f.may(l.PersonID, id) {
+				kept = append(kept, l)
+			} else {
+				dropped = append(dropped, hub.Dropped{PersonID: l.PersonID, MachineID: id})
+			}
+		}
+		s.Logins = kept
+		f.status[id] = s
+	}
+	return dropped, nil
+}
+
+// fakeAlerts is a notifier for which the test decides how it is going.
+type fakeAlerts struct {
+	trouble ops.AlertTrouble
+	after   time.Duration
+	err     error // of a test
+	tests   int
+}
+
+func (f *fakeAlerts) Test(context.Context) error  { f.tests++; return f.err }
+func (f *fakeAlerts) Failing() ops.AlertTrouble   { return f.trouble }
+func (f *fakeAlerts) OfflineAfter() time.Duration { return f.after }
 
 // hop is a hop in a bubble of fake time, with its web pages.
 type hop struct {
@@ -148,6 +191,7 @@ func inHop(t *testing.T, test func(h *hop)) {
 		db := must(store.Create(path))
 		defer db.Close()
 		h := &hop{T: t, ctx: t.Context(), path: path, store: db, live: &fakeLive{status: map[int64]hub.Status{}}}
+		h.live.may = func(person, machine int64) bool { return must(db.MayLogin(h.ctx, person, machine)) }
 		h.ops = ops.New(db, h.live, "https://hop.example.com")
 		h.site = must(newSite(siteConfig(h.ops, db)))
 		h.handler = h.site.handler()
@@ -202,6 +246,12 @@ func (h *hop) pending(name string, o ops.InviteOptions) (check string) {
 func (h *hop) active(name string, o ops.InviteOptions) ops.Machine {
 	h.Helper()
 	return must(h.ops.Confirm(h.ctx, h.alice, name, h.pending(name, o))).Machine
+}
+
+// direct adds a machine that hop connects to.
+func (h *hop) direct(name, address string, o ops.InviteOptions) ops.Machine {
+	h.Helper()
+	return must(h.ops.AddDirect(h.ctx, h.alice, name, address, []byte(keyLine(199, "")), o)).Machine
 }
 
 func (h *hop) connect(m ops.Machine, state hub.State, c *hub.Check, logins ...hub.Login) {

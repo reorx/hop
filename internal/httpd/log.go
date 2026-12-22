@@ -52,7 +52,7 @@ var kindsOfEvents = []kindOfEvents{
 	{"login", "登录", []string{store.EventLogin, store.EventLogout, store.EventKicked, store.EventWebLogin}},
 	{"link", "上下线", []string{store.EventOnline, store.EventOffline, store.EventSSHDDown, store.EventSSHDUp, store.EventHostKeyChanged, store.EventKeyReused}},
 	{"enroll", "接入和吊销", []string{store.EventInvited, store.EventEnrolled, store.EventCodeMismatch, store.EventConfirmed, store.EventRefused, store.EventAdded, store.EventUpdated, store.EventRevoked, store.EventExpired}},
-	{"people", "人员", []string{store.EventPersonAdded, store.EventPersonKeyAdded, store.EventRoleChanged, store.EventGranted, store.EventUngranted, store.EventPersonRemoved}},
+	{"people", "人员和权限", []string{store.EventPersonAdded, store.EventPersonKeyAdded, store.EventRoleChanged, store.EventGranted, store.EventUngranted, store.EventPersonRemoved}},
 	{"hop", "hop 启动和停止", []string{store.EventStarted, store.EventStopped}},
 }
 

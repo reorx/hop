@@ -284,9 +284,8 @@ func TestNtfyIsDown(t *testing.T) {
 		w.invited("newcomer")
 		w.invited("refused")
 		w.at("2026-12-22 13:00")
-		since, reason := w.n.Failing()
-		if since.Format("15:04") != "12:30" || reason != "ntfy 服务器 10 秒内没有回应" {
-			t.Errorf("since %s: %s", since, reason)
+		if now := w.n.Failing(); now.Since.Format("15:04") != "12:30" || now.Reason != "ntfy 服务器 10 秒内没有回应" || now.Partly {
+			t.Errorf("%+v", now)
 		}
 		w.connect("m01")
 		must(w.store.Refuse(w.ctx, w.machines["refused"].id, 0, time.Now()))
@@ -294,7 +293,7 @@ func TestNtfyIsDown(t *testing.T) {
 		w.phone.breaks(nil)
 		w.pass(11 * time.Minute)
 		w.want("only what still needs somebody", "key-reused m03", "offline m02", "pending newcomer")
-		if _, reason := w.n.Failing(); reason != "" {
+		if reason := w.n.Failing().Reason; reason != "" {
 			t.Errorf("still failing: %s", reason)
 		}
 		w.connect("m02")
@@ -327,11 +326,11 @@ func TestTriesAgainLessAndLessOften(t *testing.T) {
 		w.phone.breaks(errors.New("broken"))
 		w.event(store.EventKeyReused, "vendor-a", 0, nil)
 		w.pass(35 * time.Second)
-		if _, reason := w.n.Failing(); w.phone.tried() != 1 || reason != "" {
+		if reason := w.n.Failing().Reason; w.phone.tried() != 1 || reason != "" {
 			t.Errorf("%d tries, and it already says %q", w.phone.tried(), reason)
 		}
 		w.pass(24 * time.Hour)
-		if _, reason := w.n.Failing(); w.phone.tried() < 24*5 || w.phone.tried() > 24*6+5 || reason == "" {
+		if reason := w.n.Failing().Reason; w.phone.tried() < 24*5 || w.phone.tried() > 24*6+5 || reason == "" {
 			t.Errorf("%d tries in a day, %q", w.phone.tried(), reason)
 		}
 		// A test that works shows that it is worth trying the rest.
@@ -352,8 +351,8 @@ func TestTwoTargets(t *testing.T) {
 		w.disconnect("vendor-a")
 		w.pass(30 * time.Minute)
 		w.want("the one that works", "offline vendor-a")
-		if _, reason := w.n.Failing(); reason != "连不上 webhook 的服务器（ntfy 正常）" {
-			t.Errorf("%q", reason)
+		if now := w.n.Failing(); now.Reason != "连不上 webhook 的服务器（ntfy 正常）" || !now.Partly {
+			t.Errorf("%+v", now)
 		}
 		w.down(time.Second, 0)
 		w.pass(30 * time.Minute)

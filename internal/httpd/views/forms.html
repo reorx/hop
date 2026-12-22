@@ -1,0 +1,40 @@
+{{define "error"}}{{with .}}<p class="err" role="alert">{{.}}</p>{{end}}{{end}}
+
+{{define "new"}}<a class="back" href="{{.Cancel}}">‹ 全部机器</a><h2>接入新机器</h2>
+<form method="post" action="{{.Do}}" data-preview="name address user group until note" autocomplete="off" novalidate>
+<fieldset><legend>hop 能直接连到这台机器吗？</legend>
+<label class="choice"><input type="radio" name="how" value="dial" data-go="{{.Dialing}}"{{if not .Direct}} checked{{end}}><span>不能，或者不确定<small>机器在内网，外面连不进去。在机器上执行一条命令，让它自己连到 hop</small></span></label>
+<label class="choice"><input type="radio" name="how" value="direct" data-go="{{.Reached}}"{{if .Direct}} checked{{end}}><span>能<small>机器有公网地址，或者和 hop 在同一个内网。不用在机器上执行命令</small></span></label></fieldset>
+<noscript><p>{{if .Direct}}<a href="{{.Dialing}}">不能，换成在机器上执行命令</a>{{else}}<a href="{{.Reached}}">能，换成填地址</a>{{end}}</p></noscript>
+{{if not .Direct}}<p class="dim">机器要能访问外网，系统是带 systemd 的 Linux。</p>
+{{end}}<label>名字<small>以后用 <code>ssh 名字.hop</code> 登录，接入后不能改</small><input name="name" value="{{.Name}}" placeholder="例如 {{if .Direct}}cloud-3{{else}}vendor-d{{end}}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40"{{if .Errors.name}} aria-invalid="true"{{end}}{{if not .Name}} autofocus{{end}}></label>{{template "error" .Errors.name}}
+{{if .Direct}}<label>地址<small>域名或 IP。端口不是 22 时写在后面，例如 <code>192.0.2.31:2222</code></small><input name="address" value="{{.Address}}" placeholder="例如 cloud-3.example.com" autocomplete="off" autocapitalize="none" spellcheck="false"{{if .Errors.address}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.address}}
+{{template "user" .}}
+<label for="hostkey">主机公钥<small>hop 用它确认连到的就是这台机器，不是别人冒充的。用你平时登录这台机器的办法取来：</small></label>
+{{template "fetch" .}}
+<textarea id="hostkey" name="host_key" placeholder="把上面命令输出的几行都粘贴到这里" spellcheck="false"{{if .Errors.host_key}} aria-invalid="true"{{end}}>{{.HostKey}}</textarea>{{template "error" .Errors.host_key}}
+{{end}}{{template "group" .}}{{template "until" .}}
+{{if not .Direct}}{{template "user" .}}
+{{end}}{{template "error" .Errors.new}}<div class="acts"><button class="pri"{{if .Direct}} data-connects{{end}}>{{if .Direct}}连接并加入{{else}}生成接入命令{{end}}</button><a class="btn" href="{{.Cancel}}">取消</a></div>
+{{template "line" .}}</form>{{end}}
+
+{{define "user"}}<label>登录这台机器用哪个用户<small>一般是 root。{{if not .Direct}}对方的{{end}}机器禁止 root 登录时，填一个能登录的用户</small><input name="user" value="{{.User}}" placeholder="root" autocomplete="off" autocapitalize="none" spellcheck="false"{{if .Errors.user}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.user}}{{end}}
+
+{{define "group"}}<label>分组<small>可以选已有的，也可以写一个新的</small><input name="group" list="groups" value="{{.Group}}" autocomplete="off"{{if .Errors.group}} aria-invalid="true"{{end}}><datalist id="groups">{{range .Groups}}<option>{{.}}</option>{{end}}</datalist></label>{{template "error" .Errors.group}}{{template "group-effect" .Effect}}{{end}}
+
+{{define "until"}}<label>到期日<small>当天结束时自动吊销。不填就一直有效</small><input name="until" type="date" min="{{.Today}}" value="{{.Until}}"{{if .Errors.until}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.until}}
+<label>备注<input name="note" value="{{.Note}}" autocomplete="off"{{if .Errors.note}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.note}}{{end}}
+
+{{define "edit"}}<section><h3>修改资料</h3><form method="post" action="{{.Do "set"}}" data-preview="group" autocomplete="off" novalidate>{{template "id" .}}{{with .Edit}}
+<input type="hidden" name="was_group" value="{{.WasGroup}}"><input type="hidden" name="was_until" value="{{.WasUntil}}"><input type="hidden" name="was_note" value="{{.WasNote}}">
+{{template "group" .}}
+{{if .WasAddress}}<input type="hidden" name="was_address" value="{{.WasAddress}}"><label>地址<small>hop 会先连一次，主机公钥和加入时一样才保存。重装过系统的机器公钥会变，要吊销后重新加入</small><input name="address" value="{{.Address}}" autocomplete="off" autocapitalize="none" spellcheck="false"{{if .Errors.address}} aria-invalid="true"{{end}}></label>{{template "error" .Errors.address}}
+{{end}}{{template "until" .}}
+{{if .Alerts}}<input type="hidden" name="was_alert_after" value="{{.WasAlertAfter}}"><label>断开多久才通知<small>离线，或者登录服务没响应，满这么久才发通知。每晚固定关机的机器选 12 小时：平时不打扰，早上没开机仍然会知道</small><select name="alert_after"{{if .Errors.alert_after}} aria-invalid="true"{{end}}>{{template "options" .Alerts}}</select></label>{{template "error" .Errors.alert_after}}
+{{end}}{{end}}{{template "error" .Errors.set}}<div class="acts"><button class="pri" data-connects>保存</button>{{template "cancel" .}}</div></form></section>{{end}}
+
+{{define "group-effect"}}<div data-effect="group">{{with .}}{{if .Who}}<p class="dim">接入后能登录的：{{.Who}}。</p>{{else}}<p>{{with .Gains}}{{$.When}}，<b>{{.}} 也能登录</b>这台机器。{{end}}{{with .Loses}}{{$.When}}，<b>{{.}} 不能再登录</b>这台机器{{if $.Cut}}，正在进行的登录会立刻断开{{end}}。{{end}}{{if not (or .Gains .Loses)}}换分组不影响谁能登录。{{end}}</p>{{end}}{{end}}</div>{{end}}
+
+{{define "fetch"}}<div data-effect="fetch">{{template "command" (run "在你自己的电脑上执行" .Fetch)}}</div>{{end}}
+{{define "line"}}<div data-effect="line"><p class="dim">命令行里是 <code>{{.Line}}</code></p></div>{{end}}
+{{define "new-effects"}}{{template "group-effect" .Effect}}{{if .Direct}}{{template "fetch" .}}{{end}}{{template "line" .}}{{end}}

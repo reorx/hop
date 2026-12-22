@@ -26,12 +26,16 @@ type console struct {
 	List   list
 	Detail *detail
 	Form   *inviteForm
+	// Missing is a machine that is not there, or that a member may not log in to.
+	Missing *missing
 	// Nothing is for members who cannot log in to any machine, instead of how to
 	// add the first one.
 	Nothing *nothing
 }
 
 type nothing struct{ Title, About string }
+
+type missing struct{ Name, Message string }
 
 // State tells the script when the page is another one altogether.
 func (c console) State() string {
@@ -93,11 +97,12 @@ var shows = []show{
 	{"dead", "已吊销", isRevoked},
 }
 
-// matches looks for the words in the name, the note, the hostname and the group.
+// matches looks for the words in the name, the note, the hostname, the address and
+// the group.
 func (f filter) matches(m ops.Machine) bool {
 	one := slices.IndexFunc(shows, func(s show) bool { return s.key == f.Show })
 	return shows[one].has(m) &&
-		strings.Contains(strings.ToLower(strings.Join([]string{m.Name, m.Note, m.Hostname, m.Group}, " ")), strings.ToLower(f.Query))
+		strings.Contains(strings.ToLower(strings.Join([]string{m.Name, m.Note, m.Hostname, ops.ShortAddress(m.Address), m.Group}, " ")), strings.ToLower(f.Query))
 }
 
 // fleet is all machines that somebody may see at one moment, with what they did
@@ -202,7 +207,7 @@ type entry struct {
 	Href, Name, About string
 	Status            status
 	Strip             template.HTML
-	HostKeyChanged    bool
+	HostKeyChanged    string
 	Extra             string
 	Current           bool
 }
@@ -238,7 +243,7 @@ func statusOf(m ops.Machine, now time.Time) status {
 }
 
 func (f *fleet) list(by filter) list {
-	l := list{Filter: by, Fields: "名字、备注、主机名或分组", New: by.to("/new")}
+	l := list{Filter: by, Fields: "名字、备注、主机名、地址或分组", New: by.to("/new")}
 	if f.who.Member {
 		l.Fields, l.New = "名字或分组", ""
 	}
@@ -315,7 +320,7 @@ func (l *list) mark(href string) {
 
 func (f *fleet) entry(m ops.Machine, by filter) entry {
 	path, more := f.addressOf(m)
-	e := entry{Href: by.to(path, more...), Name: m.Name, About: cmp.Or(m.Note, system(m), "没有备注"), Status: statusOf(m, f.now)}
+	e := entry{Href: by.to(path, more...), Name: m.Name, About: cmp.Or(m.Note, system(m), ops.ShortAddress(m.Address), "没有备注"), Status: statusOf(m, f.now)}
 	if f.who.Member {
 		e.About = ""
 	}
@@ -325,7 +330,9 @@ func (f *fleet) entry(m ops.Machine, by filter) entry {
 	if isRevoked(m) {
 		return e
 	}
-	e.HostKeyChanged = m.HostKeyChanged()
+	if m.HostKeyChanged() {
+		e.HostKeyChanged = "主机密钥和" + joining(m) + "时不同"
+	}
 	var extra []string
 	if who := loggedInTo(m); len(who) > 0 && f.who.Member { // that is nobody else
 		extra = append(extra, "你在登录")
@@ -337,6 +344,14 @@ func (f *fleet) entry(m ops.Machine, by filter) entry {
 	}
 	e.Extra = strings.Join(extra, "，")
 	return e
+}
+
+// joining is how a machine came to hop.
+func joining(m ops.Machine) string {
+	if m.Direct() {
+		return "加入"
+	}
+	return "接入"
 }
 
 func system(m ops.Machine) string { return strings.Trim(m.OS+"，"+m.Arch, "，") }
@@ -397,9 +412,12 @@ type detail struct {
 	Edit    *settingsForm
 	Fresh   *freshCommand
 
-	Diagnose  string // the command that tells why it does not connect
-	Keys      *keysLeft
-	Checked   string // how long ago its sshd was checked
+	Who       []whoLine // who may log in to it
+	Keys      *keysLeft // the command that installs their keys
+	GrantsGo  string    // what else ends with it
+	Alert     string    // when people are told that it is away
+	Diagnose  string    // the command that tells why it does not connect
+	Checked   string    // how long ago its sshd was checked
 	Week      []row
 	Story     story
 	Hours     []mark
@@ -460,6 +478,58 @@ func (d *detail) Logins() []login {
 
 func (d *detail) System() string { return system(d.Machine) }
 
+// Joined is the word for how the machine came to hop, and Again for doing that once more.
+func (d *detail) Joined() string { return joining(d.Machine) }
+func (d *detail) Again() string  { return text.Again(d.Machine) }
+
+func (d *detail) Address() string {
+	if d.Machine.Address == "" { // members do not get to know it
+		return ""
+	}
+	return text.Address(d.Machine)
+}
+
+// WhoTitle says from when on people can log in.
+func (d *detail) WhoTitle() string {
+	switch d.Kind() {
+	case store.StatusInvited:
+		return "接入后谁能登录"
+	case store.StatusPending:
+		return "放行后谁能登录"
+	}
+	return "谁能登录"
+}
+
+// DirectAdvice is what the state of a machine means that hop connects to.
+func (d *detail) DirectAdvice() string {
+	if d.Machine.HostKeyChanged() { // which has a place of its own
+		return ""
+	}
+	return text.AdviceForDirect(d.Machine)
+}
+
+// TriesAgain tells whether a login or a check brings it back at once.
+func (d *detail) TriesAgain() bool {
+	m := d.Machine
+	return m.State == ops.StateOffline || m.State == ops.StateUnresponsive && m.TurnedAway() == "" && !m.JustMissed()
+}
+
+func (d *detail) StillReachable() string { return text.StillReachable }
+
+// NextCheck is only known for a machine that hop connects to.
+func (d *detail) NextCheck() string {
+	if !d.Machine.Direct() || d.Member {
+		return ""
+	}
+	return "，" + text.NextCheck(d.Machine)
+}
+
+// CanCheck tells whether there is something to check now. hop can try to connect
+// to a direct machine at any time.
+func (d *detail) CanCheck() bool {
+	return d.Checked != "" || d.Machine.Direct() && d.Machine.State == ops.StateOffline
+}
+
 func (d *detail) EnrolledOn() string {
 	if d.Machine.EnrolledAt == nil {
 		return ""
@@ -487,12 +557,22 @@ func (s *site) detail(ctx context.Context, who ops.WebSession, f *fleet, m ops.M
 		return d, nil
 	}
 	d.Diagnose, d.Reuse = s.Ops.ScriptCommand("--check"), by.to("/new", "name", m.Name)
+	if m.Direct() {
+		d.Reuse = by.to("/new", "name", m.Name, "how", "direct")
+	}
 	d.Log = "/log?" + url.Values{"machine": {m.Name}, "since": {"all"}}.Encode()
-	if m.Active() {
-		d.Keys = &keysLeft{Install: ops.InstallKeysCommand(ops.ToMachine(m.Name), []ops.Machine{m})}
-		if m.State != ops.StateOnline {
-			d.Keys.Unreachable = m.Name
+	if !isRevoked(m) {
+		all, err := s.Ops.WhoMayLogin(ctx, who.PersonID, m.ID)
+		if err != nil {
+			return nil, err
 		}
+		d.Who = whoLines(all)
+	}
+	if m.Active() {
+		d.Keys = keysFor(ops.ToMachine(m.Name), []ops.Machine{m})
+	}
+	if m.EnrolledAt != nil {
+		d.Alert = s.alertFor(m)
 	}
 	if segments, ok := f.timelines[m.ID]; ok {
 		d.Story = f.stories[m.ID]
@@ -533,6 +613,30 @@ func (s *site) whyRevoked(ctx context.Context, by ops.WebSession, m ops.Machine)
 		return who + "作废了接入命令", nil
 	}
 	return who + "手动吊销", nil
+}
+
+// warnAboutGrants adds to a question what else the answer would end.
+func (s *site) warnAboutGrants(ctx context.Context, who ops.WebSession, d *detail) error {
+	if d.Ask != "revoke" && d.Ask != "refuse" {
+		return nil
+	}
+	granted, err := s.grantedAlone(ctx, who.PersonID, d.Machine)
+	d.GrantsGo = text.GrantsWillGo(granted, d.Machine)
+	return err
+}
+
+// alertFor is when people are told that a machine is away.
+func (s *site) alertFor(m ops.Machine) string {
+	usual := s.Ops.OfflineAfter()
+	switch {
+	case !s.Ops.AlertsOn():
+		return "hop 没有开启通知"
+	case usual == 0:
+		return "hop 没有开启离线的通知"
+	case m.AlertAfter != nil:
+		return text.AlertAfter(*m.AlertAfter)
+	}
+	return text.AlertAfter(usual)
 }
 
 // ---- Pages ----
@@ -583,7 +687,7 @@ func (s *site) machine(w http.ResponseWriter, r *http.Request, who ops.WebSessio
 	q := r.URL.Query()
 	if id, err := strconv.ParseInt(q.Get("id"), 10, 64); err == nil {
 		if m, ok = f.byID(id); !ok || m.Name != machineName(r) {
-			s.noMachine(w, r, who)
+			s.noMachine(w, r, who, f)
 			return
 		}
 	}
@@ -597,11 +701,15 @@ func (s *site) machine(w http.ResponseWriter, r *http.Request, who ops.WebSessio
 	switch ask := q.Get("ask"); {
 	case who.Member: // there is nothing that they could answer
 	case q.Get("edit") != "" && !isRevoked(m):
-		d.Edit = editForm(m, f)
+		d.Edit = editForm(m, f, s.Ops.OfflineAfter())
 		address = []string{"edit", "1"}
 	case ask == "revoke" && !isRevoked(m), ask == "refuse" && m.State == ops.StatePending, ask == "kick" && len(m.Logins) > 0:
 		d.Ask = ask
 		address = []string{"ask", ask}
+		if err := s.warnAboutGrants(r.Context(), who, d); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	s.showMachine(w, r, who, http.StatusOK, f, d, address...)
 }
@@ -632,29 +740,41 @@ func (s *site) lookUp(w http.ResponseWriter, r *http.Request, who ops.WebSession
 	}
 	m, ok := f.find(machineName(r))
 	if !ok {
-		s.noMachine(w, r, who)
+		s.noMachine(w, r, who, f)
 	}
 	return f, m, ok
 }
 
-func (s *site) noMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	message := "没有这台机器"
+// noMachine says so beside the list, if there is anything in it.
+func (s *site) noMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession, f *fleet) {
+	title := "没有这台机器"
+	none := &missing{Name: title, Message: "网址里的名字写得不对。"}
 	if name := machineName(r); name != "" {
-		message = (&ops.NotFoundError{Machine: name, Member: who.Member}).Error()
+		title = (&ops.NotFoundError{Machine: name, Member: who.Member}).Error()
+		none = &missing{Name: name, Message: title + "。"}
 	}
-	s.show(w, r, http.StatusNotFound, "missing", frame{Title: message, Who: who, Section: "machines"}, message)
+	if who.Member {
+		none.Message += "需要登录它的话，请管理员开放。"
+	}
+	if len(f.machines) == 0 {
+		s.show(w, r, http.StatusNotFound, "missing", frame{Title: title, Refused: refusal(r), Who: who, Section: "machines"}, missing{Name: title, Message: strings.TrimPrefix(none.Message, title+"。")})
+		return
+	}
+	s.showConsole(w, r, who, http.StatusNotFound, title, "", console{Open: true, List: f.list(filterOf(r)), Missing: none})
 }
 
 // What an action did is in the address that it leads to, as a word, so that
 // nobody can make this page say something else with a link.
 var doneWords = map[string]string{
-	"saved":    "已保存",
-	"same":     "没有改动",
-	"checked":  "检查过了，登录服务正常",
-	"mute":     "检查过了，登录服务仍然没响应",
-	"refused":  "检查过了，仍然暂时拒绝登录",
-	"offline":  "没有检查成，机器现在没有连上 hop",
-	"unkicked": "现在没有人在登录，没有断开任何登录",
+	"saved":       "已保存",
+	"same":        "没有改动",
+	"checked":     "检查过了，登录服务正常",
+	"mute":        "检查过了，登录服务仍然没响应",
+	"refused":     "检查过了，仍然暂时拒绝登录",
+	"offline":     "没有检查成，机器现在没有连上 hop",
+	"missed":      "又连了一次，没有连上，30 秒后再试",
+	"unreachable": "又连了一次，还是连不上",
+	"unkicked":    "现在没有人在登录，没有断开任何登录",
 }
 
 func doneIn(q url.Values) string {
@@ -662,64 +782,6 @@ func doneIn(q url.Values) string {
 		return fmt.Sprintf("已断开 %d 个登录", n)
 	}
 	return doneWords[q.Get("done")]
-}
-
-// ---- Forms ----
-
-// settingsForm is what people decide about a machine. It has what they typed,
-// even if it cannot be used.
-type settingsForm struct {
-	Group, Until, Note string
-	WasGroup, WasUntil string // before anybody changed it
-	WasNote            string
-	Groups             []string
-	Today              string
-	Errors             map[string]string
-}
-
-func editForm(m ops.Machine, f *fleet) *settingsForm {
-	form := &settingsForm{Group: m.Group, Note: m.Note, WasGroup: m.Group, WasNote: m.Note, Groups: f.groups(), Today: today(f.now), Errors: map[string]string{}}
-	if m.ExpiresAt != nil {
-		form.Until = ops.LastDay(*m.ExpiresAt)
-		form.WasUntil = form.Until
-	}
-	return form
-}
-
-func today(now time.Time) string { return now.In(time.Local).Format(time.DateOnly) }
-
-// inviteForm is for a new machine.
-type inviteForm struct {
-	settingsForm
-	Name, User string
-	Do, Cancel string
-}
-
-func (s *site) newMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	f, err := s.fleet(r.Context(), who)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	form := &inviteForm{}
-	again := []string{}
-	if name := r.URL.Query().Get("name"); name != "" {
-		again = []string{"name", name}
-		form.Name = name
-		if m, ok := f.find(name); ok {
-			form.Group, form.Note = m.Group, m.Note
-			if m.LoginUser != "root" {
-				form.User = m.LoginUser
-			}
-		}
-	}
-	s.showNew(w, r, who, http.StatusOK, f, form, again...)
-}
-
-func (s *site) showNew(w http.ResponseWriter, r *http.Request, who ops.WebSession, code int, f *fleet, form *inviteForm, more ...string) {
-	by := filterOf(r)
-	form.Do, form.Cancel, form.Groups, form.Today = by.to("/new"), by.to("/"), f.groups(), today(f.now)
-	s.showConsole(w, r, who, code, "接入新机器", by.to("/new", more...), console{Empty: len(f.machines) == 0, Open: true, List: f.list(by), Form: form})
 }
 
 // broken is the message for an error that is not about what somebody entered.

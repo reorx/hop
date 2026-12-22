@@ -241,22 +241,14 @@ func keysText(c ops.AccessChange, need string, lost []string) string {
 
 // later tells about machines that enroll from now on.
 func later(c ops.AccessChange, role string, groups []string) string {
-	which := ""
-	switch {
-	case role == store.RoleAdmin:
-		which = "以后接入的机器"
-	case len(groups) > 0:
-		which = "以后接入到 " + join(groups) + " 的机器"
-	default:
+	t := text.LaterMachines(role, groups, c.Install != "" && c.Remove == "")
+	if t == "" {
 		return ""
 	}
 	if (c.Install != "" || c.Remove != "") && len(c.Unreachable) == 0 {
-		which = "\n" + which
+		t = "\n" + t
 	}
-	if c.Install == "" || c.Remove != "" {
-		return which + "会自动装上公钥。\n"
-	}
-	return which + "会自动装上，不用再执行。\n"
+	return t + "\n"
 }
 
 // howToGrant is for a member who cannot log in to anything.

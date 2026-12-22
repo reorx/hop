@@ -10,7 +10,7 @@
 {{template "command" (big "ssh hop web")}}
 <p class="dim">要在手机上打开，执行 <code>ssh hop web --qr</code>，用手机扫终端里的二维码。</p>
 <details><summary>第一次在这台电脑上使用？先配置一次</summary>
-<ol><li>请 hop 的管理者把你的公钥加进来。查看公钥：<code>cat ~/.ssh/id_ed25519.pub</code></li>
+<ol><li>请 hop 的管理员把你的公钥加进来。查看公钥：<code>cat ~/.ssh/id_ed25519.pub</code></li>
 <li>把这一段加到 <code>~/.ssh/config</code>：{{template "command" (line .SSHConfig)}}</li>
 <li>执行 <code>ssh hop web</code>。第一次连接时 ssh 会让你确认指纹，应该是：{{template "command" (line .Fingerprint)}}</li>
-<li>取回所有机器的主机密钥，登录新机器时就不会再提示“无法确认真实性”。以后有新机器接入，再执行一次：{{template "command" (line "ssh hop known-hosts > ~/.ssh/known_hosts.hop")}}</li></ol></details></div>{{end}}
+<li>取回机器的主机密钥，第一次登录就不会提示“无法确认真实性”。以后多了新机器，再执行一次：{{template "command" (line "ssh hop known-hosts > ~/.ssh/known_hosts.hop")}}</li></ol></details></div>{{end}}

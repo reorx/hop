@@ -144,7 +144,7 @@ func TestWhyItDidNotArrive(t *testing.T) {
 		}
 		slog.Warn("as in the log", "err", err)
 		n.Test(t.Context())
-		_, reason := n.Failing()
+		reason := n.Failing().Reason
 		if all := err.Error() + reason + logged.String(); strings.Contains(all, "secret") || strings.Contains(all, "127.0.0.1") || strings.Contains(all, "http://") {
 			t.Errorf("%s: %s", c.name, all)
 		}
@@ -202,7 +202,7 @@ func TestNoAnswerForTenSeconds(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		n.Test(ctx)
-		if _, reason := n.Failing(); reason != "" {
+		if reason := n.Failing().Reason; reason != "" {
 			t.Errorf("%s", reason)
 		}
 	})

@@ -4,19 +4,14 @@
 <div data-part="news" data-keep>{{with .Done}}<p class="done" role="status">{{.}}</p>{{end}}{{with .Result}}{{template "result" .}}{{end}}{{with .Problem}}<p class="alert" role="alert"><b>{{.}}</b></p>{{end}}</div>
 {{- if .Member}}{{template "member" .}}{{template "about" .}}
 {{- else if .Edit}}{{template "edit" .}}
-{{- else if eq .Kind "invited"}}{{template "invited" .}}{{template "about" .}}{{template "revoke" .}}
-{{- else if eq .Kind "pending"}}{{template "pending" .}}
+{{- else if eq .Kind "invited"}}{{template "invited" .}}{{template "who" .}}{{template "about" .}}{{template "revoke" .}}
+{{- else if eq .Kind "pending"}}{{template "pending" .}}{{template "who" .}}
 {{- else if eq .Kind "revoked"}}{{template "revoked" .}}{{template "recent" .}}
-{{- else}}{{template "active" .}}{{template "about" .}}{{template "install" .}}{{template "recent" .}}{{template "revoke" .}}
+{{- else}}{{template "active" .}}{{template "who" .}}{{template "about" .}}{{template "recent" .}}{{template "revoke" .}}
 {{- end}}</div>{{end}}
 
 {{define "id"}}<input type="hidden" name="id" value="{{.Machine.ID}}">{{end}}
 {{define "cancel"}}<a class="btn" href="{{.To}}" data-soft>取消</a>{{end}}
-
-{{define "edit"}}<section><h3>修改资料</h3><form method="post" action="{{.Do "set"}}" novalidate>{{template "id" .}}
-<input type="hidden" name="was_group" value="{{.Edit.WasGroup}}"><input type="hidden" name="was_until" value="{{.Edit.WasUntil}}"><input type="hidden" name="was_note" value="{{.Edit.WasNote}}">
-{{template "settings" .Edit}}
-{{template "error" .Errors.set}}<div class="acts"><button class="pri">保存</button>{{template "cancel" .}}</div></form></section>{{end}}
 
 {{define "invited"}}
 {{- if .Fresh}}<div data-part="invited" data-keep><section><h3>把这条命令发给对方</h3>{{template "command" (run "在机器上用 root 执行" .Fresh.Command)}}<div class="acts"><button type="button" data-copy="{{.Fresh.Letter}}">连同说明一起复制</button></div>
@@ -29,15 +24,16 @@
 {{define "pending"}}<div data-part="pending"><section><h3>填对方发来的核对码</h3><p>执行命令的那台机器，屏幕上会显示 16 位核对码。由 hop 比对，对上了才放行。</p>
 <form method="post" action="{{.Do "confirm"}}" novalidate>{{template "id" .}}<input class="code" id="code" name="code" aria-label="对方发来的核对码" value="{{.Typed}}" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"{{if .Errors.code}} aria-invalid="true"{{end}}>{{template "error" .Errors.code}}{{template "error" .Errors.confirm}}
 <div class="acts"><button class="pri">核对并允许接入</button>{{if ne .Ask "refuse"}}<a class="btn warn" href="{{.To "ask" "refuse"}}" data-soft>不是要接入的机器</a>{{end}}</div></form>
-{{- if eq .Ask "refuse"}}<div class="alert" data-asking tabindex="-1"><b>拒绝这台机器？</b><p>它的密钥会永久作废。要接入正确的机器，重新生成一条命令。</p>{{template "error" .Errors.refuse}}<form class="acts" method="post" action="{{.Do "refuse"}}">{{template "id" .}}<button class="warn pri">拒绝</button>{{template "cancel" .}}</form></div>{{end}}
+{{- if eq .Ask "refuse"}}<div class="alert" data-asking tabindex="-1"><b>拒绝这台机器？</b><p>它的密钥会永久作废。要接入正确的机器，重新生成一条命令。</p>{{with .GrantsGo}}<p>{{.}}</p>{{end}}{{template "error" .Errors.refuse}}<form class="acts" method="post" action="{{.Do "refuse"}}">{{template "id" .}}<button class="warn pri">拒绝</button>{{template "cancel" .}}</form></div>{{end}}
 <p class="dim">命令行里是 <code>ssh hop confirm {{.Machine.Name}} 核对码</code></p></section></div>
 <div data-part="reported"><section><h3>执行命令的机器</h3><dl><dt>主机名</dt><dd>{{.Machine.Hostname}}</dd><dt>系统</dt><dd>{{.System}}</dd><dt>来源地址</dt><dd>{{.Machine.IP}}</dd></dl><p class="dim">这几项是机器自己报的，只能参考，以核对码为准。</p></section></div>{{end}}
 
-{{define "revoked"}}<div data-part="revoked"><section><p>{{.WhyDead}}。{{if .Machine.EnrolledAt}}它的密钥已经永久作废，不能再连上来。{{else}}没有机器执行过它的接入命令。{{end}}</p><div class="acts"><a class="btn pri" href="{{.Reuse}}">用这个名字重新接入</a></div></section></div>{{end}}
+{{define "revoked"}}<div data-part="revoked"><section><p>{{.WhyDead}}。{{if .Machine.Direct}}hop 不再连接它。{{else if .Machine.EnrolledAt}}它的密钥已经永久作废，不能再连上来。{{else}}没有机器执行过它的接入命令。{{end}}</p><div class="acts"><a class="btn pri" href="{{.Reuse}}">用这个名字{{.Again}}</a></div></section></div>{{end}}
 
-{{define "active"}}<div data-part="hostkey">{{if .Machine.HostKeyChanged}}<div class="alert"><b>主机密钥和接入时不同</b><p>对方重装过系统或换了机器，就会这样；也可能是有人冒充。先向对方问清楚：确实重装过，就吊销它，再用同一个名字重新接入；说不清楚，就不要登录。</p></div>{{end}}</div>
+{{define "active"}}<div data-part="hostkey">{{if .Machine.HostKeyChanged}}<div class="alert"><b>主机密钥和{{.Joined}}时不同</b><p>对方重装过系统或换了机器，就会这样；也可能是有人冒充。先向对方问清楚：确实重装过，就吊销它，再用同一个名字{{.Again}}；说不清楚，就不要登录。</p></div>{{end}}</div>
 <div data-part="help">
 {{- if eq .Status.Dot "up"}}{{template "command" (big .Machine.LoginCommand)}}
+{{- else if .Machine.Direct}}{{with .DirectAdvice}}<p>{{.}}</p>{{end}}{{if .TriesAgain}}<p>有人登录或者点“立刻检查”，hop 都会马上再连一次，连得上就当场恢复。</p>{{end}}
 {{- else if eq .Status.Dot "mute"}}
 {{- if .Machine.TurnedAway}}<p>短时间内有人多次登录失败，机器的 sshd 暂时拒绝所有经 hop 的登录，最长 10 分钟后自动恢复，不用处理。反复出现的话，多半是有人在用这台机器上没有的公钥反复尝试。</p>
 {{- else}}<p>机器和 hop 之间的连接正常，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行。</p>{{end}}
@@ -53,28 +49,29 @@
 {{- else}}<p class="dim">{{.Story.Text}}</p>{{end}}</section>{{end}}</div>
 <div data-part="logins">{{if ne .Status.Dot "off"}}<section><div class="who"><h3>正在登录</h3>{{if and .Machine.Logins (ne .Ask "kick")}}<a class="btn small" href="{{.To "ask" "kick"}}" data-soft>{{if gt .Count 1}}全部断开{{else}}断开{{end}}</a>{{end}}</div>
 {{- if .Machine.Logins}}<ul class="plain">{{range .Logins}}<li>{{.Person}}，{{.Since}}</li>{{end}}</ul>
-{{- if eq .Ask "kick"}}<div data-asking tabindex="-1"><p>断开{{if gt .Count 1}}这 {{.Count}} 个登录{{else}}{{.LoggedIn}} 的登录{{end}}？没保存的内容会丢失。机器仍然连着，可以重新登录。</p>{{template "error" .Errors.kick}}<form class="acts" method="post" action="{{.Do "kick"}}">{{template "id" .}}<button class="warn pri">断开</button>{{template "cancel" .}}</form><p class="dim">命令行里是 <code>ssh hop kick {{.Machine.Name}}</code></p></div>{{end}}
+{{- if eq .Ask "kick"}}<div data-asking tabindex="-1"><p>断开{{if gt .Count 1}}这 {{.Count}} 个登录{{else}}{{.LoggedIn}} 的登录{{end}}？没保存的内容会丢失。机器{{if .Machine.Direct}}没有受影响{{else}}仍然连着{{end}}，可以重新登录。</p>{{template "error" .Errors.kick}}<form class="acts" method="post" action="{{.Do "kick"}}">{{template "id" .}}<button class="warn pri">断开</button>{{template "cancel" .}}</form><p class="dim">命令行里是 <code>ssh hop kick {{.Machine.Name}}</code></p></div>{{end}}
 {{- else}}<p>没有人</p>{{template "error" .Errors.kick}}{{end}}</section>{{end}}</div>{{end}}
 
-{{define "checked"}}<div data-part="checked">{{if .Checked}}<form method="post" action="{{.Do "check"}}">{{template "id" .}}<p class="dim">{{.Checked}}检查过登录服务。<button class="link" data-busy="正在检查…">立刻检查</button></p>{{template "error" .Errors.check}}</form>{{end}}</div>{{end}}
+{{define "checked"}}<div data-part="checked">{{if .CanCheck}}<form method="post" action="{{.Do "check"}}">{{template "id" .}}<p class="dim">{{with .Checked}}{{.}}检查过{{if not (or $.Member $.Machine.Direct)}}登录服务{{end}}{{$.NextCheck}}。{{end}}<button class="link" data-busy="正在检查…">立刻检查</button></p>{{template "error" .Errors.check}}</form>{{end}}</div>{{end}}
 
 {{define "member"}}<div data-part="hostkey">{{with .Advice.Alert}}<div class="alert"><b>{{.}}</b><p>{{$.Advice.Text}}</p></div>{{end}}</div>
 <div data-part="help">{{if eq .Status.Dot "up"}}{{template "command" (big .Machine.LoginCommand)}}{{else if .Advice.Text}}<p>{{.Advice.Text}}</p>{{end}}</div>
 {{template "checked" .}}
 <div data-part="logins">{{if .Machine.Logins}}<section><h3>你正在登录</h3><ul class="plain">{{range .Logins}}<li>{{.Since}}</li>{{end}}</ul></section>{{end}}</div>{{end}}
 
-{{define "install"}}<div data-part="install">{{with .Keys}}<details class="help"><summary>有人登录不了这台机器？</summary><p>多半是机器上还没有这个人的公钥。用下面的命令，把能登录这台机器的人的公钥都补装上去，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}</details>{{end}}</div>{{end}}
+{{define "who"}}<div data-part="who"><section><h3>{{.WhoTitle}}</h3><ul class="plain list-who">{{range .Who}}<li><span>{{range $i, $p := .People}}{{if $i}}、{{end}}{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}</span><span class="dim">{{.Why}}</span></li>{{end}}</ul><p class="dim">要增减，到<a href="/people">人员</a>里改这个人的权限。</p>
+{{- with .Keys}}<details><summary>名单里有人却登录不了？</summary><p>多半是机器上还没有这个人的公钥。下面的命令把名单里所有人的公钥补装上去，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}</details>{{end}}</section></div>{{end}}
 
 {{define "about"}}<div data-part="about"><section><div class="who"><h3>资料</h3>{{if not .Member}}<a class="btn small" href="{{.To "edit" "1"}}" data-soft>修改</a>{{end}}</div><dl>
-<dt>分组</dt><dd>{{or .Machine.Group "没有分组"}}</dd>{{with .Machine.Note}}<dt>备注</dt><dd>{{.}}</dd>{{end}}<dt>到期</dt><dd>{{with .ExpiresOn}}{{.}} 结束时自动吊销{{else}}一直有效{{end}}</dd>
-<dt>登录用户</dt><dd>{{.Machine.LoginUser}}</dd>{{with .System}}<dt>系统</dt><dd>{{.}}</dd>{{end}}{{with .Machine.Hostname}}<dt>主机名</dt><dd>{{.}}</dd>{{end}}{{with .Machine.IP}}<dt>来源地址</dt><dd>{{.}}</dd>{{end}}{{with .EnrolledOn}}<dt>接入时间</dt><dd>{{.}}</dd>{{end}}</dl></section></div>{{end}}
+<dt>分组</dt><dd>{{or .Machine.Group "没有分组"}}</dd>{{with .Machine.Note}}<dt>备注</dt><dd>{{.}}</dd>{{end}}<dt>到期</dt><dd>{{with .ExpiresOn}}{{.}} 结束时{{if $.Member}}停用{{else}}自动吊销{{end}}{{else}}一直有效{{end}}</dd>
+<dt>登录用户</dt><dd>{{.Machine.LoginUser}}</dd>{{with .Address}}<dt>地址</dt><dd>{{.}}</dd>{{end}}{{with .System}}<dt>系统</dt><dd>{{.}}</dd>{{end}}{{with .Machine.Hostname}}<dt>主机名</dt><dd>{{.}}</dd>{{end}}{{with .Machine.IP}}<dt>来源地址</dt><dd>{{.}}</dd>{{end}}{{with .EnrolledOn}}<dt>{{$.Joined}}时间</dt><dd>{{.}}</dd>{{end}}{{with .Alert}}<dt>通知</dt><dd>{{.}}</dd>{{end}}</dl></section></div>{{end}}
 
 {{define "recent"}}<div data-part="recent">{{if .Recent}}<section><div class="who"><h3>最近的记录</h3><a class="dim" href="{{.Log}}">这台机器的全部记录</a></div><ul class="plain">{{range .Recent}}<li class="ev"><time>{{.Time}}</time><span>{{.Text}}</span></li>{{end}}</ul></section>{{end}}</div>{{end}}
 
 {{define "revoke"}}<div data-part="revoke"><section>
 {{- if ne .Ask "revoke"}}<a class="btn warn" href="{{.To "ask" "revoke"}}" data-soft>{{if eq .Kind "invited"}}作废这条命令{{else}}吊销这台机器{{end}}</a>
 {{- else}}<div data-asking tabindex="-1">
-{{- if eq .Kind "invited"}}<h3>作废 {{.Machine.Name}} 的接入命令？</h3><p>对方再执行这条命令会失败。以后可以用同一个名字重新接入。</p>
-{{- else}}<h3>吊销 {{.Machine.Name}}？</h3><p>它会立刻断开{{with .LoggedIn}}，{{.}} 正在进行的登录也会断开{{end}}，之后不能再连上来。这一步不能撤销，要再用这台机器，得重新接入。</p>{{end}}
+{{- if eq .Kind "invited"}}<h3>作废 {{.Machine.Name}} 的接入命令？</h3><p>对方再执行这条命令会失败。以后可以用同一个名字重新接入。</p>{{with .GrantsGo}}<p>{{.}}</p>{{end}}
+{{- else}}<h3>吊销 {{.Machine.Name}}？</h3><p>它会立刻断开{{with .LoggedIn}}，{{.}} 正在进行的登录也会断开{{end}}，之后{{if .Machine.Direct}} hop 不再连接它{{else}}不能再连上来{{end}}。这一步不能撤销，要再用这台机器，得{{.Again}}。</p>{{with .GrantsGo}}<p>{{.}}</p>{{end}}{{if .Machine.Direct}}<p>{{.StillReachable}}</p>{{end}}{{end}}
 {{- template "error" .Errors.revoke}}<form class="acts" method="post" action="{{.Do "revoke"}}">{{template "id" .}}<button class="warn pri">{{if eq .Kind "invited"}}作废{{else}}吊销{{end}}</button>{{template "cancel" .}}</form><p class="dim">命令行里是 <code>ssh hop revoke {{.Machine.Name}}</code></p></div>
 {{- end}}</section></div>{{end}}

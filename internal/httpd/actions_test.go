@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -97,6 +98,44 @@ func TestTheWebDoesWhatTheCommandLineDoes(t *testing.T) {
 		{"add a key", "person add bob < " + second, func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
 			return b.post("/people/add", "key_for", "bob", "key", second)
 		}, nil},
+		{"add with grants", "person add carol --group 现场 --machine lab-1 < " + keyLine(103, "carol@home"), func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			f := b.form(h.page(b, "/people/new"), "/people/add").set("name", "carol").set("key", keyLine(103, "carol@home"))
+			return f.tick("group", "现场").tick("machine", "lab-1").save()
+		}, nil},
+		{"grant", "grant carol --group 码头 --machine lab-2", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.access("carol").tick("group", "码头").tick("machine", "lab-2").save()
+		}, nil},
+		{"grant the same", "grant carol --group 码头", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder { return b.access("carol").save() }, nil},
+		{"ungrant", "ungrant carol --group 现场 --machine lab-1", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.access("carol").untick("group", "现场").untick("machine", "lab-1").save()
+		}, nil},
+		{"make an administrator", "person set carol --admin", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.access("carol").choose("admin").save()
+		}, nil},
+		{"make a member", "person set carol --member --group 现场 --machine lab-2", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.access("carol").choose("member").tick("group", "现场").tick("machine", "lab-2").save()
+		}, nil},
+		{"add an administrator", "person add dave --admin < " + keyLine(104, ""), func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.form(h.page(b, "/people/new"), "/people/add").set("name", "dave").set("key", keyLine(104, "")).choose("admin").save()
+		}, nil},
+		{"add a machine", "add cloud-3 cloud-3.example.com:2222 --user ubuntu --group 现场 --until 2026-12-31 --note 云上的 < " + keyLine(199, ""), func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			f := b.form(h.page(b, "/new?how=direct"), "/add").set("name", "Cloud-3").set("address", " cloud-3.example.com:2222").set("host_key", keyLine(199, "")+"\n")
+			return f.set("user", "ubuntu").set("group", "现场").set("until", "2026-12-31").set("note", "云上的").save()
+		}, nil},
+		{"another address", "set cloud-3 --address 192.0.2.31", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.settings("cloud-3").set("address", "192.0.2.31").save()
+		}, nil},
+		{"tell later", "set cloud-3 --alert-after 12h", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.settings("cloud-3").set("alert_after", "12h").save()
+		}, nil},
+		{"tell never", "set cloud-3 --alert-after never", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.settings("cloud-3").set("alert_after", "never").save()
+		}, nil},
+		{"tell as usual", "set cloud-3 --alert-after default --group 码头", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
+			return b.settings("cloud-3").set("alert_after", "default").set("group", "码头").save()
+		}, nil},
+		{"send a test", "notify test", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder { return b.post("/notify/test") }, nil},
+		{"revoke that one", "revoke cloud-3", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder { return b.on("cloud-3", "revoke") }, nil},
 		{"remove a person", "person rm bob", func(h *hop, b *browser, _ string) *httptest.ResponseRecorder {
 			return b.post("/people/remove", "name", "bob")
 		}, nil},
@@ -105,10 +144,18 @@ func TestTheWebDoesWhatTheCommandLineDoes(t *testing.T) {
 		Events   []store.Event
 		Machines []store.Machine
 		People   []string
+		Probed   []string
+		Tests    int
 	}
 	inWords := func(r result) string { return string(must(json.MarshalIndent(r, "", " "))) }
 	do := func(web bool) (results []result) {
 		inHop(t, func(h *hop) {
+			h.active("lab-1", ops.InviteOptions{})
+			h.active("lab-2", settingsOf("北区", "", ""))
+			h.active("lab-3", settingsOf("码头", "", ""))
+			h.active("ctrl-0", settingsOf("现场", "", ""))
+			alerts := &fakeAlerts{after: 10 * time.Minute}
+			h.ops.UseAlerts(alerts)
 			b := h.loggedIn(h.alice) // in both, so that the records are the same
 			check, last := "", int64(0)
 			for _, s := range steps {
@@ -137,7 +184,9 @@ func TestTheWebDoesWhatTheCommandLineDoes(t *testing.T) {
 					}
 				}
 				r.Machines = must(h.store.ListMachines(h.ctx, true))
+				r.Probed, r.Tests = h.live.probed, alerts.tests
 				for _, p := range must(h.ops.People(h.ctx, h.alice)) {
+					r.People = append(r.People, fmt.Sprint(p.Name, p.Role, p.Groups, p.Machines))
 					for _, k := range p.Keys {
 						r.People = append(r.People, p.Name+" "+k.PublicKey+" "+k.Comment)
 					}
@@ -153,7 +202,7 @@ func TestTheWebDoesWhatTheCommandLineDoes(t *testing.T) {
 			t.Errorf("%s: with ssh, then on the web\n%s", s.name, difference(ssh, web))
 		}
 	}
-	if n := len(slices.DeleteFunc(slices.Clone(withSSH), func(r result) bool { return len(r.Events) == 0 })); n != len(steps)-3 { // set the same, check and kick nobody
+	if n := len(slices.DeleteFunc(slices.Clone(withSSH), func(r result) bool { return len(r.Events) == 0 })); n != len(steps)-5 { // set the same, check, kick nobody, grant the same and send a test
 		t.Errorf("%d steps left records", n)
 	}
 }
@@ -205,7 +254,7 @@ func TestInvitingOnTheWeb(t *testing.T) {
 		must(h.ops.Revoke(h.ctx, h.alice, "new-1"))
 		form := h.page(b, "/new?name=new-1").part("side")
 		values := map[string]string{}
-		for _, n := range form.all(func(n node) bool { return n.Data == "input" }) {
+		for _, n := range form.all(func(n node) bool { return n.Data == "input" && n.attr("type") != "radio" }) {
 			values[n.attr("name")] = n.attr("value")
 		}
 		if want := map[string]string{"name": "new-1", "group": "east", "until": "", "note": "x", "user": "ubuntu"}; !reflect.DeepEqual(values, want) {
@@ -294,7 +343,7 @@ func TestWhatDoesNotWork(t *testing.T) {
 
 		// What was entered is still there.
 		values := map[string]string{}
-		for _, n := range parse(t, b.post("/new", "name", "a b", "group", "g", "until", "2026-12-24", "note", `say "hi"`, "user", "ubuntu")).all(func(n node) bool { return n.Data == "input" && n.attr("type") != "search" }) {
+		for _, n := range parse(t, b.post("/new", "name", "a b", "group", "g", "until", "2026-12-24", "note", `say "hi"`, "user", "ubuntu")).all(func(n node) bool { return n.Data == "input" && n.attr("type") != "search" && n.attr("type") != "radio" }) {
 			values[n.attr("name")] = n.attr("value")
 		}
 		if want := map[string]string{"name": "a b", "group": "g", "until": "2026-12-24", "note": `say "hi"`, "user": "ubuntu"}; !reflect.DeepEqual(values, want) {

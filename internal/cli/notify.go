@@ -24,9 +24,9 @@ const (
 // alertsFailing goes below the list of machines, because without alerts nobody is
 // told when something happens to them. It is "" if all is well.
 func (c *CLI) alertsFailing(ctx context.Context, in call) (string, error) {
-	since, reason, err := c.ops.AlertsFailing(ctx, in.PersonID)
-	if err != nil || reason == "" {
+	trouble, err := c.ops.AlertsFailing(ctx, in.PersonID)
+	if err != nil || trouble.Reason == "" {
 		return "", err
 	}
-	return "\n注意：" + text.AlertsFailing(since, reason, time.Now()) + "修好后发一条测试通知：ssh hop notify test\n", nil
+	return "\n注意：" + text.AlertsFailing(trouble, time.Now()) + "修好后发一条测试通知：ssh hop notify test\n", nil
 }

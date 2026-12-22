@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/reorx/hop/internal/ops"
 )
 
 const (
@@ -102,15 +104,15 @@ func (n *Notifier) Test(ctx context.Context) error {
 
 // Failing is about what failed again when it was tried again. A single failure is
 // not worth a warning.
-func (n *Notifier) Failing() (since time.Time, reason string) {
+func (n *Notifier) Failing() (trouble ops.AlertTrouble) {
 	var failed, fine []string
 	for _, t := range n.targets {
 		t.mu.Lock()
 		switch {
 		case t.failures > 1:
 			failed = append(failed, t.reason)
-			if since.IsZero() || t.since.Before(since) {
-				since = t.since
+			if trouble.Since.IsZero() || t.since.Before(trouble.Since) {
+				trouble.Since = t.since
 			}
 		case t.failures == 0:
 			fine = append(fine, t.name)
@@ -118,9 +120,10 @@ func (n *Notifier) Failing() (since time.Time, reason string) {
 		t.mu.Unlock()
 	}
 	if len(failed) == 0 {
-		return time.Time{}, ""
+		return ops.AlertTrouble{}
 	}
-	return since, reasons(failed, fine)
+	trouble.Reason, trouble.Partly = reasons(failed, fine), len(fine) > 0
+	return trouble
 }
 
 func reasons(failed, fine []string) string {

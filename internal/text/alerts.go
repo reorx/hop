@@ -1,6 +1,10 @@
 package text
 
-import "time"
+import (
+	"time"
+
+	"github.com/reorx/hop/internal/ops"
+)
 
 // WhenAfter puts a moment after a word. There is a space only before digits.
 func WhenAfter(word string, t, now time.Time) string {
@@ -12,6 +16,11 @@ func WhenAfter(word string, t, now time.Time) string {
 }
 
 // AlertsFailing warns that nobody is told any more when a machine needs them.
-func AlertsFailing(since time.Time, reason string, now time.Time) string {
-	return WhenAfter("通知从", since, now) + " 起一直发不出去：" + reason + "。"
+func AlertsFailing(trouble ops.AlertTrouble, now time.Time) string {
+	return AlertsFailingSince(trouble, now) + "：" + trouble.Reason + "。"
+}
+
+// AlertsFailingSince is the same without the reason.
+func AlertsFailingSince(trouble ops.AlertTrouble, now time.Time) string {
+	return WhenAfter("通知从", trouble.Since, now) + " 起一直发不出去"
 }

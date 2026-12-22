@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/store"
 )
 
@@ -18,9 +19,11 @@ type fakeAlerts struct {
 	tests  int
 }
 
-func (f *fakeAlerts) Test(context.Context) error   { f.tests++; return f.err }
-func (f *fakeAlerts) Failing() (time.Time, string) { return f.since, f.reason }
-func (f *fakeAlerts) OfflineAfter() time.Duration  { return 10 * time.Minute }
+func (f *fakeAlerts) Test(context.Context) error { f.tests++; return f.err }
+func (f *fakeAlerts) Failing() ops.AlertTrouble {
+	return ops.AlertTrouble{Since: f.since, Reason: f.reason}
+}
+func (f *fakeAlerts) OfflineAfter() time.Duration { return 10 * time.Minute }
 
 func TestGoldenNotify(t *testing.T) {
 	inScene(t, func(s *scene) {

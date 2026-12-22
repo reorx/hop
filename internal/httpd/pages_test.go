@@ -416,9 +416,8 @@ func TestPeoplePage(t *testing.T) {
 			return page
 		}
 		first := answer("the first one", b.post("/people/add", "name", "carol", "key", keyLine(103, "carol@home")))
-		wantText(t, "a new person", first.part("news").text(), "已加入成员 carol", "carol 现在什么都登录不了。", "ssh hop grant carol --group 分组", "ssh hop grant carol --machine 机器",
-			"把 https://hop.example.com 发给对方", "!补装", "!现在登录不了，会显示没有成功")
-		wantText(t, "the new person", first.all(class("person"))[1].text(), "carol成员，2026-10-01 加入")
+		wantText(t, "a new person", first.part("news").text(), "已加入成员 carol", "carol 现在什么都登录不了。", "把 https://hop.example.com 发给 carol", "!grant", "!补装", "!现在登录不了，会显示没有成功")
+		wantText(t, "the new person", first.all(class("person"))[1].text(), "carol成员2026-10-01 加入")
 
 		up := h.active("up", settingsOf("现场", "", ""))
 		h.connect(up, hub.StateOnline, working())
@@ -432,8 +431,8 @@ func TestPeoplePage(t *testing.T) {
 
 		page := h.page(b, "/people")
 		people := page.all(class("person"))
-		wantText(t, "alice", people[0].text(), "alice管理员，这是你", "alice@laptop", "今天 09:00 用过", "加公钥", "!移除")
-		wantText(t, "bob", people[1].text(), "bob管理员，2026-10-01 加入", "bob@workED25519，SHA256:", "正在使用", "没有注释的公钥", "还没用过", "移除")
+		wantText(t, "alice", people[0].text(), "alice管理员这是你", "alice@laptop", "今天 09:00 用过", "加公钥", "!移除")
+		wantText(t, "bob", people[1].text(), "bob管理员2026-10-01 加入", "bob@workED25519，SHA256:", "正在使用", "没有注释的公钥", "还没用过", "移除")
 		full := must(h.ops.People(h.ctx, h.alice))[1].Keys[0].Fingerprint // SHA256: and 43 characters
 		if code := people[1].all(func(n node) bool { return n.Data == "code" })[0]; code.attr("title") != full || code.text() != full[:11]+"…"+full[46:] {
 			t.Errorf("fingerprint %s, short for %s, want %s", code.text(), code.attr("title"), full)
@@ -478,31 +477,29 @@ func TestKeysOfAMachine(t *testing.T) {
 		h.active("down", ops.InviteOptions{})
 		h.pending("waiting", ops.InviteOptions{})
 		for name, unreachable := range map[string]string{"up": "!现在登录不了", "down": "down 现在登录不了"} {
-			install := h.page(b, "/m/"+name).part("install")
-			wantText(t, name, install.text(), "有人登录不了这台机器？", unreachable)
+			install := h.page(b, "/m/"+name).part("who")
+			wantText(t, name, install.text(), "名单里有人却登录不了？", unreachable)
 			want := strings.Join(strings.Fields(ops.InstallKeysCommand("--machine "+name, []ops.Machine{h.machine(name)})), " ")
 			if got := install.all(func(n node) bool { return n.Data == "code" })[0].text(); got != want {
 				t.Errorf("command: %s", got)
 			}
 		}
-		wantText(t, "waiting", h.page(b, "/m/waiting").text(), "!有人登录不了这台机器？")
+		wantText(t, "waiting", h.page(b, "/m/waiting").text(), "!名单里有人却登录不了？")
 	})
 }
 
 // Another group can change who may log in. What is left to do is only shown now.
 func TestMovingAMachineOnTheWeb(t *testing.T) {
 	inHop(t, func(h *hop) {
-		people := h.team()
+		h.team()
 		b := h.loggedIn(h.alice)
 		must(h.ops.EditAccess(h.ctx, h.alice, "dave", ops.AccessEdit{AddGroups: []string{"码头"}}))
-		m := h.machine("ctrl-0")
-		h.live.dropped = []hub.Dropped{{PersonID: people.carol, MachineID: m.ID}}
 		w := b.on("ctrl-0", "set", "group", "码头", "was_group", "现场")
 		if w.Code != http.StatusOK {
 			t.Fatalf("%d\n%.900s", w.Code, w.Body)
 		}
 		news := parse(t, w).part("news")
-		wantText(t, "another group", news.text(), "已保存", "dave 现在也能登录这台机器。", "carol 不能再登录这台机器。1 个正在进行的登录已经断开。",
+		wantText(t, "another group", news.text(), "已保存", "dave 现在也能以 root 登录这台机器。", "carol 不能再登录这台机器。1 个正在进行的登录已经断开。", "现在能登录的：alice、bob（管理员），dave（开放了分组 码头）。",
 			"机器上有了 dave 的公钥才能登录。", "ssh hop keys --machine ctrl-0", "carol 的公钥还留在机器上", "/ hop:carol", "!现在登录不了")
 		wantText(t, "afterwards", h.page(b, "/m/ctrl-0").part("side").text(), "分组码头", "!已保存", "!还要删除公钥")
 		wantText(t, "nobody is affected", b.follow(b.on("lab-1", "set", "group", "新的")).part("news").text(), "已保存", "!登录")
@@ -635,7 +632,7 @@ func TestSpecialCharactersAreOnlyText(t *testing.T) {
 			h.connect(m, hub.StateOnline, working(), hub.Login{Person: "alice"})
 			h.person("bob", 101, comment)
 			must2(h.ops.Update(h.ctx, h.alice, "m", ops.Settings{Note: new(note + " ")}))
-			for _, path := range []string{"/", "/m/m?ask=revoke", "/m/m?edit=1", "/new?name=m", "/people?remove=bob", "/log", "/?q=" + url.QueryEscape(note),
+			for _, path := range []string{"/", "/m/m?ask=revoke", "/m/m?edit=1", "/new?name=m", "/new?how=direct&name=m", "/m/m", "/people?remove=bob", "/people/access?name=bob", "/log", "/?q=" + url.QueryEscape(note),
 				"/m/m?q=" + url.QueryEscape(note), "/log?machine=" + url.QueryEscape(note), "/m/" + url.PathEscape(note[:3]) + "x"} {
 				key, _, _ := strings.Cut(path, url.QueryEscape(note[:3]))
 				w := b.get(path)
@@ -742,7 +739,7 @@ SELECT m.id, strftime('%Y-%m-%dT%H:%M:%fZ', ?1, (i * 72 + m.id) || ' minutes'), 
 	h := &hop{T: t, ctx: t.Context(), store: st, live: live, ops: ops.New(st, live, "https://hop.example.com")}
 	h.handler = must(newSite(siteConfig(h.ops, st))).handler()
 	b := h.loggedIn(alice)
-	for _, path := range []string{"/", "/m/machine-50", "/people", "/log", "/log?machine=machine-3&since=all&kind=people"} {
+	for _, path := range []string{"/", "/m/machine-50", "/people", "/people/new", "/log", "/log?machine=machine-3&since=all&kind=people"} {
 		fastest := time.Hour
 		size := 0
 		for range 3 {

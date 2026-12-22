@@ -65,12 +65,17 @@ func (h *hop) snapshot() string {
 }
 
 // everything is a form with which each action would do something.
-func (h *hop) everything(machine string) []string {
+func (h *hop) everything(path, machine string) []string {
 	id := int64(999)
 	if m, err := h.ops.Machine(h.ctx, h.alice, machine); err == nil {
 		id = m.ID
 	}
-	return []string{"id", strconv.FormatInt(id, 10), "name", "newcomer", "key", keyLine(120, "x"), "group", "码头", "was_group", "现场", "note", "changed", "code", "x"}
+	name := "newcomer"
+	if path == "/people/access" || path == "/people/remove" {
+		name = "dave"
+	}
+	return []string{"id", strconv.FormatInt(id, 10), "name", name, "key", keyLine(120, "x"), "group", "码头", "was_group", "现场", "note", "changed", "code", "x",
+		"address", "192.0.2.31", "host_key", keyLine(121, ""), "alert_after", "never", "role", store.RoleAdmin, "was_role", store.RoleMember, "all", "1"}
 }
 
 // Every address and every action there is: a member can use it because it is on
@@ -101,7 +106,7 @@ func TestMembersCanUseOnlyThesePages(t *testing.T) {
 					address := strings.NewReplacer("{$}", "", "{name}", machine).Replace(path)
 					var w *httptest.ResponseRecorder
 					if method == "POST" {
-						w = b.post(address, h.everything(machine)...)
+						w = b.post(address, h.everything(path, machine)...)
 					} else {
 						w = b.do(httptest.NewRequest(method, address, nil))
 					}
@@ -140,7 +145,7 @@ func TestMembersCanUseOnlyThesePages(t *testing.T) {
 		// Other methods are no way around it.
 		b := h.loggedIn(carol)
 		for _, method := range []string{"HEAD", "PUT", "DELETE", "OPTIONS", "PATCH"} {
-			for _, path := range []string{"/people", "/log", "/new", "/people/add"} {
+			for _, path := range []string{"/people", "/log", "/new", "/people/add", "/people/access", "/add", "/notify/test"} {
 				if w := b.do(httptest.NewRequest(method, path, nil)); w.Code < 400 {
 					t.Errorf("%s %s: %d", method, path, w.Code)
 				}
@@ -222,10 +227,10 @@ func TestMembersDoNotLearnAboutOtherMachines(t *testing.T) {
 			r.Header.Set("X-Hop-Shown", name)
 			return b.do(r)
 		})
-		wantText(t, "a machine", parse(t, b.get("/m/lab-1")).text(), "没有叫 lab-1 的机器，或者没有开放给你")
+		wantText(t, "a machine", parse(t, b.get("/m/lab-1")).text(), "没有叫 lab-1 的机器，或者没有开放给你。需要登录它的话，请管理员开放。", "ctrl-0", "ctrl-1")
 
 		for _, path := range []string{"/", "/?show=up", "/?show=no", "/?show=dead", "/?q=%E4%B8%9C%E9%97%A8", "/?q=edge-node", "/m/ctrl-0", "/m/ctrl-1", "/m/ctrl-0?ask=revoke", "/m/ctrl-0?ask=kick",
-			"/m/ctrl-0?edit=1", "/m/ctrl-0?q=x", "/new", "/people", "/people/new", "/log", "/log?machine=ctrl-0", "/nothing"} {
+			"/m/ctrl-0?edit=1", "/m/ctrl-0?q=x", "/new", "/new?how=direct", "/people", "/people/new", "/people/access?name=carol", "/people/access?name=dave", "/log", "/log?machine=ctrl-0", "/nothing"} {
 			for how, w := range map[string]*httptest.ResponseRecorder{"get": b.get(path), "poll": b.poll(path)} {
 				body, typed := w.Body.String(), must(url.QueryUnescape(path))
 				for _, word := range append(secret, hidden...) {
@@ -244,23 +249,24 @@ func TestMembersDoNotLearnAboutOtherMachines(t *testing.T) {
 func TestPagesOfMembers(t *testing.T) {
 	inHop(t, func(h *hop) {
 		people := h.team()
+		h.ops.UseAlerts(&fakeAlerts{trouble: ops.AlertTrouble{Since: time.Now(), Reason: "ntfy 服务器 10 秒内没有回应"}})
 		b := h.loggedIn(people.carol)
 		page := h.page(b, "/")
 		if got := namesOf(page.part("rows").all(class("row"))); !slices.Equal(got, []string{"ctrl-0", "ctrl-1"}) {
 			t.Errorf("the list: %q", got)
 		}
 		wantText(t, "the list", page.text(), "机器", "carol", "退出登录", "现场", "你在登录", "8 天后到期", "在用 2", "能登录 1", "不能登录 1",
-			"!人员", "!记录", "!接入新机器", "!已吊销", "!没有备注")
+			"!人员", "!记录", "!接入新机器", "!已吊销", "!没有备注", "!通知", "!ntfy")
 
 		online := h.page(b, "/m/ctrl-0")
 		wantText(t, "online", online.part("side").text(), "可以登录", "ssh ctrl-0.hop", "立刻检查", "你正在登录", "今天 09:00 起", "分组现场", "登录用户root", "到期一直有效",
-			"!修改", "!吊销", "!断开", "!最近", "!主机名", "!来源地址", "!接入时间", "!备注")
+			"!修改", "!吊销", "!断开", "!最近", "!主机名", "!来源地址", "!接入时间", "!备注", "!谁能登录", "!通知")
 		for _, n := range online.part("side").all(func(n node) bool { return n.Data == "form" }) {
 			if action := n.attr("action"); action != "/m/ctrl-0/check" {
 				t.Errorf("there is a form for %s", action)
 			}
 		}
-		wantText(t, "offline", h.page(b, "/m/ctrl-1").part("side").text(), "离线，今天 09:01 起", "可能是关机或断网，恢复后会自动连上。一直没恢复，就告诉管理员。", "2026-10-09",
+		wantText(t, "offline", h.page(b, "/m/ctrl-1").part("side").text(), "离线，今天 09:01 起", "可能是关机或断网，恢复后会自动连上。一直没恢复，就告诉管理员。", "2026-10-09 结束时停用",
 			"!bash", "!ssh ctrl-1.hop", "!你正在登录")
 		m := h.machine("ctrl-0")
 		for want, status := range map[string]hub.Status{
@@ -297,7 +303,7 @@ func TestRolesAreLookedUpForEveryRequest(t *testing.T) {
 			t.Errorf("the open page: %d\n%s", w.Code, w.Body)
 		}
 		before := h.snapshot()
-		if w := b.post("/m/ctrl-0/revoke", h.everything("ctrl-0")...); w.Code != http.StatusForbidden || h.snapshot() != before {
+		if w := b.post("/m/ctrl-0/revoke", h.everything("", "ctrl-0")...); w.Code != http.StatusForbidden || h.snapshot() != before {
 			t.Errorf("revoking: %d", w.Code)
 		}
 		if w := b.poll("/m/ctrl-0"); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "没有叫 ctrl-0 的机器，或者没有开放给你") {
@@ -327,7 +333,7 @@ func TestRoleChangesDuringARequest(t *testing.T) {
 			for _, name := range names {
 				method, path, _ := strings.Cut(strings.NewReplacer("{name}", "ctrl-0", "{action}", name).Replace(pattern), " ")
 				form := url.Values{}
-				for i, fields := 0, h.everything("ctrl-0"); i < len(fields); i += 2 {
+				for i, fields := 0, h.everything(path, "ctrl-0"); i < len(fields); i += 2 {
 					form.Set(fields[i], fields[i+1])
 				}
 				r := httptest.NewRequest(method, path, strings.NewReader(form.Encode())).WithContext(context.WithValue(h.ctx, whoKey{}, who))

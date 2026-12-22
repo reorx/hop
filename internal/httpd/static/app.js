@@ -10,12 +10,23 @@
 //   data-keep          on a part: only replaced together with the part around it.
 //   data-asking        a question that is waiting for a yes.
 //   data-soft          a link to the same page in another state.
-//   data-copy, data-busy, data-tip, data-search, data-filter, data-invite
+//   data-preview       on a form: the fields that change what sending it would do.
+//                      hop is asked for that while somebody fills it in, and
+//                      answers with pieces of the page that have a data-effect.
+//   data-group         a box for a whole group of machines, with those of each one.
+//   data-go            a choice that leads to another form for the same thing.
+//   data-connects      a button that makes hop connect to the address in the form.
+//   data-test          a form that sends a test alert and leaves the page as it is.
+//   data-viewer        on #app: who is looking and what they may do.
+//   data-refused       on #app: "asked" if there is nothing else at this address for
+//                      them, "sent" if that is the answer to a form.
+//   data-copy, data-busy, data-tip, data-search, data-filter, data-dismiss
 (() => {
   'use strict';
-  const POLL_EVERY = 3000,
+  const POLL_EVERY = 2500, // so that a change is on the page within 3 seconds
     NO_ANSWER = 5000,
     SUBMIT_LIMIT = 60000,
+    WHILE_TYPING = 200,
     REMEMBER_FOR = 10 * 60 * 1000;
   const $ = (selector, from = document) => from.querySelector(selector);
   const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
@@ -160,20 +171,21 @@
     takeStock();
     const zone = $('.zone');
     if (zone) zone.hidden = -new Date().getTimezoneOffset() === Number($('#app').dataset.offset);
-    for (const form of $$('form[data-invite]')) sameCommand(form);
+    $$('[data-group]').forEach(coverGroup);
+    if (!$('[data-go]')) draft = {};
     gate();
   }
 
   // ---- Keeping it up to date ----
 
   let timer,
-    asked,
     failures = 0,
     submitting = false;
+  const asked = {}; // the last request of each kind; a new one takes its place
 
-  async function ask(limit, init) {
-    asked?.abort();
-    const request = (asked = new AbortController()),
+  async function ask(limit, init, kind = 'page') {
+    asked[kind]?.abort();
+    const request = (asked[kind] = new AbortController()),
       wait = setTimeout(() => request.abort('no answer'), limit);
     try {
       const answer = await fetch(init.url, { cache: 'no-store', signal: request.signal, ...init });
@@ -222,11 +234,17 @@
 
   function take({ status, html, tag: newTag }) {
     if (status === 304) return;
-    const page = parse(html);
-    if (!$('#app', page)) return;
-    if (status === 401) return show(page);
+    const page = parse(html),
+      fresh = $('#app', page)?.dataset,
+      { viewer, refused } = $('#app').dataset;
+    if (!fresh) return;
+    if (status === 401 || fresh.viewer !== viewer) return show(page);
+    if (refused !== 'sent') {
+      if (fresh.refused !== refused) return show(page);
+      document.title = page.title;
+    }
     tag = update(document, page) ? '' : newTag; // without a tag, hop sends all of it again
-    $('#app').dataset.clock = $('#app', page).dataset.clock;
+    $('#app').dataset.clock = fresh.clock;
   }
 
   const lost = () => $('.lost') !== null;
@@ -271,6 +289,19 @@
     }
   }
 
+  // draft is what has been entered for a new machine, in either of the two forms.
+  let draft = {};
+
+  async function otherForm(choice) {
+    for (const { type, name, value } of choice.form.elements) if (name && type !== 'radio') draft[name] = value;
+    await load(choice.dataset.go);
+    const now = $('[data-go]:checked');
+    if (now?.dataset.go !== choice.dataset.go) return;
+    for (const [name, value] of Object.entries(draft)) if (now.form.elements[name]) now.form.elements[name].value = value;
+    now.focus({ preventScroll: true });
+    preview(now.form);
+  }
+
   // load goes to another state of the page without losing the place on it.
   async function load(address) {
     clearTimeout(timer);
@@ -299,7 +330,7 @@
     const body = new URLSearchParams(new FormData(form, button));
     if (button) {
       button.disabled = true;
-      if (button.dataset.busy) button.textContent = button.dataset.busy;
+      button.textContent = busyLabel(form, button) || label;
     }
     const answer = await ask(SUBMIT_LIMIT, { url: form.action, method: 'POST', body });
     submitting = false;
@@ -318,7 +349,15 @@
     }
     const gone = !answer.status || answer.status > 500; // a proxy answers for a hop that is gone
     complain(form, gone ? UNKNOWN : answer.html.trim().slice(0, 200));
+    if (form.dataset.preview) previewLater(form, 0);
     poll();
+  }
+
+  function busyLabel(form, button) {
+    const { address, was_address: was } = form.elements;
+    if (button.dataset.connects === undefined || !address?.value.trim() || address.value === was?.value)
+      return button.dataset.busy;
+    return `正在连接 ${address.value.trim().replace(/:\d+$/, '')}…`;
   }
 
   // complain says next to the buttons of a form what went wrong.
@@ -339,12 +378,90 @@
     }
     if (form.method !== 'post' || form.getAttribute('action') === '/login') return;
     e.preventDefault();
-    if (!lost()) submit(form, e.submitter);
+    if (lost()) return;
+    form.dataset.test === undefined ? submit(form, e.submitter) : testAlert(form);
   });
+
+  // ---- What a form would do ----
+
+  let thinking,
+    thought = 0;
+  function previewLater(form, delay) {
+    clearTimeout(thinking);
+    thinking = setTimeout(preview, delay, form);
+  }
+
+  async function preview(form) {
+    if (!form.isConnected || submitting) return;
+    if (lost()) return previewLater(form, POLL_EVERY); // its fields cannot be used now
+    const places = $$('[data-effect]', form),
+      fields = new URLSearchParams(new FormData(form));
+    for (const secret of ['key', 'host_key']) fields.delete(secret); // makes no difference here
+    fields.set('preview', '1');
+    for (const place of places) place.setAttribute('aria-busy', 'true');
+    const mine = ++thought,
+      answer = await ask(NO_ANSWER, { url: form.action, method: 'POST', body: fields }, 'effect');
+    if (mine !== thought || submitting) return;
+    if (answer.status === 401 || answer.status === 403) return poll();
+    if (answer.status !== 200) return previewLater(form, POLL_EVERY);
+    putEffects(places, parse(answer.html));
+  }
+
+  function putEffects(places, answer) {
+    if (pressed) return void setTimeout(putEffects, 50, places, answer);
+    for (const place of places) {
+      const fresh = $(`[data-effect="${place.dataset.effect}"]`, answer);
+      if (fresh && fresh.innerHTML !== place.innerHTML) {
+        const focused = place.contains(document.activeElement) && document.activeElement.tagName;
+        place.replaceChildren(...document.importNode(fresh, true).childNodes);
+        if (focused) $(focused, place)?.focus({ preventScroll: true });
+      }
+      place.removeAttribute('aria-busy');
+    }
+  }
+
+  // coverGroup shows that a group includes each of its machines. What was ticked for
+  // them alone comes back when the group is not ticked any more.
+  function coverGroup(group) {
+    const [all, ...ones] = $$('input', group);
+    for (const one of ones) {
+      if (all.checked === one.disabled) continue;
+      if (all.checked) one.dataset.alone = one.checked;
+      one.checked = all.checked || one.dataset.alone === 'true';
+      one.disabled = all.checked;
+    }
+  }
+
+  // ---- Alerts ----
+
+  function ring(text, dismiss) {
+    const box = make('div', 'bell'),
+      button = Object.assign(make('button', 'small', '知道了'), { type: 'button' });
+    box.role = 'status';
+    box.append(make('p', '', text));
+    button.dataset.dismiss = '';
+    if (dismiss) box.append(button);
+    part('bell').replaceChildren(box);
+  }
+
+  async function testAlert(form) {
+    if ($('.me')) $('.me').open = false;
+    ring('正在发测试通知…');
+    const answer = await ask(SUBMIT_LIMIT, { url: form.action, method: 'POST' }, 'test');
+    if (answer.status === 401 || answer.status === 403) return poll();
+    const page = answer.status && parse(answer.html),
+      fresh = page && part('bell', page);
+    if (!part('bell')) return;
+    if (fresh) return replace(part('bell'), fresh);
+    ring(answer.status ? page.title || answer.html.trim().slice(0, 200) : 'hop 没有回应，不知道测试通知发出没有。', true);
+  }
+
+  // ---- Clicks and keys ----
 
   document.addEventListener('click', (e) => {
     const copying = e.target.closest('[data-copy]');
     if (copying) return copy(copying);
+    if (e.target.closest('[data-dismiss]')) return part('bell').replaceChildren();
     const menu = $('.me[open]');
     if (menu && !menu.contains(e.target)) menu.open = false;
     const link = e.target.closest('a[href]');
@@ -394,12 +511,14 @@
   function forgetPrivateKey(field) {
     field.value = '';
     field.setAttribute('aria-invalid', 'true');
-    const around = field.closest('label');
+    const around = field.closest('label') || field;
     if (around.nextElementSibling?.matches('.err')) around.nextElementSibling.remove();
     const notice = make(
       'p',
       'err',
-      '这是私钥，已经清掉，没有发给 hop。私钥不要给任何人；这里要的是文件名以 .pub 结尾的那一份。',
+      field.name === 'host_key'
+        ? '这是私钥，已经清掉，没有发给 hop。这里要的是主机公钥，用上面的命令取。'
+        : '这是私钥，已经清掉，没有发给 hop。私钥不要给任何人；这里要的是文件名以 .pub 结尾的那一份。',
     );
     notice.role = 'alert';
     around.after(notice);
@@ -410,45 +529,25 @@
       form = field.form;
     if (!form) return;
     if (field.matches('input,textarea') && PRIVATE_KEY.test(field.value)) return forgetPrivateKey(field);
-    if (form.dataset.invite !== undefined) sameCommand(form);
-    if (form.dataset.search !== undefined && !e.isComposing) search(form);
+    if (field.dataset.go) return otherForm(field);
+    const group = field.closest('[data-group]');
+    if (group) coverGroup(group);
+    if (!e.isComposing) entered(field);
   });
-  document.addEventListener('compositionend', (e) => {
-    if (e.target.form?.dataset.search !== undefined) search(e.target.form);
-  });
+  document.addEventListener('compositionend', (e) => e.target.form && entered(e.target));
+
+  function entered({ form, name, type }) {
+    if (form.dataset.search !== undefined) search(form);
+    if (form.dataset.preview?.split(' ').includes(name))
+      previewLater(form, type === 'checkbox' || type === 'radio' ? 0 : WHILE_TYPING);
+  }
+
   document.addEventListener('change', (e) => {
     const form = e.target.form;
     if (form?.dataset.filter === undefined) return;
     const query = new URLSearchParams([...new FormData(form)].filter(([, value]) => value));
     load(form.getAttribute('action') + (query.size ? '?' + query : ''));
   });
-
-  // sameCommand shows what to type for the same invitation. ssh loses one layer of
-  // quotes and hop needs none, so quotes are only for the shell in between.
-  function sameCommand(form) {
-    const value = (name) => form.elements[name].value.trim(),
-      word = (text) =>
-        /^[\p{L}\p{N} _.,:@%+=/，。、：；（）-]*$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`,
-      option = (name, text) => (text ? ` --${name} ${word(text)}` : '');
-    const name =
-        value('name')
-          .toLowerCase()
-          .replace(/\.hop$/, '') || '名字',
-      user = value('user');
-    const line = make('p', 'dim', '命令行里是 ');
-    line.append(
-      make(
-        'code',
-        '',
-        `ssh hop invite ${word(name)}` +
-          option('group', value('group')) +
-          option('until', value('until')) +
-          option('user', user === 'root' ? '' : user) +
-          option('note', value('note')),
-      ),
-    );
-    $('[data-line]', form).replaceChildren(line);
-  }
 
   // What a stretch of the timeline means, at the pointer.
   document.addEventListener('pointermove', (e) => {

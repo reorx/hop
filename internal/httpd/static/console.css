@@ -65,9 +65,10 @@ label input,label select,label textarea{margin-top:6px;font-weight:400}
 .me summary{list-style:none;cursor:pointer;padding:8px 0;font-weight:600}
 .me summary::-webkit-details-marker{display:none}
 .me summary::after{content:"";display:inline-block;width:7px;height:7px;margin:0 2px 3px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.me>form{position:absolute;right:0;top:100%;z-index:9;width:236px;background:var(--bg);border:2px solid var(--ink)}
-.me>form button{display:block;width:100%;border:0;text-align:left}
-.me>form button+button{border-top:1px solid var(--line)}
+.me>div{position:absolute;right:0;top:100%;z-index:9;width:236px;background:var(--bg);border:2px solid var(--ink)}
+.me>div button{display:block;width:100%;border:0;text-align:left}
+.me>div :is(button+button,form+form button:first-child){border-top:1px solid var(--line)}
+.me>div p{margin:0;padding:10px 16px;border-bottom:1px solid var(--line)}
 .lost{margin:0;max-width:none;padding:10px 20px;background:var(--redfill);color:#fff;font-weight:600}
 .stale{opacity:.55}
 
@@ -184,6 +185,50 @@ details>summary{cursor:pointer}
 .gate details{margin-top:36px;border-top:2px solid var(--ink);padding-top:14px}
 .gate summary{font-weight:600}
 
+/* 表单里的选择和它的后果 */
+input[type=checkbox],input[type=radio]{flex:none;width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--ink)}
+fieldset{margin:22px 0 0;padding:0;border:0}
+legend{margin-bottom:8px;padding:0;font-weight:600;font-size:15px}
+
+/* 二选一：选项下面带一句说明 */
+.choice{display:flex;align-items:flex-start;gap:12px;margin:0;padding:12px 14px;border:1.5px solid var(--grey);cursor:pointer}
+.choice+.choice{margin-top:-1.5px}
+.choice input{margin-top:2px}
+.choice:has(:checked){position:relative;border-color:var(--ink);background:var(--soft)}
+
+/* 能登录哪些：一个分组一块，分组下面是它的机器 */
+.grants{border-bottom:1px solid var(--line)}
+.grants>div{padding:6px 0;border-top:1px solid var(--line)}
+.grants>div:first-child{border-top:2px solid var(--ink)}
+.tick{display:flex;align-items:center;gap:10px;min-height:40px;margin:0;font-weight:400;cursor:pointer}
+.tick b{font-weight:700}
+.tick small{display:inline}
+.tick:has(:disabled){color:var(--grey);cursor:default}
+.ones{display:flex;flex-wrap:wrap;gap:0 26px;padding-left:30px}
+.ones.top0{padding-left:0}
+.sum{margin-top:20px;padding:10px 14px;border-left:4px solid var(--ink);background:var(--soft)}
+.sum p:first-child{margin-top:0}
+
+.for-members{margin-top:22px}
+:has(>fieldset [name=role][value=admin]:checked)>.for-members{display:none}
+[data-effect]{transition:opacity .15s}
+[data-effect][aria-busy=true]{opacity:.5;transition-delay:.3s}
+[data-effect=fetch]+textarea{margin-top:12px}
+.page>form.wide,.help.wide{max-width:680px}
+
+/* 人员：名字、能登录哪些、公钥、操作 */
+.folks{margin-top:22px;border-top:2px solid var(--ink)}
+.folks>.person:first-child{border-top:0;margin-top:0}
+.person.wide4{grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr) minmax(0,1.5fr) auto}
+.person.wide4 .acts{flex-direction:column;gap:8px}
+.role{margin:2px 0 0;font-weight:600;font-size:15px}
+.list-who li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px}
+
+/* 顶栏下面的一条：通知发不出去、测试通知的结果 */
+.bell{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--soft)}
+.bell p{flex:1 1 20em;margin:0;max-width:none}
+.bell.bad b{color:var(--red)}
+
 @container (max-width:860px){
   .two{grid-template-columns:minmax(0,1fr)}
   .two.open .list,.two:not(.open) .side{display:none}
@@ -196,6 +241,9 @@ details>summary{cursor:pointer}
   .zone,.lost{padding-left:16px;padding-right:16px}
   .person{grid-template-columns:minmax(0,1fr)}
   .person>.acts{margin-top:6px}
+  .person.wide4{grid-template-columns:minmax(0,1fr)}
+  .person.wide4 .acts{flex-direction:row}
+  .bell{padding-inline:16px}
 }
 @container (max-width:520px){
   .cols{gap:0 14px}
@@ -207,4 +255,4 @@ details>summary{cursor:pointer}
   .cmd:not(.big) button{border-left:0;border-top:2px solid var(--bg)}
 }
 @media (prefers-reduced-motion:no-preference){.dot.conn{animation:turn 1.2s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}}
-@media (scripting:none){[data-copy]{display:none}}
+@media (scripting:none){[data-copy],[data-dismiss]{display:none}}

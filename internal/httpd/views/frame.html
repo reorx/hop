@@ -9,15 +9,17 @@
 <script src="{{asset "app.js"}}" defer></script>
 </head>
 <body>
-<div id="app" data-address="{{.Address}}" data-clock="{{.Clock}}" data-offset="{{.Offset}}">
+<div id="app" data-address="{{.Address}}" data-clock="{{.Clock}}" data-offset="{{.Offset}}"{{if .Who.Person}} data-viewer="{{.Viewer}}"{{end}}{{with .Refused}} data-refused="{{.}}"{{end}}>
 {{- if .Who.Person}}
-<div class="top"><a class="logo" href="/">hop</a><nav aria-label="主导航">
+<div class="top"><a class="logo" href="/">hop</a>{{if not .Who.Member}}<nav aria-label="主导航">
 <a href="/"{{if eq .Section "machines"}} aria-current="page"{{end}}>机器</a>
-{{- if not .Who.Member}}
 <a href="/people"{{if eq .Section "people"}} aria-current="page"{{end}}>人员</a>
-<a href="/log"{{if eq .Section "log"}} aria-current="page"{{end}}>记录</a>{{end}}</nav>
-<details class="me"><summary>{{.Who.Person}}</summary><form method="post" action="/logout"><button>退出登录</button><button name="all" value="1">退出所有浏览器</button></form></details></div>
+<a href="/log"{{if eq .Section "log"}} aria-current="page"{{end}}>记录</a></nav>{{end}}
+<details class="me"><summary>{{.Who.Person}}</summary><div>
+{{- if .Who.Member}}{{else if .Alerts}}<form method="post" action="/notify/test" data-test><button>发一条测试通知</button></form>{{else}}<p class="dim">没有开启通知，机器断开时不会告诉你。由部署 hop 的人在启动参数里设置。</p>{{end}}
+<form method="post" action="/logout"><button>退出登录</button><button name="all" value="1">退出所有浏览器</button></form></div></details></div>
 <p class="zone" hidden>页面上的时间是 {{.Zone}}，和你的电脑不同。</p>
+{{with .Bell}}<div data-part="bell" data-state="{{.State}}" data-keep>{{if .Title}}<div class="bell{{if .Bad}} bad{{end}}" role="{{if .Bad}}alert{{else}}status{{end}}"><p><b>{{.Title}}</b>{{.Text}}</p>{{if .Again}}<form method="post" action="/notify/test" data-test><button class="small">发一条测试通知</button></form>{{end}}{{if .Dismiss}}<button type="button" class="small" data-dismiss>知道了</button>{{end}}</div>{{end}}</div>{{end}}
 {{- end}}
 <div id="page">{{.Body}}</div>
 </div>
@@ -30,4 +32,4 @@
 
 {{define "forbidden"}}<div class="page"><h1>{{.}}</h1><p>你是成员，能登录开放给你的机器。</p><div class="acts"><a class="btn pri" href="/">看我能登录的机器</a></div></div>{{end}}
 
-{{define "missing"}}<div class="page"><h1>{{.}}</h1><div class="acts"><a class="btn" href="/">查看全部机器</a></div></div>{{end}}
+{{define "missing"}}<div class="page"><h1>{{.Name}}</h1>{{with .Message}}<p>{{.}}</p>{{end}}<div class="acts"><a class="btn" href="/">查看全部机器</a></div></div>{{end}}

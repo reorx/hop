@@ -15,14 +15,18 @@ func Address(m ops.Machine) string { return ops.ShortAddress(m.Address) + "，�
 
 // Checked is the time of the latest check, and how often there is one.
 func Checked(m ops.Machine, now time.Time) string {
-	at := When(m.Check.At, now)
+	return When(m.Check.At, now) + "，" + NextCheck(m)
+}
+
+// NextCheck is how often such a machine is checked, or when it is checked again.
+func NextCheck(m ops.Machine) string {
 	switch {
 	case m.JustMissed():
-		return at + "，30 秒后再试一次"
+		return "30 秒后再试一次"
 	case m.State == ops.StateOnline:
-		return at + "，每 5 分钟一次"
+		return "每 5 分钟一次"
 	}
-	return at + "，每 1 分钟一次"
+	return "每 1 分钟一次"
 }
 
 // Added is what adding a machine has come to.
