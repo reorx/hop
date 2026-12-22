@@ -1,0 +1,44 @@
+/* 第 3 期在 console.css 上增加的样式，没有改动原来的。实现时接在它后面。 */
+
+input[type=checkbox],input[type=radio]{flex:none;width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--ink)}
+fieldset{margin:22px 0 0;padding:0;border:0}
+legend{margin-bottom:8px;padding:0;font-weight:600;font-size:15px}
+
+/* 二选一：选项下面带一句说明 */
+.choice{display:flex;align-items:flex-start;gap:12px;margin:0;padding:12px 14px;border:1.5px solid var(--grey);cursor:pointer}
+.choice+.choice{margin-top:-1.5px}
+.choice input{margin-top:2px}
+.choice:has(:checked){position:relative;border-color:var(--ink);background:var(--soft)}
+
+/* 能登录哪些：一个分组一块，分组下面是它的机器 */
+.grants{border-bottom:1px solid var(--line)}
+.grants>div{padding:6px 0;border-top:1px solid var(--line)}
+.grants>div:first-child{border-top:2px solid var(--ink)}
+.tick{display:flex;align-items:center;gap:10px;min-height:40px;margin:0;font-weight:400;cursor:pointer}
+.tick b{font-weight:700}
+.tick small{display:inline}
+.tick:has(:disabled){color:var(--grey);cursor:default}
+.ones{display:flex;flex-wrap:wrap;gap:0 26px;padding-left:30px}
+.ones.top0{padding-left:0}
+.sum{margin-top:20px;padding:10px 14px;border-left:4px solid var(--ink);background:var(--soft)}
+.sum p:first-child{margin-top:0}
+
+/* 人员：名字、能登录哪些、公钥、操作 */
+.folks{margin-top:22px;border-top:2px solid var(--ink)}
+.folks>.person:first-child{border-top:0;margin-top:0}
+.person.wide4{grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr) minmax(0,1.5fr) auto}
+.person.wide4 .acts{flex-direction:column;gap:8px}
+.role{margin:2px 0 0;font-weight:600;font-size:15px}
+.list-who li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px}
+
+/* 顶栏下面的一条：通知发不出去、测试通知的结果 */
+.bell{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--soft)}
+.bell p{flex:1 1 20em;margin:0;max-width:none}
+.bell.bad b{color:var(--red)}
+.me>div p{margin:0;padding:10px 16px;border-bottom:1px solid var(--line)}
+
+@container (max-width:860px){
+  .person.wide4{grid-template-columns:minmax(0,1fr)}
+  .person.wide4 .acts{flex-direction:row}
+  .bell{padding-inline:16px}
+}

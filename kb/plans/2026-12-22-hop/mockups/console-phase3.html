@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hop 网页原型，第 3 期</title>
+<link rel="stylesheet" href="console.css">
+<link rel="stylesheet" href="console-phase3.css">
+<style>
+/* 只给原型用：演示栏、假的浏览器外框、下面的说明 */
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+body{background:light-dark(#e9e9e6,#262626)}
+.demo{padding:14px clamp(12px,3vw,40px);font-size:14px;line-height:1.5}
+.demo p{margin:0;max-width:none}
+.demo .ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:10px}
+.demo label{display:flex;align-items:center;gap:8px;margin:0;font-size:14px}
+.demo select{width:auto;min-height:36px;margin:0;padding:4px 8px;font-size:14px}
+.demo button{min-height:36px;padding:4px 12px;font-size:14px;background:var(--bg)}
+.demo #ctx:not(:empty){margin-top:10px;padding:10px 12px;border:1.5px dashed var(--grey);display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.frame{margin:0 clamp(12px,3vw,40px);background:var(--bg);border:1.5px solid var(--grey);transition:max-width .2s}
+.frame.phone{max-width:390px;margin-inline:auto}
+.addr{padding:6px 14px;border-bottom:1px solid var(--line);background:light-dark(#f6f6f4,#1f1f1f);color:var(--grey);font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+#app{container-type:inline-size;min-height:820px}
+.notes{padding:36px clamp(12px,3vw,40px) 80px}
+.notes h2{font-size:22px}
+.notes li{margin-top:10px}
+</style>
+</head>
+<body>
+<div class="demo">
+  <p><b>这一栏只用来演示，正式的网页里没有。</b>在你确认过的第 2 期网页上，加了管理员和成员、直连、通知。机器、人员和时间都是示例，“现在”是 12 月 22 日 15:00。</p>
+  <div class="ctl">
+    <label>谁在看<select id="d-me"></select></label>
+    <label>看哪种情况<select id="d-scene"></select></label>
+    <label>宽度<select id="d-width"><option value="">电脑</option><option value="phone">手机</option></select></label>
+    <label>颜色<select id="d-theme"><option value="">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+    <button data-do="reset">恢复示例数据</button>
+  </div>
+  <div id="ctx"></div>
+</div>
+<div class="frame" id="frame"><div class="addr" id="addr"></div><div id="app"></div></div>
+<div class="tip" id="tip" hidden></div>
+<div class="notes">
+  <h2>比第 2 期多了什么，以及替你定下的几件事</h2>
+  <ol>
+    <li><b>一个人的权限在一页里改完。</b>人员页点“改权限”，勾分组，或者只勾其中几台。勾的时候就写着保存后能以哪个用户登录哪些、比现在多了哪些少了哪些、会不会断开正在进行的登录。</li>
+    <li><b>保存后告诉你还要做什么。</b>开放之后要补装公钥，收回之后要删除公钥，各给一条在你自己电脑上执行的命令。</li>
+    <li><b>机器详情里写着谁能登录、为什么能。</b>名单里有人登录不了，下面展开就是给这台机器补装公钥的命令。第 2 期人员页底部“给所有机器装所有人公钥”的那条去掉了，它会把没有权限的人也装上去。</li>
+    <li><b>换分组之前就写出谁会多、谁会少。</b>因为分组决定了哪些成员能登录。</li>
+    <li><b>“接入新机器”先问一句 hop 能不能直接连到它。</b>能，就填地址和主机公钥，当场加入；不能，还是原来那条接入命令。</li>
+    <li><b>“断开多久才通知”在“修改资料”里选：</b>10 分钟、1 小时、12 小时、1 天、不通知。要别的时长用命令行设。</li>
+    <li><b>“发一条测试通知”在右上角自己名字的菜单里。</b>通知一直发不出去时，每一页顶上都会提示。</li>
+    <li><b>成员只有机器这一页。</b>看不到没有开放的机器、别人的名字、备注、来源地址，也看不到最近 7 天的在线情况。</li>
+  </ol>
+  <p>手机上收到的通知怎么写，做到通知那一步时再单独给你看。</p>
+</div>
+<script src="console-phase3.js"></script>
+</body>
+</html>
