@@ -22,13 +22,15 @@ import (
 )
 
 var (
-	ErrNotFound      = errors.New("not found")
-	ErrWrongStatus   = errors.New("the machine's status does not allow this")
-	ErrNameTaken     = errors.New("a machine with this name already exists")
-	ErrInvalidCode   = errors.New("the invite code is unknown, expired or already used")
-	ErrCertificate   = errors.New("certificates are not supported, use a plain public key")
-	ErrNewerDatabase = errors.New("the database was written by a newer version of hop; run that version, or restore the backup made before the upgrade")
+	ErrNotFound    = errors.New("not found")
+	ErrWrongStatus = errors.New("the machine's status does not allow this")
+	ErrNameTaken   = errors.New("a machine with this name already exists")
+	ErrInvalidCode = errors.New("the invite code is unknown, expired or already used")
+	ErrCertificate = errors.New("certificates are not supported, use a plain public key")
 )
+
+// ErrNewerDatabase is shown as it is to whoever runs hop on the server.
+var ErrNewerDatabase = errors.New("数据库是更新版本的 hop 写的，这个程序打不开。换回新版本的程序，或者连同升级前的备份一起换回")
 
 // KeyInUseError says who already has a public key. Exactly one field is set. A
 // revoked machine keeps its key forever.
@@ -161,7 +163,7 @@ func migrate(ctx context.Context, db *sql.DB, steps []string) error {
 			return err
 		}
 		if version > len(steps) {
-			return fmt.Errorf("%w (database version %d, this program knows %d)", ErrNewerDatabase, version, len(steps))
+			return fmt.Errorf("%w（数据库格式是第 %d 版，这个程序只认识到第 %d 版）", ErrNewerDatabase, version, len(steps))
 		}
 		if version == len(steps) {
 			return nil

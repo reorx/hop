@@ -106,6 +106,24 @@ func TestPersonAddRefuses(t *testing.T) {
 	}))
 }
 
+// Whoever has lost all their keys adds one here. By then there are machines, and
+// this process does not know which of them are online.
+func TestPersonAddWithMachines(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hop")
+	mustHop(t, "init", "--data-dir", dir)
+	machineKey, _, _ := keyPair(t, "")
+	enrollMachine(t, dir, machineKey)
+	s := must(store.Open(filepath.Join(dir, "hop.db")))
+	m := must(s.MachineByName(t.Context(), "vendor-a"))
+	check(t, s.Confirm(t.Context(), m.ID, 0, time.Now()))
+	check(t, s.Close())
+	_, _, file := keyPair(t, "alice@new")
+	out := mustHop(t, "person", "add", "alice", "--key-file", file, "--data-dir", dir)
+	if !strings.Contains(out, "for m in root@vendor-a.hop;") || strings.Contains(out, "登录不了，等能登录") {
+		t.Errorf("%s", out)
+	}
+}
+
 func enrollMachine(t *testing.T, dir string, key ssh.PublicKey) {
 	t.Helper()
 	s := must(store.Open(filepath.Join(dir, "hop.db")))

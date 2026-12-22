@@ -1,12 +1,15 @@
 package main
 
 import (
+	"database/sql"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestServeRefusesToStart(t *testing.T) {
@@ -21,6 +24,11 @@ func TestServeRefusesToStart(t *testing.T) {
 	noDatabase := filepath.Join(t.TempDir(), "hop")
 	mustHop(t, "init", "--data-dir", noDatabase)
 	check(t, os.Remove(filepath.Join(noDatabase, "hop.db")))
+	newer := filepath.Join(t.TempDir(), "hop")
+	mustHop(t, "init", "--data-dir", newer)
+	db := must(sql.Open("sqlite", filepath.Join(newer, "hop.db")))
+	must(db.Exec("PRAGMA user_version = 1000"))
+	check(t, db.Close())
 
 	taken := must(net.Listen("tcp", "127.0.0.1:0"))
 	defer taken.Close()
@@ -32,6 +40,7 @@ func TestServeRefusesToStart(t *testing.T) {
 		{"unusable host key", badKey, free, free, "无效"},
 		{"no database", noDatabase, free, free, "hop init"},
 		{"nothing at all", filepath.Join(t.TempDir(), "missing"), free, free, "hop init"},
+		{"database of a newer version", newer, free, free, "连同升级前的备份"},
 		{"port in use", complete, taken.Addr().String(), free, "address already in use"},
 		{"HTTP port in use", complete, free, taken.Addr().String(), "address already in use"},
 	} {

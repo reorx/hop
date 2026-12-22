@@ -96,11 +96,11 @@ func tree(t *testing.T, dir string) map[string]string {
 		if err != nil {
 			return err
 		}
-		content := ""
-		if !d.IsDir() {
-			content = string(must(os.ReadFile(path)))
+		if d.IsDir() { // SQLite makes files in it that are gone again afterwards
+			found[path] = info.Mode().String()
+			return nil
 		}
-		found[path] = fmt.Sprintf("%v %v %q", info.Mode(), info.ModTime(), content)
+		found[path] = fmt.Sprintf("%v %v %q", info.Mode(), info.ModTime(), must(os.ReadFile(path)))
 		return nil
 	}))
 	return found

@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/reorx/hop/internal/cli"
+	"github.com/reorx/hop/internal/hub"
 	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/store"
 )
@@ -65,6 +66,12 @@ func addPerson(ctx context.Context, dir dataDir, name, keyFile string) (ops.Adde
 		return ops.AddedPerson{}, err
 	}
 	defer s.Close()
-	// Nobody is connected to this process, and adding a person disconnects nobody.
-	return ops.New(s, nil, "").AddPerson(ctx, 0, name, key)
+	return ops.New(s, elsewhere{}, "").AddPerson(ctx, 0, name, key)
 }
+
+// elsewhere stands in for the hub, which is in the process of hop serve. Whether a
+// machine is online cannot be known here, so nobody is told that it is not. The
+// rest of ops.Live is not needed to add a person.
+type elsewhere struct{ ops.Live }
+
+func (elsewhere) Status(int64) hub.Status { return hub.Status{State: hub.StateOnline} }
