@@ -6,7 +6,7 @@ $ ssh hop person add 王工 < key.pub
 在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
 
   pub=$(ssh hop keys) && for m in root@ctrl-0.hop root@ctrl-1.hop root@vendor-a.hop root@vendor-b.hop; do
-    echo "$pub" | ssh $m 'while read -r k; do grep -qsxF "$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$k" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
   done
 
 ctrl-0、ctrl-1、vendor-b 现在登录不了，等能登录了再执行一次。
@@ -19,7 +19,7 @@ $ ssh hop person add bob < bob2.pub
 在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
 
   pub=$(ssh hop keys) && for m in root@ctrl-0.hop root@ctrl-1.hop root@vendor-a.hop root@vendor-b.hop; do
-    echo "$pub" | ssh $m 'while read -r k; do grep -qsxF "$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$k" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
   done
 
 ctrl-0、ctrl-1、vendor-b 现在登录不了，等能登录了再执行一次。

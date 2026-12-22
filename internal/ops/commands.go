@@ -14,10 +14,12 @@ func (o *Ops) ScriptCommand(arg string) string {
 
 // InstallKeysCommand is what people run on their own computer to install the keys
 // of everybody on machines. It can be repeated. The keys are fetched before the
-// loop: in a pipe, a failure to fetch them would look like success.
+// loop: in a pipe, a failure to fetch them would look like success. Like sync_keys
+// in install.sh, it compares the key and not the line, which an administrator may
+// have restricted with options in front.
 func InstallKeysCommand(machines []Machine) string {
 	return fmt.Sprintf(`pub=$(ssh hop keys) && for m in %s; do
-  echo "$pub" | ssh $m 'while read -r k; do grep -qsxF "$k" ~/.ssh/authorized_keys || printf "\n%%s\n" "$k" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
 done`, targets(machines))
 }
 

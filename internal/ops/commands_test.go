@@ -17,7 +17,7 @@ func target(user, name string, state State) Machine {
 func TestKeyCommands(t *testing.T) {
 	machines := []Machine{target("root", "relay-1", StateOnline), target("ubuntu", "cam-3", StateOffline)}
 	if got, want := InstallKeysCommand(machines), `pub=$(ssh hop keys) && for m in root@relay-1.hop ubuntu@cam-3.hop; do
-  echo "$pub" | ssh $m 'while read -r k; do grep -qsxF "$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$k" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
 done`; got != want {
 		t.Errorf("install:\n%s\nwant:\n%s", got, want)
 	}
@@ -73,6 +73,26 @@ HOME="`+dir+`/$1" exec sh -c "$2"
 		t.Errorf("remove said %q", out)
 	}
 	want("removed", owner, other, alice)
+
+	// sshd goes on to the next line if the first with this key does not let somebody
+	// in. A second one without the restriction would undo it.
+	limited, own := `from="203.0.113.5",no-pty `+alice, "ssh-ed25519 AAAA+one/xx alice@laptop"
+	for _, c := range []struct {
+		name   string
+		before []string
+		after  []string
+	}{
+		{"restricted by the administrator", []string{limited}, []string{limited, bob}},
+		{"there with another comment", []string{"  " + own}, []string{"  " + own, bob}},
+		{"disabled by the administrator", []string{"#" + alice, " # " + bob}, []string{"#" + alice, " # " + bob, alice, bob}},
+		{"no keys at all", nil, []string{alice, bob}},
+	} {
+		write(keyFile, strings.Join(c.before, "\n")+"\n", 0o600)
+		for range 2 {
+			shell(InstallKeysCommand(machines))
+			want(c.name, c.after...)
+		}
+	}
 }
 
 func TestOneLine(t *testing.T) {
