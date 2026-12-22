@@ -1,25 +1,81 @@
-// Package hub knows which machines are connected and patches people through to
-// them. It does not know SSH: connections come in as Links.
+// Package hub knows which machines and people are connected, patches people
+// through to machines, and disconnects them. It does not know SSH: connections
+// come in as Links and Peers.
 //
-// Only the types are final. Hub is a placeholder with nobody connected, until
-// step 2 of the plan implements it.
+// It records when machines are connected and who logs in. Before it lets
+// anything in it looks at the database again, under the same lock under which
+// the Drop methods look for what to disconnect. So whoever changes the database
+// first and calls Drop second leaves no gap, however the two sides race.
 package hub
 
 import (
 	"context"
+	"errors"
 	"io"
+	"log/slog"
+	"slices"
+	"sync"
 	"time"
+
+	"github.com/reorx/hop/internal/store"
 )
+
+const (
+	pingEvery        = 15 * time.Second
+	pingTimeout      = 15 * time.Second
+	takeoverTimeout  = 5 * time.Second // for an old connection to show that it is alive
+	openTimeout      = 10 * time.Second
+	firstCheckAfter  = 2 * time.Second
+	checkEvery       = 10 * time.Minute
+	checkSilentEvery = time.Minute // while the sshd does not answer
+	checkTimeout     = 10 * time.Second
+	reuseEventEvery  = time.Hour
+)
+
+var (
+	ErrStopped          = errors.New("hop is shutting down")
+	ErrNotAllowed       = errors.New("no longer allowed to connect")
+	ErrAlreadyConnected = errors.New("this machine is already connected and its connection is alive")
+	ErrOffline          = errors.New("the machine is offline")
+	ErrNoAnswer         = errors.New("the machine did not answer in time")
+	ErrSSHD             = errors.New("the machine's sshd does not respond")
+)
+
+// RefusedError means that a machine's sshd is running and turned the connection
+// away, for example because of too many failed logins.
+type RefusedError struct {
+	Line string // what it said, printable ASCII
+}
+
+func (e *RefusedError) Error() string { return "the machine's sshd refused the connection: " + e.Line }
+
+// Peer is somebody's connection to hop.
+type Peer interface {
+	// Ping returns nil once the other end has answered.
+	Ping(ctx context.Context) error
+	RemoteIP() string
+	// Close may be called more than once.
+	Close() error
+}
 
 // Link is a connection through which a machine can be reached.
 type Link interface {
-	// Ping returns nil once the other end has answered.
-	Ping(ctx context.Context) error
+	Peer
 	// Open connects to the machine's sshd. origin is the address of who asks.
+	// The error is ErrSSHD if the machine tried and could not. If the connection
+	// has a CloseWrite method, the end of input is passed on through it.
 	Open(ctx context.Context, origin string) (io.ReadWriteCloser, error)
-	RemoteIP() string
-	Close() error
 }
+
+// HostKey is what an sshd identifies itself with.
+type HostKey struct {
+	Fingerprint string
+	Registered  bool // the machine had it when it enrolled
+}
+
+// HostKeyReader shakes hands with an sshd until it has shown its host key. The
+// registered keys are in "type base64" form.
+type HostKeyReader func(ctx context.Context, conn io.ReadWriteCloser, registered []string) (HostKey, error)
 
 type State string
 
@@ -27,13 +83,14 @@ const (
 	StateOffline      State = "offline"
 	StateConnecting   State = "connecting" // connected, the first check has not finished
 	StateOnline       State = "online"
-	StateUnresponsive State = "unresponsive" // connected, but its sshd does not answer
+	StateUnresponsive State = "unresponsive" // connected, but its sshd does not let anyone in
 )
 
 // Check is the result of the latest check of a machine's sshd.
 type Check struct {
-	OK        bool // it answered
-	HostKeyOK bool // with a host key it had when it enrolled
+	OK        bool
+	HostKeyOK bool   // it has a host key from when it enrolled; only means something if OK
+	Refused   string // if not OK: it is running and said this instead, see RefusedError
 	At        time.Time
 }
 
@@ -48,30 +105,142 @@ type Status struct {
 	State    State
 	Since    time.Time // zero when offline: the hub does not remember, see store.LastOffline
 	RemoteIP string
-	Check    *Check // nil until the first one has finished
-	Logins   []Login
+	Check    *Check  // nil until the first one has finished
+	Logins   []Login // oldest first
 }
 
-type Hub struct{}
+type Hub struct {
+	store       *store.Store
+	readHostKey HostKeyReader
+
+	// mu guards everything below, including what hangs off the maps. It is held
+	// while a change is written to the database, so that the records are in the
+	// order in which things happened, but never while waiting for the network.
+	mu       sync.Mutex
+	machines map[int64]*machine
+	people   map[*PersonConn]struct{}
+	stopped  bool
+}
+
+func New(s *store.Store, readHostKey HostKeyReader) *Hub {
+	return &Hub{store: s, readHostKey: readHostKey, machines: map[int64]*machine{}, people: map[*PersonConn]struct{}{}}
+}
 
 // Status of a machine the hub has never heard of is offline.
-func (h *Hub) Status(machineID int64) Status { return Status{State: StateOffline} }
-
-// Check checks the machine's sshd now and returns the status after it. That the
-// sshd does not answer, or that the machine is offline, is a result, not an error.
-func (h *Hub) Check(ctx context.Context, machineID int64) (Status, error) {
-	return h.Status(machineID), nil
+func (h *Hub) Status(machineID int64) Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m := h.machines[machineID]
+	if m == nil || m.conn == nil {
+		return Status{State: StateOffline}
+	}
+	c := m.conn
+	s := Status{State: c.state, Since: c.since, RemoteIP: c.link.RemoteIP(), Check: c.check}
+	for l := range c.logins {
+		s.Logins = append(s.Logins, Login{PersonID: l.person.ID, Person: l.person.Name, StartedAt: l.startedAt})
+	}
+	slices.SortFunc(s.Logins, func(a, b Login) int { return a.StartedAt.Compare(b.StartedAt) })
+	return s
 }
 
 // DropMachine disconnects a machine and everybody logged in to it. reason is a
-// store.Reason…, written to the presence and to the sessions. Like the other
-// Drop methods it comes after the change in the database, and outside of any
-// transaction.
-func (h *Hub) DropMachine(machineID int64, reason string) {}
+// store.Reason…, written to the presence and to the sessions.
+//
+// Like the other Drop methods it comes after the change in the database and
+// outside of any transaction, and returns without waiting for the other side.
+func (h *Hub) DropMachine(machineID int64, reason string) {
+	h.drop(func() []io.Closer {
+		if m := h.machines[machineID]; m != nil && m.conn != nil {
+			return h.endConnection(m.conn, reason, reason)
+		}
+		return nil
+	})
+}
 
 // DropSessions ends the sessions on a machine, which stays connected, and
 // returns how many there were.
-func (h *Hub) DropSessions(machineID int64) int { return 0 }
+func (h *Hub) DropSessions(machineID int64) (n int) {
+	h.drop(func() (closing []io.Closer) {
+		m := h.machines[machineID]
+		if m == nil || m.conn == nil {
+			return nil
+		}
+		n = len(m.conn.logins)
+		return h.endLogins(m.conn.logins, store.ReasonKicked)
+	})
+	return n
+}
 
 // DropPerson ends all sessions of a person, and their connections to hop.
-func (h *Hub) DropPerson(personID int64) {}
+func (h *Hub) DropPerson(personID int64) {
+	h.drop(func() (closing []io.Closer) {
+		for p := range h.people {
+			if p.ID == personID {
+				closing = append(closing, h.endPerson(p, store.ReasonPersonRemoved)...)
+			}
+		}
+		return closing
+	})
+}
+
+// Stop records the end of everything that is connected, then disconnects it and
+// lets nobody in any more.
+func (h *Hub) Stop() {
+	h.drop(func() (closing []io.Closer) {
+		h.stopped = true
+		for _, m := range h.machines {
+			if m.conn != nil {
+				closing = append(closing, h.endConnection(m.conn, store.ReasonServerStop, store.ReasonServerStop)...)
+			}
+		}
+		for p := range h.people {
+			closing = append(closing, h.endPerson(p, store.ReasonServerStop)...)
+		}
+		return closing
+	})
+}
+
+// drop calls end with the lock held and closes what it returns without it.
+// Closing means sending a message, which can wait for somebody who has stopped
+// reading, so nobody waits for that.
+func (h *Hub) drop(end func() []io.Closer) {
+	h.mu.Lock()
+	closing := end()
+	h.mu.Unlock()
+	for _, c := range closing {
+		go c.Close()
+	}
+}
+
+// keepAlive returns the error once the other end has stopped answering, or nil
+// if ctx ends first.
+func keepAlive(ctx context.Context, p Peer) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(pingEvery):
+		}
+		if err := ping(ctx, p, pingTimeout); err != nil && ctx.Err() == nil {
+			return err
+		}
+	}
+}
+
+func ping(ctx context.Context, p Peer, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return p.Ping(ctx)
+}
+
+// record logs a failed write to the history. The connection it is about has
+// already changed, so there is nothing to undo.
+func record(err error) {
+	if err != nil {
+		slog.Error("cannot write to the history", "error", err)
+	}
+}
+
+func (h *Hub) addEvent(e store.NewEvent) {
+	record(h.store.AddEvent(context.Background(), e))
+}

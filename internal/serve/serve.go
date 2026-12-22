@@ -1,0 +1,165 @@
+// Package serve puts the parts of a running hop together. hop serve uses it, and
+// so do the end-to-end tests, which also reach into the parts.
+package serve
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"os"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/reorx/hop/internal/cli"
+	"github.com/reorx/hop/internal/hub"
+	"github.com/reorx/hop/internal/ops"
+	"github.com/reorx/hop/internal/sshd"
+	"github.com/reorx/hop/internal/store"
+	"github.com/reorx/hop/internal/version"
+)
+
+const (
+	markEvery   = 30 * time.Second
+	stopTimeout = 5 * time.Second
+)
+
+type Config struct {
+	Database  string // path
+	HostKey   string // path
+	PublicURL string // see ops.New
+}
+
+type Server struct {
+	Store *store.Store
+	Hub   *hub.Hub
+	Ops   *ops.Ops
+
+	sshd     *sshd.Server
+	listener net.Listener
+}
+
+// Open gets everything ready to serve on listener, and closes that if it fails.
+// It takes the listener because of what Open does to the history: whoever holds
+// the port is the only hop that is running, see store.Recover.
+func Open(c Config, listener net.Listener) (_ *Server, err error) {
+	defer func() {
+		if err != nil {
+			listener.Close()
+		}
+	}()
+	hostKey, err := readHostKey(c.HostKey)
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(c.Database)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("找不到数据库 %s。第一次部署请先执行 hop init", c.Database)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("打不开数据库 %s：%w", c.Database, err)
+	}
+	if err := startHistory(st); err != nil {
+		st.Close()
+		return nil, err
+	}
+	h := hub.New(st, sshd.ReadHostKey)
+	o := ops.New(st, h, c.PublicURL)
+	return &Server{
+		Store: st, Hub: h, Ops: o, listener: listener,
+		sshd: sshd.New(sshd.Config{HostKey: hostKey, Store: st, Hub: h, RunCommand: cli.New(o).Run}),
+	}, nil
+}
+
+func readHostKey(path string) (ssh.Signer, error) {
+	pem, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("找不到主机密钥 %s。hop 不会自己生成新的，因为换了密钥，所有机器都要重新接入。请从备份恢复；第一次部署请先执行 hop init", path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读不了主机密钥：%w", err)
+	}
+	key, err := ssh.ParsePrivateKey(pem)
+	if err != nil {
+		return nil, fmt.Errorf("主机密钥 %s 无效：%w", path, err)
+	}
+	return key, nil
+}
+
+func startHistory(st *store.Store) error {
+	ctx, now := context.Background(), time.Now()
+	return errors.Join(
+		st.Recover(ctx),
+		st.MarkAlive(ctx, now),
+		st.AddEvent(ctx, store.NewEvent{At: now, Kind: store.EventStarted, Detail: map[string]any{"version": version.Version}}),
+	)
+}
+
+// Addr is where hop listens for SSH.
+func (s *Server) Addr() net.Addr { return s.listener.Addr() }
+
+// Run serves until ctx ends or a part of hop fails. Before it disconnects
+// anybody, it records when everything ended.
+func (s *Server) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	parts := map[string]func(context.Context) error{
+		"SSH server": func(ctx context.Context) error { return s.sshd.Serve(ctx, s.listener) },
+		"upkeep":     s.Ops.Run,
+		"last_alive": s.keepMarking,
+	}
+	stopped := make(chan error, len(parts))
+	for name, run := range parts {
+		go func() {
+			err := run(ctx)
+			if ctx.Err() == nil { // nobody asked it to stop
+				stopped <- fmt.Errorf("%s stopped: %w", name, errors.Join(err, errUnexpected))
+				return
+			}
+			stopped <- nil
+		}()
+	}
+	slog.Info("hop is running", "version", version.Version, "address", s.Addr().String())
+	err := <-stopped
+	cancel()
+	for range len(parts) - 1 {
+		<-stopped
+	}
+	return errors.Join(err, s.stop())
+}
+
+var errUnexpected = errors.New("unexpectedly")
+
+func (s *Server) stop() error {
+	s.Hub.Stop()
+	closed := make(chan struct{})
+	go func() { s.sshd.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(stopTimeout):
+		slog.Warn("some connections did not end in time")
+	}
+	ctx, now := context.Background(), time.Now()
+	return errors.Join(
+		s.Store.AddEvent(ctx, store.NewEvent{At: now, Kind: store.EventStopped}),
+		s.Store.MarkAlive(ctx, now),
+		s.Store.Close(),
+	)
+}
+
+// keepMarking tells the next run how long this one lasted, should it crash.
+func (s *Server) keepMarking(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(markEvery):
+		}
+		if err := s.Store.MarkAlive(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Error("cannot update last_alive", "error", err)
+		}
+	}
+}
