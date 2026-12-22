@@ -1,0 +1,20 @@
+## RSA person key
+exit=0
+## refusal text with non-ASCII
+channel 0: open failed: connect failed: æ\234ºå\231¨ä¸\200 is not online
+stdio forwarding failed
+## refusal text, ASCII
+channel 0: open failed: connect failed: vendor-a is not online
+stdio forwarding failed
+## upper-case name as the hub sees it
+channel 0: open failed: connect failed: Vendor-A.HOP is not online
+stdio forwarding failed
+## non-ASCII on stdout
+a          invited  online=false sessions=0
+æœºå™¨äºŒ        invited  online=false sessions=0
+## quoting is lost on the way
+two        invited  online=false sessions=0
+## no command, with a tty
+PTY allocation request failed on channel 0
+## right key offered 5th, server allows 3 tries
+exit=255

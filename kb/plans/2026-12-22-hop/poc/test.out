@@ -1,0 +1,80 @@
+
+## 1 enroll over the same SSH port; code is single-use; pending machines cannot connect
+registered as vendor-a, waiting for approval
+fingerprint SHA256:NauZMXDpZacnW+yOBU2PlUMlq3JtqU+9LwbFzv6Ffr4
+exit=0
+reuse:
+code is invalid or already used
+exit=1
+pending machine refused: machine@127.0.0.1: Permission denied (publickey).
+ok
+ok
+
+## 2 stock ssh -R in, stock ssh -J by name out
+vendor-a   active   online=true  sessions=0
+vendor-b   active   online=true  sessions=0
+a -> hello from sshd-session: reorx@notty
+known_hosts entries:
+[127.0.0.1]:27300 ssh-ed25519
+vendor-a.hop ssh-ed25519
+vendor-b.hop ssh-ed25519
+host keys differ and match the machines' own: a=SHA256:Hpv1YzbskwdA7S8reFBbXA0n5kTuJl6yLYqVcvJhrNY b=SHA256:eLWjeO66ocKG+eQmXMZmlYVDsn17ytxAeYiDUN2hylw
+tunnel up, sshd answers, host key ssh-ed25519 SHA256:Hpv1YzbskwdA7S8reFBbXA0n5kTuJl6yLYqVcvJhrNY
+
+## 3 file copy and port forwarding work unchanged
+scp: Connection closed
+-L: page on the machine
+
+## 4 what a machine key cannot do
+publish an unlisted port:
+Connection to 127.0.0.1 closed by remote host.
+exit=255
+run hub commands:
+Connection to 127.0.0.1 closed by remote host.
+exit=255
+reach another machine:
+Connection to 127.0.0.1 closed by remote host.
+exit=255
+log in as a person:
+reorx@127.0.0.1: Permission denied (publickey).
+exit=255
+unknown key:
+reorx@127.0.0.1: Permission denied (publickey).
+exit=255
+
+## 5 second connection with the same key while the first is alive
+second connection refused
+a still works: yes
+
+## 6 frozen machine connection (no FIN), then the machine reconnects
+Connection to vendor-a.hop closed by remote host.
+usable again after 5.3s
+
+## 7 sshd down but tunnel up
+
+tunnel down: ssh: rejected: connect failed ("Connection refused")
+tunnel up, sshd answers, host key ssh-ed25519 SHA256:Hpv1YzbskwdA7S8reFBbXA0n5kTuJl6yLYqVcvJhrNY
+
+## 8 revoke with a session open
+vendor-a   active   online=true  sessions=1
+vendor-b   active   online=true  sessions=1
+ok
+Connection to vendor-a.hop closed by remote host.
+open session to a ended, exit=255, after 0.02s
+a tunnel dropped
+session to b untouched
+a reconnect refused: machine@127.0.0.1: Permission denied (publickey).
+vendor-a   revoked  online=false sessions=0
+vendor-b   active   online=true  sessions=1
+
+## 9 throughput on loopback (three SSH layers on this Mac)
+ 400000000
+250 MB/s
+
+## 10 idle machines vs hub memory
+Connection to 127.0.0.1 closed by remote host.
+Connection to vendor-b.hop closed by remote host.
+
+0 machines: 10 MB
+100 machines: 20 MB (17:48:30.867122 100 machines connected)
+500 machines: 44 MB (17:48:35.122053 400 machines connected)

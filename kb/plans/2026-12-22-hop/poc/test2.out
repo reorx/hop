@@ -1,0 +1,31 @@
+## copy
+scp 5MB identical
+rsync 5MB identical
+## limits
+- publish unlisted port 8787:
+Error: remote port forwarding failed for listen port 8787
+  exit=255
+- run a hub command:
+channel 0: open failed: administratively prohibited: not allowed
+  exit=255
+- reach vendor-a:
+channel 0: open failed: administratively prohibited: not allowed
+stdio forwarding failed
+  exit=255
+- open -L to vendor-a and use it:
+  banner: ''
+- publish 22 itself (allowed) while vendor-a is up:
+vendor-a   active   online=true  sessions=0
+vendor-b   active   online=true  sessions=0
+- hub log:
+machine vendor-a: publish "localhost":22 allowed=true
+machine vendor-b: publish "localhost":8787 allowed=false
+deny machine vendor-b: channel session
+deny machine vendor-b: channel direct-tcpip
+deny machine vendor-b: channel direct-tcpip
+machine vendor-b: publish "localhost":22 allowed=true
+## check
+tunnel up, sshd answers, host key ssh-ed25519 SHA256:WDGxm7iM9J9wZlolIGwDuDPt/xzt4OVZftGvvAa34H8
+connect_to 127.0.0.1 port 27601: failed.
+tunnel up, nothing listening on 22: Connection refused
+tunnel down: vendor-a is not online

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hop 界面原型</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#f3f3f1);--red:light-dark(#e4002b,#ff4a62);--grey:light-dark(#5f5f5f,#a6a6a6);--line:light-dark(#d4d4d4,#363636);--soft:light-dark(#f2f2f2,#1b1b1b);--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Archivo,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(36px,5vw,72px);padding-inline:max(5vw,16px)}
+.band>*{max-width:1240px;margin-inline:auto}
+h1,h2,h3,.num{font-stretch:112%;font-weight:800;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,3.6vw,40px)}h3{font-size:20px;line-height:1.3;margin-top:40px}
+p{margin:12px 0 0;max-width:44em}ul,ol{margin:12px 0 0;padding-left:1.3em;max-width:44em}li{margin-top:6px}
+a{color:inherit;text-underline-offset:3px}
+small,.dim{color:var(--grey);font-size:14px}
+code,pre,kbd{font-family:var(--mono);font-size:.88em}code{overflow-wrap:anywhere}
+pre{overflow-x:auto;margin:12px 0 0;padding:16px;background:var(--soft);line-height:1.6;font-size:14px}
+.scroll{overflow-x:auto}
+section.band{border-top:6px solid var(--ink)}
+table{border-collapse:collapse;width:100%;margin-top:16px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 16px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;border-bottom:2px solid var(--ink)}td:first-child{font-weight:600}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border:1.5px solid var(--ink);background:none;cursor:pointer;border-radius:0}
+button.pri{background:var(--ink);color:var(--bg)}button.warn{border-color:var(--red);color:var(--red)}button.warn.pri{background:#d00027;border-color:#d00027;color:#fff}
+button:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,select{min-height:44px;width:100%;padding:8px 12px;border:1.5px solid var(--grey);background:var(--bg);border-radius:0;font-size:16px}
+figure{margin:24px 0 0}figcaption{margin-top:10px;color:var(--grey);font-size:14px;max-width:52em}
+svg{display:block;width:100%;height:auto}svg text{font-family:Archivo,"PingFang SC","Noto Sans SC",sans-serif;fill:currentColor}
+
+nav.toc{display:flex;gap:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding-block:0;max-width:none;background:var(--bg);z-index:5}
+nav.toc a{flex:none;margin:0;padding:14px 0;font-weight:600;text-decoration:none}nav.toc a:hover{text-decoration:underline}
+@media(min-width:900px){nav.toc{position:sticky;top:0}}
+
+.band>p,.band>ul{padding-right:max(0px,min(100%,1240px) - 46em)}.band>.lead{font-size:clamp(18px,2vw,21px);line-height:1.6;padding-right:max(0px,min(100%,1240px) - 36em)}
+.wire{display:grid;grid-template-columns:minmax(0,1fr) clamp(56px,14vw,190px) minmax(0,1fr);margin-top:clamp(28px,4vw,48px)}
+.wire>b{grid-column:2;grid-row:1/6;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:clamp(22px,4.4vw,56px);font-weight:800;font-stretch:112%;position:relative}
+.wire>b::after{content:"";position:absolute;left:0;right:0;top:calc((100% - 34px)/8 + 34px);height:6px;margin-top:-3px;background:#e4002b}
+.wire>span{height:34px;font-weight:600;color:var(--grey);font-size:14px}
+.wire>div{height:clamp(84px,9vw,104px);display:flex;align-items:center;gap:12px}
+.wire>div::after{content:"";flex:1 1 20px;height:2px;min-width:14px;background:var(--ink)}
+.wire>div.r{flex-direction:row-reverse}.wire>div.hot::after{height:6px;background:#e4002b}
+.wire>div.cut::after{background:none;border-top:2px dashed var(--grey);height:0;margin-right:30%}
+.wire p{margin:0;flex:0 1 auto;line-height:1.4;font-size:clamp(13px,1.6vw,16px)}.wire p small{display:block;font-size:13px}
+.wire span.r{text-align:right}.wire .l{grid-column:1}.wire .r,.wire span.r{grid-column:3}
+
+.app{border:2px solid var(--ink);margin-top:28px;background:var(--bg)}
+.app>header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;border-bottom:2px solid var(--ink);padding:0 16px}
+.app>header b{font-size:22px;font-weight:800;font-stretch:112%}
+.app>header button{border:0;border-bottom:4px solid transparent;padding:8px 2px;margin-right:12px;font-weight:600}
+.app>header button[aria-current=true]{border-color:var(--red)}.app>header span{margin-left:auto;font-size:14px;color:var(--grey)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+#side{border-left:1px solid var(--line);padding:20px}
+.pad{padding:16px 20px 24px}
+.tools{display:flex;gap:12px;padding:16px 16px 4px}.tools button{flex:none}
+.grp{margin:0;padding:20px 16px 6px;font-weight:600;font-size:14px;color:var(--grey);max-width:none}
+.row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 16px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid var(--line);padding:10px 16px}
+.row:hover{background:var(--soft);text-decoration:none}.row[aria-pressed=true]{background:var(--soft);box-shadow:inset 6px 0 0 var(--ink)}
+.row b{font-size:17px}.row small{display:block;line-height:1.4}.row .strip+small{margin-top:5px}td:first-child code{white-space:nowrap}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid var(--ink);margin-right:8px}
+.dot.up{background:var(--ink)}.dot.mute,.dot.wait{background:var(--red);border-color:var(--red)}.dot.off,.dot.inv{border-color:var(--grey)}.dot.dead{border-color:var(--grey);border-radius:0;height:2px;border-width:1px;vertical-align:middle}
+.strip{display:block;position:relative;height:18px;background:var(--soft);overflow:hidden}.row:hover .strip,.row[aria-pressed=true] .strip{background:var(--line)}
+.strip i{position:absolute;top:0;bottom:0;background:var(--ink)}.strip i.bad{background:var(--red)}
+.big .strip{height:34px}.days{display:grid;grid-template-columns:repeat(7,1fr);font-size:13px;color:var(--grey)}
+#side h4,.pad h4{margin:24px 0 0;font-size:15px}#side h3{margin:0;font-size:24px}#side p{margin-top:6px}
+.cmd{display:flex;margin-top:8px;background:var(--soft);align-items:stretch}.cmd code{flex:1;padding:10px 12px;font-size:14px;align-self:center}.cmd button{border:0;border-left:1px solid var(--line);padding:8px 14px;flex:none;font-size:14px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:8px 0 0;font-size:15px}dt{color:var(--grey)}dd{margin:0;overflow-wrap:anywhere}
+.code4{font:600 clamp(20px,2.6vw,28px)/1.3 var(--mono);margin-top:8px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}label{display:block;margin-top:14px;font-weight:600;font-size:15px}label input,label select{margin-top:4px;font-weight:400}.err{color:var(--red);font-weight:600}
+.under{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}.under small{flex:1 1 300px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}#side{border-left:0;border-top:2px solid var(--ink)}}
+@media(max-width:480px){.app>header span{display:none}.tools{flex-wrap:wrap}}
+
+.redband{background:#d00027;color:#fff;border-top:0!important}.redband small,.redband figcaption{color:#fff}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 24px;margin-top:28px}.nums .num{font-size:clamp(38px,5vw,64px)}.nums .num small{font-size:.38em;font-weight:600;margin-left:6px}.nums p{margin-top:6px;font-size:15px}
+@media(max-width:860px){.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}@media(max-width:860px){.pair{grid-template-columns:minmax(0,1fr)}}
+
+.lane{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px;margin-top:20px}
+.lane>b{border-bottom:2px solid var(--ink);padding-bottom:6px}
+.lane>p{margin:0;padding:12px 0 12px 14px;border-left:4px solid var(--ink);margin-top:10px;font-size:15px;max-width:none}.lane>p.c1{grid-column:1}.lane>p.c2{grid-column:2}.lane>p.c3{grid-column:3}.lane>p.key{border-color:var(--red)}
+.lane em{display:none}
+@media(max-width:700px){.lane{grid-template-columns:minmax(0,1fr)}.lane>b{display:none}.lane>p{grid-column:1!important}.lane em{display:block;font-style:normal;font-weight:600}}
+.steps{list-style:none;padding:0;margin-top:10px}.steps li{display:grid;grid-template-columns:4.2em minmax(0,1fr);border-top:1px solid var(--line);padding:8px 0;margin:0;font-size:15px}.steps b{font-weight:600}
+
+.phase{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:8px 40px;border-top:2px solid var(--ink);padding:20px 0 28px;max-width:none}
+.phase h3{margin:0;font-size:24px}.phase p:first-child{margin-top:0}.phase ul{margin-top:8px}
+@media(max-width:860px){.phase{grid-template-columns:minmax(0,1fr)}}
+.gate{border-left:4px solid var(--red);padding-left:14px;margin-top:14px}
+
+.inkband{border-top:0!important;background:light-dark(#0b0b0b,#1d1d1d);color:#f5f5f5;--ink:#f5f5f5;--bg:#0b0b0b;--grey:#b4b4b4;--line:#444;--soft:#242424;--red:#ff4a62}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--grey);font-weight:400}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band" id="ui">
+  <h2>界面：一眼看出哪台能登录</h2>
+  <p>下面的原型可以点。试试三件事：点开 <b>vendor-b</b> 确认接入，点“接入新机器”走一遍，再吊销一台。</p>
+  <div class="app" id="app">
+    <header><b>hop</b><div id="tabs"></div><span>已登录：你（管理员）</span></header>
+    <div id="vm" class="two">
+      <div><div class="tools"><input id="q" type="search" placeholder="按名字或备注查找" aria-label="按名字或备注查找"><button class="pri" data-do="form">接入新机器</button></div><div id="list"></div></div>
+      <div id="side" aria-live="polite"></div>
+    </div>
+    <div id="vo" class="pad" hidden></div>
+  </div>
+  <div class="under"><small>机器、人员和时间都是示例数据，“现在”是 12 月 22 日 15:00。</small><button data-do="reset">恢复示例数据</button></div>
+  <h3>界面上的几个取舍</h3>
+  <ul>
+    <li><b>7 天在线条放在列表里。</b>每晚固定断开的机器一眼就能认出来是定时关机。</li>
+    <li><b>“连得上”和“能登录”分开显示。</b>hop 会定期敲一下机器自己的 sshd。隧道在、sshd 没响应时标红，并说明该查哪里。</li>
+    <li><b>主操作是复制登录命令，网页里没有终端。</b>要在网页里开终端，hop 就得持有能登录机器的凭据，它一旦被攻破，所有机器都会失守。</li>
+    <li><b>网页能做的，命令行都能做。</b>每个操作旁边写着等同命令，加 <code>--json</code> 就能给脚本和 agent 用。</li>
+  </ul>
+</section>
+<script>
+{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const NOW=159,days=(f)=>[...Array(7).keys()].map(f);
+const ST={up:'可以登录',mute:'登录服务没响应',off:'离线',wait:'等你确认',inv:'等机器执行命令',dead:'已吊销'};
+const GROUPS=['供应商','学校现场','自有服务器'];
+const seed=()=>({view:'m',sel:'vendor-a',q:'',mode:'',ask:'',err:'',form:{n:'',g:'供应商',u:'',p:'22'},
+ ms:[
+ {n:'vendor-a',g:'供应商',s:'up',d:'运营商机房，aarch64',sub:'今天 07:13 连上',on:days(d=>[d*24+7.2,Math.min(d*24+22.2,NOW)]),use:'你，14:02 起',u:'2027-03-31',p:'22',m:'拨入',memo:'每晚 22:10 断开、早上 07:13 连上，像是机房定时关机。'},
+ {n:'vendor-b',g:'供应商',s:'wait',d:'x86_64，Debian 12',sub:'14:51 用掉接入码',on:[],u:'2027-01-31',p:'22',m:'拨入',code:'K7QF-2MXA-9DTE-T4VN',ip:'203.0.113.24',host:'edge-node-02'},
+ {n:'relay-1',g:'学校现场',s:'up',d:'中继服务器',sub:'11 月 30 日连上',on:[[0,NOW]],u:'',p:'22',m:'拨入'},
+ {n:'ctrl-0',g:'学校现场',s:'mute',d:'智能中控',sub:'今天 12:30 起',on:[[0,NOW]],bad:[[156.5,NOW]],u:'',p:'22',m:'拨入'},
+ {n:'ctrl-1',g:'学校现场',s:'off',d:'智能中控',sub:'昨天 13:41 断开',on:[[0,133.7]],u:'',p:'22',m:'拨入'},
+ {n:'web-1',g:'自有服务器',s:'up',d:'应用服务器',sub:'3 分钟前检查过',on:[[0,NOW]],u:'',p:'22',m:'直连'},
+ {n:'db-1',g:'自有服务器',s:'up',d:'数据库',sub:'3 分钟前检查过',on:[[0,61],[61.6,NOW]],u:'',p:'22',m:'直连'}],
+ ps:[{n:'你',r:'管理 hop，登录机器',g:'全部分组',k:2,l:'刚刚'},{n:'运维同事',r:'登录机器',g:'学校现场、自有服务器',k:1,l:'今天 10:20'},{n:'中台厂商',r:'登录机器',g:'只有 relay-1',k:1,l:'12 月 18 日'}],
+ ev:[['14:51','vendor-b','用掉接入码，等你确认'],['14:02','vendor-a','你 开始登录'],['12:30','ctrl-0','登录服务没响应，隧道正常'],['11:46','relay-1','中台厂商 结束登录，用时 1 小时 12 分'],['07:13','vendor-a','连上'],['昨天 22:10','vendor-a','断开'],['昨天 13:41','ctrl-1','断开']]});
+let S=seed();
+const m=()=>S.ms.find(x=>x.n===S.sel);
+const log=(n,t)=>S.ev.unshift(['15:00',n,t]);
+const strip=x=>{const seg=(a,c)=>(a||[]).map(([f,t])=>`<i class="${c}" style="left:${f/1.68}%;width:${(t-f)/1.68}%"></i>`).join('');return `<span class="strip" role="img" aria-label="最近 7 天的在线时段">${seg(x.on,'')}${seg(x.bad,'bad')}</span>`};
+const cmd=c=>`<div class="cmd"><code>${esc(c)}</code><button data-do="copytext" data-arg="${esc(c)}">复制</button></div>`;
+const same=c=>`<p class="dim">等同命令：<code>${esc(c)}</code></p>`;
+
+const list=()=>{const q=S.q.trim().toLowerCase(),hit=S.ms.filter(x=>!q||(x.n+x.d+(x.memo||'')).toLowerCase().includes(q));
+ $('#list').innerHTML=GROUPS.map(g=>{const r=hit.filter(x=>x.g===g);return r.length?`<p class="grp">${g}</p>`+r.map(x=>`<button class="row" data-do="sel" data-arg="${esc(x.n)}" aria-pressed="${!S.mode&&x.n===S.sel}"><span><b><i class="dot ${x.s}"></i>${esc(x.n)}</b><small>${esc(x.d)}</small></span><span>${x.on.length?strip(x):''}<small>${ST[x.s]}${x.sub?'，'+esc(x.sub):''}</small></span></button>`).join(''):''}).join('')||'<p class="grp">没有名字或备注匹配的机器</p>'};
+
+const form=()=>{const f=S.form;return `<h3>接入新机器</h3><p>适合连不进去、但能访问外网的 Linux 机器。</p>
+ <form id="fm"><label for="f-n">名字<input id="f-n" value="${esc(f.n)}" placeholder="例如 vendor-c" autocomplete="off"></label>
+ <label for="f-g">分组<select id="f-g">${GROUPS.map(g=>`<option${g===f.g?' selected':''}>${g}</option>`).join('')}</select></label>
+ <label for="f-u">到期自动吊销（留空表示不过期）<input id="f-u" type="date" value="${esc(f.u)}"></label>
+ <label for="f-p">允许访问的端口<input id="f-p" value="${esc(f.p)}" inputmode="numeric"></label>
+ ${S.err?`<p class="err">${esc(S.err)}</p>`:''}<div class="acts"><button class="pri">生成接入命令</button><button type="button" data-do="close">取消</button></div></form>`};
+
+const side=()=>{if(S.mode==='form')return form();const x=m();if(!x)return '<p>在左边选一台机器</p>';
+ const head=`<h3>${esc(x.n)}</h3><p><i class="dot ${x.s}"></i><b>${ST[x.s]}</b>${x.sub?'，'+esc(x.sub):''}</p>`;
+ const kill=S.ask===x.n?`<h4>吊销 ${esc(x.n)}？</h4><p>会立刻断开它和正在进行的登录，并拒绝它再连上来。机器上的程序不会被卸载。</p><div class="acts"><button class="warn pri" data-do="revoke">确认吊销</button><button data-do="noask">不吊销</button></div>`:`<div class="acts"><button class="warn" data-do="ask">吊销这台机器</button></div>`;
+ if(x.s==='inv')return head+`<p>把这条命令发给能在机器上用 root 执行的人。24 小时内有效，只能用一次。</p>${cmd('curl -sSL https://hop.example.com/install.sh | bash -s -- '+x.inv)}${same(`ssh hop invite ${x.n}`+(x.u?` --until ${x.u}`:''))}<h4>原型演示</h4><p>实际使用时，机器执行命令后这里会自己变化。</p><div class="acts"><button data-do="ran">假装机器已执行</button></div>`;
+ if(x.s==='wait')return head+`<h4>请对方念出终端里的核对码，和这里一致再允许</h4><div class="code4">${x.code}</div><dl><dt>来源地址</dt><dd>${x.ip}</dd><dt>主机名</dt><dd>${esc(x.host)}</dd><dt>系统</dt><dd>${esc(x.d)}</dd></dl><div class="acts"><button class="pri" data-do="confirm">核对码一致，允许接入</button><button class="warn" data-do="refuse">不是这台，拒绝</button></div>${same('ssh hop confirm '+x.n+' '+x.code)}`;
+ if(x.s==='dead')return head+`<p>它的密钥已经失效，连不上来。要重新使用这台机器，请再走一次接入。</p>`;
+ const tip={mute:'机器和 hop 之间的连接正常，但机器上的 sshd 没有响应。请现场的人检查 sshd 是否在运行。',off:'可能是关机、断网，或者出站被防火墙拦住。恢复后会自己连上，不用重装。'}[x.s];
+ return head+(tip?`<p>${tip}</p>`:cmd(`ssh ${x.n}.hop`))+`<h4>最近 7 天</h4><div class="big" style="margin-top:8px">${strip(x)}<div class="days">${days(d=>`<span>${16+d} 日</span>`).join('')}</div></div>${x.memo?`<p>备注：${esc(x.memo)}</p>`:''}
+ <h4>正在登录</h4><p>${x.use?esc(x.use)+` <button data-do="kick" style="margin-left:8px">断开</button>`:'没有人'}</p>
+ <dl style="margin-top:20px"><dt>连接方式</dt><dd>${x.m==='拨入'?'机器拨到 hop':'hop 直接连过去'}</dd><dt>机器的 sshd</dt><dd>${{up:'有响应，主机密钥和接入时一致',mute:'没有响应',off:'离线，无法检查'}[x.s]}</dd><dt>允许的端口</dt><dd>${esc(x.p)}</dd><dt>到期</dt><dd>${x.u?esc(x.u)+' 自动吊销':'不过期'}</dd></dl>${kill}${same('ssh hop revoke '+x.n)}`};
+
+const other=()=>S.view==='p'?`<h3 style="margin:0">能通过 hop 登录的人</h3><p>移除后，这个人正在进行的登录会立刻断开。</p><table class="stack"><thead><tr><th>名字</th><th>可以做什么</th><th>能登录的机器</th><th>公钥</th><th>上次使用</th><th>操作</th></tr></thead><tbody>${S.ps.map((p,i)=>`<tr><td>${p.n}</td><td>${p.r}</td><td>${p.g}</td><td>${p.k} 把</td><td>${p.l}</td><td>${i?`<button data-do="rm" data-arg="${i}">移除</button>`:'这是你'}</td></tr>`).join('')}</tbody></table>`
+ :`<h3 style="margin:0">发生过什么</h3><p>只记录谁在什么时候连了哪台、多久。登录后输入的内容 hop 看不到。</p><table class="stack"><thead><tr><th>时间</th><th>对象</th><th>事情</th></tr></thead><tbody>${S.ev.map(e=>`<tr>${e.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+const draw=()=>{$('#tabs').innerHTML=[['m','机器'],['p','人员'],['e','记录']].map(([v,t])=>`<button data-do="view" data-arg="${v}" aria-current="${S.view===v}">${t}</button>`).join('');
+ $('#vm').hidden=S.view!=='m';$('#vm').style.display=S.view==='m'?'':'none';$('#vo').hidden=S.view==='m';
+ if(S.view==='m'){list();$('#side').innerHTML=side()}else $('#vo').innerHTML=other()};
+const say=(b,t)=>{const o=b.dataset.t||(b.dataset.t=b.textContent);b.textContent=t;setTimeout(()=>b.isConnected&&(b.textContent=o),1600)};
+const copy=(b,t)=>navigator.clipboard.writeText(t).then(()=>say(b,'已复制'),()=>say(b,'复制失败，请手动选中'));
+const rnd=(n,k)=>[...Array(n)].map(()=>[...Array(k)].map(()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('')).join('-');
+const act={
+ view:a=>{S.view=a},sel:a=>{S.sel=a;S.mode='';S.ask=''},form:()=>{S.view='m';S.mode='form';S.err=''},close:()=>{S.mode=''},
+ ask:()=>{S.ask=S.sel},noask:()=>{S.ask=''},
+ revoke:()=>{const x=m();Object.assign(x,{s:'dead',sub:'今天 15:00',use:''});S.ask='';log(x.n,'你 吊销了这台机器')},
+ kick:()=>{const x=m();x.use='';log(x.n,'你 断开了正在进行的登录')},
+ ran:()=>{const x=m();Object.assign(x,{s:'wait',sub:'刚刚用掉接入码',d:'x86_64，Ubuntu 24.04',code:rnd(4,4),ip:'198.51.100.7',host:x.n+'-host'});log(x.n,'用掉接入码，等你确认')},
+ confirm:()=>{const x=m();Object.assign(x,{s:'up',sub:'刚刚连上',on:[[158.6,NOW]]});log(x.n,'你 允许接入');log(x.n,'连上')},
+ refuse:()=>{const x=m();Object.assign(x,{s:'dead',sub:'你拒绝了这次接入'});log(x.n,'你 拒绝接入')},
+ rm:a=>{const p=S.ps.splice(+a,1)[0];log(p.n,'你 移除了这个人')},
+ reset:()=>{S=seed();$('#q').value=''}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(!b)return;const d=b.dataset.do,a=b.dataset.arg;
+ if(d==='copy')return copy(b,$(a).textContent);if(d==='copytext')return copy(b,a);
+ act[d](a);draw();if((d==='sel'||d==='form')&&innerWidth<=860)$('#side').scrollIntoView({block:'nearest'})});
+document.addEventListener('submit',e=>{if(e.target.id!=='fm')return;e.preventDefault();const f=S.form,n=f.n.trim();
+ S.err=!/^[a-z0-9][a-z0-9-]{0,30}$/.test(n)?'名字只能用小写字母、数字和连字符，最长 31 个字符':S.ms.some(x=>x.n===n&&x.s!=='dead')?`已经有一台叫 ${n} 的机器`:!/^\d{1,5}([,，\s]+\d{1,5})*$/.test(f.p.trim())?'端口填数字，多个用逗号隔开':'';
+ if(!S.err){S.ms=S.ms.filter(x=>x.n!==n);S.ms.push({n,g:f.g,s:'inv',d:'还没有信息',sub:'',on:[],u:f.u,p:f.p.trim(),m:'拨入',inv:rnd(2,4)});log(n,'你 生成了接入命令');S.sel=n;S.mode='';S.form=seed().form}
+ draw()});
+document.addEventListener('input',e=>{const t=e.target,k={'f-n':'n','f-g':'g','f-u':'u','f-p':'p'}[t.id];
+ if(k)S.form[k]=t.value;else if(t.id==='q'){S.q=t.value;list()}});
+const start=d=>{S=d&&d.ms?d:seed();$('#q').value=S.q;draw()};
+start();const hot=window.claude?.hot;hot?.snapshot(()=>S);hot?.ready?.(d=>d&&d.ms&&start(d));
+}
+</script>
+</body>
+</html>
