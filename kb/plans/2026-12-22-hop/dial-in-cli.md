@@ -80,6 +80,7 @@ ssh 会显示 hop 给出的原因，这几句是英文，因为 ssh 会把中文
 
 - `vendor-a is offline since 2026-12-21 22:10`
 - `vendor-a is connected but its sshd is not responding`
+- `vendor-a's sshd refused the connection: Not allowed at this time`：短时间内多次登录失败后，新版 sshd 会暂时拒绝所有经 hop 的登录，最长 10 分钟后自动恢复
 - `vendor-x is not a known machine`
 - `vendor-b is waiting for confirmation`
 
@@ -109,7 +110,7 @@ ssh 会显示 hop 给出的原因，这几句是英文，因为 ssh 会把中文
 
 **机器上的脚本**
 
-同一个地址，三种用法：带接入码是接入；不带参数是修复（重写系统服务、补回公钥、重启）；`--check` 是只读体检，依次检查出网、到 hop 的连接、系统服务、sshd、公钥，并给出结论；`--uninstall` 卸载，只删除本脚本装的东西。可以重复执行，内容没有变化就不重启。
+同一个地址，三种用法：带接入码是接入；不带参数是修复（重写系统服务、让登录公钥和 hop 现在的名单一致、重启）；`--check` 是只读体检，依次检查出网、到 hop 的连接、系统服务、sshd、公钥，并给出结论；`--uninstall` 卸载，只删除本脚本装的东西。可以重复执行，内容没有变化就不重启。
 
 ### 不做的事
 
@@ -180,10 +181,12 @@ ssh 会显示 hop 给出的原因，这几句是英文，因为 ssh 会把中文
 | 用户名 | 认证 | 允许做的 |
 |---|---|---|
 | `machine` | 状态为 `active`、没到期的机器公钥 | 只接受 `tcpip-forward`，端口必须是 22；拒绝它打开任何通道 |
-| `enroll` | 任意公钥 | 只接受一次 `exec`，命令是接入码 |
+| `enroll` | 任意公钥 | 只接受一次 `exec`，命令是接入码或 `keys` |
 | 其他 | 没被移除的人的公钥 | `direct-tcpip`（目标端口 22）和 `session` |
 
 `enroll` 的输入是标准输入里的若干行 `键 值`，最多 16 KB：`hostname`、`os`、`arch`、`host-key`（可多行）。输出同样格式：`name`、`user`、`check`（核对码）、`key`（要装的登录公钥，可多行）。退出码 3 表示接入码无效。
+
+`keys` 给修复用，没有输入，输出 `name`、`user`、`key`：现在该装在这台机器上的登录公钥。只回答等待确认和已放行的机器，凭它自己的密钥认出是哪一台；其他密钥得到退出码 3。
 
 **`ssh hop` 的退出码**：0 成功，1 操作失败，2 用法错误。`--json` 出错时在标准输出给 `{"error":{"code":"…","message":"…"}}`。
 
@@ -208,6 +211,7 @@ type Machine struct {
 type SSHD struct {
 	OK        bool      `json:"ok"`
 	HostKeyOK bool      `json:"host_key_ok"`
+	Refused   string    `json:"refused,omitempty"` // sshd 在，但拒绝了检查：它给的原因
 	CheckedAt time.Time `json:"checked_at"`
 }
 type Session struct {
@@ -250,7 +254,7 @@ type PersonKey struct {
 | 人 | `person_added` `person_key_added` `person_removed`，被操作的人名在 `detail.name` |
 | hop | `started` `stopped` |
 
-`sshd_down` 和 `sshd_up` 要带准确时间：第 2 期的 7 天在线条靠它们画出“登录服务没响应”的时段。
+`sshd_down` 和 `sshd_up` 要带准确时间：第 2 期的 7 天在线条靠它们画出“登录服务没响应”的时段。机器每次重新连上后，第一次检查没响应就记一条 `sshd_down`，不管断开前是什么状态；第一次就正常则不记。之后只在变化时记。机器断开就算这一段结束，不补 `sshd_up`。`host_key_changed` 同理：每次重新连上后记一次，之后换成另一把才再记。
 
 **服务器上的命令**：`hop init`（生成主机密钥和数据库，已存在就报错）、`hop serve`、`hop person add 名字 --key-file 文件`（加第一个人用）、`hop backup 目录`（数据库用 `VACUUM INTO`，连同主机密钥）、`hop version`。
 
@@ -271,9 +275,11 @@ type Link interface {
 
 - **旧系统的根证书**：老发行版可能不信任 HTTPS 证书，`curl` 会失败。验收时在目标机器上先试一次 `curl -I`。不行就把脚本用别的方式传过去执行，不要教人加 `-k`。
 - **SELinux**：在 AlmaLinux 9 上实测，systemd 直接执行 `/usr/bin/ssh` 会被拦（`203/EXEC`），经 `/usr/bin/env ssh` 启动就正常，读 `/etc/hop` 下的密钥、连非标准端口都没问题（[vm-variants.out](poc/vm-variants.out)）。更老的版本没有验证，`--check` 仍要能指出是被 SELinux 拦的。
-- **移除的人仍可能直接登录机器**：`person rm` 只管 hop 这一侧，他的公钥还留在机器的 `authorized_keys` 里，在能直接访问机器的网络里仍能登录。按安全承诺，hop 不能改机器上的文件，所以 `person rm` 的输出要提醒到机器上删掉注释为 `hop:人名` 的行。
+- **移除的人仍可能直接登录机器**：`person rm` 只管 hop 这一侧，他的公钥还留在机器的 `authorized_keys` 里，在能直接访问机器的网络里仍能登录。按安全承诺，hop 不能改机器上的文件，所以 `person rm` 的输出给出一条命令，由管理员在自己的电脑上执行，删掉各台机器上注释为 `hop:人名` 的行。
+- **新加的人登录不了已接入的机器**：同样因为 hop 不能改机器上的文件，在他之前接入的机器上没有他的公钥。`person add` 的输出给出一条补装命令，可以重复执行。
+- **一个人登录失败会连累所有人**：OpenSSH 9.8 起默认按来源地址处罚失败的登录，经 hop 的登录在机器看来都来自 127.0.0.1。实测（10.3 默认设置）连续失败 4 次，所有人在约 20 秒内都登录不了，继续失败最长 10 分钟。hop 要认出这种情况，不能报成“没响应”。多人使用的机器可以在 sshd 配置里加 `PerSourcePenaltyExemptList 127.0.0.1`，前提是没有别的工具把登录端口暴露到外面；hop 不替人改 sshd 配置，`--check` 会提示。
 - **经 hop 登录后重跑脚本**：会重启自己正在用的连接。内容有变化时用 `systemd-run` 延迟 2 秒重启，没有变化就不重启。
-- **机器同时装着别的穿透工具**：它的卸载脚本可能删掉相同的公钥。登记时把公钥也存到 `/etc/hop/login_keys`，不带参数重跑就能补回。
+- **机器同时装着别的穿透工具**：它的卸载脚本可能删掉相同的公钥。不带参数重跑就能补回：脚本用机器自己的密钥向 hop 取现在的名单。机器上不另存一份名单，否则已经移除的人会被装回去。
 
 > 以上是用户确认过的决定，实现时要偏离先问用户；用户不在场就选最保守的做法继续，交付时第一条汇报。以下是实现细节，可以按实际调整，改的地方写一句原因。
 
@@ -301,7 +307,7 @@ type Link interface {
 - `Attach`：旧连接 5 秒内有回应就拒绝新的，记 `key_reused` 事件；没回应就关掉旧的再登记。登记前在锁内重新确认机器仍是 `active`，防止认证之后、登记之前刚好被吊销。同一台机器的多个新连接排队处理。被拒的一方每 10 秒重试一次，所以 `key_reused` 每台机器每小时最多记一条。
 - 人的连接也登记在这里，登记时同样在锁内重新确认这个人和这把公钥还在，`DropPerson` 靠它断开。
 - 每 15 秒探测一次，15 秒没回应就断开，即最多 30 秒判定离线。人的连接同样处理。
-- `Open`：给人和机器接线，双向复制，处理半关闭，统计字节数，登记到 `sessions`。先打开机器一侧，成功后才接受人的通道，这样失败原因能随拒绝一起显示。限时 10 秒：机器刚断网时，要过最多 30 秒才会判定离线。
+- `Open`：给人和机器接线，双向复制，处理半关闭，统计字节数，登记到 `sessions`。先打开机器一侧，读到它的 sshd 发来 `SSH-` 开头的一行，才接受人的通道，并把读过的原样转给人；这样失败原因能随拒绝一起显示。断开前没有读到这一行、读了 4 KB 还没有、或者超时，都是拒绝，说明里带上 sshd 给的那行字（只留可打印 ASCII，最长 100 字符）。限时 10 秒：机器刚断网时，要过最多 30 秒才会判定离线。
 - `Open` 因为机器那边连不上 sshd 而失败时，顺便触发一次检查，`ls` 马上就准。
 - `DropMachine`、`DropSessions`、`DropPerson`：先改数据库再断开，顺序不能反。不在数据库事务里调用 hub，数据库只有一个连接，会互相等死。
 
@@ -330,14 +336,14 @@ type Link interface {
 - `person add` 收到私钥时拒绝，内容不保存也不写日志，并提示要用 `.pub` 文件。
 - 表格按显示宽度对齐，中文算两格。
 
-**检查 sshd**：连上 2 秒后、之后每 10 分钟、以及 `check` 时执行。用登记过的密钥类型去协商，比对主机密钥；不一致时记事件，`ls` 标出“主机密钥和接入时不同”，不阻止登录，由人的 ssh 自己拒绝。检查时接受旧算法，否则老系统会被误报成没响应；这一步不传任何机密。
+**检查 sshd**：连上 2 秒后、之后每 10 分钟、以及 `check` 时执行；没响应期间改为每 1 分钟，恢复后能很快显示出来。sshd 没发版本号、只回一行字就断开时，是它在但暂时拒绝连接：算没响应，原因放进 `Refused`。用登记过的密钥类型去协商，比对主机密钥；不一致时记事件，`ls` 标出“主机密钥和接入时不同”，不阻止登录，由人的 ssh 自己拒绝。检查时接受旧算法，否则老系统会被误报成没响应；这一步不传任何机密。
 
 **`install.sh`**
 - 整个脚本包在一个函数里，最后一行才调用，下载到一半断掉就什么都不执行。脚本是从标准输入读进来的，里面会读标准输入的命令都要接 `</dev/null` 或自己的输入，否则会把脚本剩下的部分吃掉。
 - 前置检查：root、systemd、`curl`、`ssh`、`ssh-keygen`、本机 sshd 端口有监听且允许公钥登录、能连上 `--addr`。任何一项不过就退出，此前不写任何文件。
 - 新密钥先放在 `/etc/hop/` 里按接入码区分的临时位置，登记成功才换成正式的。hop 明确答复接入码无效就删掉，恢复成没动过的样子；连不上或没收到答复就留着，重跑同一条命令时用的还是这把，这样“登记成功但回应丢失”才能得到同样的结果。
 - 登录用户要等登记后才知道。它不存在或者不能用公钥登录时，机器上不留改动，并说明要对方重新生成一条带 `--user` 的命令。
-- 文件：`/etc/hop/`（`id_ed25519`、`known_hosts`、`login_keys`）、系统用户 `hop-dial`、`/etc/systemd/system/hop-dial.service`。私钥属于 root，`hop-dial` 只能读。hop 服务端自己的账号叫 `hop`、服务叫 `hop.service`，都不重名：hop 所在的服务器也可能被接入，重名的话 `--uninstall` 会删掉服务端的账号。
+- 文件：`/etc/hop/`（`id_ed25519`、`known_hosts`）、系统用户 `hop-dial`、`/etc/systemd/system/hop-dial.service`。私钥属于 root，`hop-dial` 只能读。hop 服务端自己的账号叫 `hop`、服务叫 `hop.service`，都不重名：hop 所在的服务器也可能被接入，重名的话 `--uninstall` 会删掉服务端的账号。
 - 系统服务执行的命令，参数和端到端测试共用一个模板。`ssh` 要经 `/usr/bin/env` 启动，原因见「风险与待定」的 SELinux；以后给服务加 `NoNewPrivileges` 之类的限制，也要在开着 SELinux 的系统上重新验证：
   ```
   /usr/bin/env ssh -N -T -F /dev/null -i /etc/hop/id_ed25519 -p PORT
@@ -349,6 +355,8 @@ type Link interface {
   ```
   `Restart=always`、`RestartSec=10`、`StartLimitIntervalSec=0`。sshd 没有监听 127.0.0.1 时，转发目标换成它实际监听的地址。
 - 登录公钥追加到登录用户的 `authorized_keys`，行尾注释写 `hop:人名`；已有相同公钥就跳过，卸载时只删带这个注释的行。有 SELinux 时执行 `restorecon`。
+- 修复时用 `enroll` 的 `keys` 取名单：缺的补上，注释是 `hop:人名` 但不在名单里的删掉。取不到或者名单是空的，就不动公钥，并说明原因。
+- `--check` 在 sshd 开着 `PerSourcePenalties`、又没有豁免 127.0.0.1 时给出提示，不算不通过。
 - 卸载时先删公钥和文件，停服务、删用户放在最后，交给 `systemd-run` 执行：经 hop 登录进来卸载时，停服务会切断自己这次登录。
 
 **`hop serve` 退出**：收到 SIGTERM 后写好 `presence` 和 `sessions` 的结束时间再关连接。
@@ -360,6 +368,7 @@ type Link interface {
 type State string // offline connecting online unresponsive
 type Check struct {
 	OK, HostKeyOK bool
+	Refused       string // sshd 在，但拒绝了这次检查：它给的那一行；此时 OK 为 false
 	At            time.Time
 }
 type Login struct {
@@ -395,6 +404,7 @@ type EnrollResult struct {
 	LoginKeys             []string
 }
 func (o *Ops) Enroll(ctx context.Context, r EnrollRequest) (EnrollResult, error) // 接入码无效时是 ErrInvalidCode
+func (o *Ops) LoginKeys(ctx context.Context, key ssh.PublicKey) (EnrollResult, error) // 修复用，没有 CheckCode；不是等待确认或已放行的机器时是 ErrInvalidCode
 func (o *Ops) Run(ctx context.Context) error // 到期和每天的清理，由 hop serve 启动，ctx 结束时返回
 
 // internal/cli，第 3 步实现。人执行 ssh hop <命令> 时由 sshd 调用，返回退出码
@@ -440,5 +450,7 @@ func cli.New(o *ops.Ops) *cli.CLI
 
 - `--json` 输出用 golden 文件固定。
 - `install.sh` 过 `shellcheck`，并测试渲染时对 shell 特殊字符的转义。
+- 端到端测试用的 sshd，版本是 9.8 以上时配置里写 `PerSourcePenalties no`，否则连着几次失败登录就会偶发失败。另有用例打开它，确认 hop 能认出暂时拒绝。
+- 移除一个人、在机器上跑修复之后，他的公钥从 `authorized_keys` 里消失；机器原有的公钥不变。
 - 端到端测试在 macOS 和 Linux 都要能跑，只使用自己的 ssh 配置（`-F`），不读写 `~/.ssh`。给 Linux 用 `go test -c` 交叉编译后传过去执行。
 - Linux 用本机的一次性虚拟机（Lima，`limactl`），不碰真实的服务器，用完删除。实测建一台约 1 分半，虚拟机里重启 14 秒后可用。第 4 步要过四个系统：Debian 12（一般情况）、Ubuntu 24.04（sshd 由 socket 启动）、AlmaLinux 9（开着 SELinux）、AlmaLinux 8（较老的 OpenSSH 和 systemd）。
