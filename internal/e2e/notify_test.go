@@ -115,6 +115,15 @@ func TestNotifications(t *testing.T) {
 	h.startProcess()
 	c.dial()
 	waitFor(t, "a message about vendor-b", told(b, store.AlertOffline))
+	// Killed right after sending and before writing that down, hop sends it again.
+	waitFor(t, "hop to have written down that it told about vendor-b", func() (written bool) {
+		h.withStore(func(s *store.Store) {
+			written = slices.ContainsFunc(must(s.OpenAlerts(t.Context())), func(a store.Alert) bool {
+				return a.MachineID == b.ID && a.Kind == store.AlertOffline && len(a.Detail.SentTo) == 2
+			})
+		})
+		return written
+	})
 
 	h.process.kill()
 	c.dialer.wantExitWithin(t, patience)
