@@ -2,7 +2,13 @@
 
 一个 Go 程序，让人用 `ssh 名字.hop` 登录分散在各处的服务器。连不进去的机器用系统自带的 `ssh -N -R` 拨入，人用系统自带的 `ssh` 经 `ProxyJump` 登录，hop 按名字把两边接起来。
 
-现状：设计已定，还没有正式代码。
+现状：第 1 期开发中。已有名字规则（`internal/names`）、数据库（`internal/store`）和 `hop init`、`hop backup`、`hop version`；`internal/hub`、`internal/ops`、`internal/cli` 只有类型和空实现，还不能接入或登录机器。进度看第 1 期 spec 的「实施步骤」。
+
+## 常用命令
+
+- `make test` — 全部静态检查和测试。只测一个包：`mise exec -- go test ./internal/store`
+- `make build` — 编译本机用的 `dist/hop`
+- `make -j2 dist` — 编译 Linux 用的 `dist/hop-linux-amd64`、`dist/hop-linux-arm64`，静态链接
 
 ## 先读
 

@@ -286,12 +286,16 @@ type Link interface {
 **版本**：Go 1.27.5（1.27.4 和 1.27.5 都修了 `net/http` 的安全问题）；`golang.org/x/crypto` v0.62.0（v0.59 之前，在连接刚断开时打开通道可能一直等不到结果，接线正好会碰到）；`modernc.org/sqlite` v1.64.0。
 
 **`names`**
-- `ParseHost` 去掉 `.hop` 后缀并转小写。`CheckCode` 取公钥 SHA-256 的前 80 位，用 32 字符表 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`（没有 I、O、0、1）编码；接入码 8 个随机字符，用同一个字符表。比对前都去掉连字符和空白、转成大写。
-- 人名可以用各国文字的字母、数字和 `-_.`，最长 31 个字符。空白和控制字符一律不收：人名会写进机器的 `authorized_keys`，混进换行就等于能加任意公钥。
+- `ParseHost` 去掉 `.hop` 后缀并转小写。`CheckCode` 取公钥 SHA-256 的前 80 位，用 32 字符表 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`（没有 I、O、0、1）编码；接入码 8 个随机字符，用同一个字符表。比对前都去掉空白和各种连字符（聊天软件会把 `-` 换成长横线）、转成大写。大小写只转 ASCII 字母，否则 `K`（开尔文符号）这类字符会变成合法的 `k`。
+- 人名可以用各国文字的字母、数字和 `-_.`，以字母或数字开头（`-x` 会被当成选项），最长 31 个字符。空白和控制字符一律不收：人名会写进机器的 `authorized_keys`，混进换行就等于能加任意公钥。
 
 **`store`**
 - 每个迁移和它的 `user_version` 在同一个事务里提交。参考实现是分开写的，中途断电会把迁移重复执行一遍。
 - `hop.db` 先以 0600 建好再打开，SQLite 的 `-wal`、`-shm` 会沿用它的权限。
+- 改动机器、人、`presence`、`sessions` 的方法，在同一个事务里写好对应的 `events`，调用方不用再写。只有 `code_mismatch`、`kicked`、`sshd_down`、`sshd_up`、`host_key_changed`、`key_reused`、`started`、`stopped` 由调用方用 `AddEvent` 写。每种事件的 `detail` 有哪些字段，列在 `internal/store/events.go`。
+- 不收 SSH 证书。证书的指纹和里面的公钥不同，收了的话，吊销过的密钥换张证书就能再登记。
+- `Backup` 不做迁移。升级前的备份可能是用新程序做的，迁移过就退不回去了。
+- `hop serve` 占住 SSH 端口之后、接受连接之前调用一次 `Recover`（补结束时间），之后每 30 秒调用 `MarkAlive`。先占端口，是防止误开第二个 `serve` 时把正在运行的那个的记录都结束掉。
 
 **`hub`**
 - `Attach`：旧连接 5 秒内有回应就拒绝新的，记 `key_reused` 事件；没回应就关掉旧的再登记。登记前在锁内重新确认机器仍是 `active`，防止认证之后、登记之前刚好被吊销。同一台机器的多个新连接排队处理。被拒的一方每 10 秒重试一次，所以 `key_reused` 每台机器每小时最多记一条。
@@ -403,13 +407,19 @@ type Request struct {
 	Stdout, Stderr io.Writer
 }
 func (c *CLI) Run(ctx context.Context, r Request) int
+
+// 由 hop serve 组装：hub → ops → cli
+func ops.New(s *store.Store, live ops.Live, publicURL string) *ops.Ops // publicURL 即 --public-url，拼接入命令用
+func cli.New(o *ops.Ops) *cli.CLI
 ```
+
+`cmd/hop` 每个子命令一个文件，在自己的 `init()` 里调用 `register`，加命令不用改别的文件。参数用 `parseFlags` 解析，它负责环境变量、`-h` 和用法错误。
 
 ### 实施步骤
 
 每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，其余按顺序。
 
-- [ ] **1. 骨架、名字规则、存储**：`go.mod`（`github.com/reorx/hop`）、`mise.toml`、`Makefile`、版本号注入；`names`，带属性测试；`store` 的表结构、迁移、权限、启动时补结束时间；`hop init`、`backup`、`version`；包之间的接口
+- [x] **1. 骨架、名字规则、存储**：`go.mod`（`github.com/reorx/hop`）、`mise.toml`、`Makefile`、版本号注入；`names`，带属性测试；`store` 的表结构、迁移、权限、启动时补结束时间；`hop init`、`backup`、`version`；包之间的接口
 - [ ] **2. 接线**：`hub`，用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争；`sshd` 和端到端测试框架，用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝；检查 sshd；`hop serve`
 - [ ] **3. 操作和命令**：`ops` 和 `cli` 的全部命令，文本和 JSON 输出，命令行拆分带属性测试；到期、清理；`hop person add`
 - [ ] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载

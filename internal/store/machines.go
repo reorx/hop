@@ -1,0 +1,333 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// Machine statuses.
+const (
+	StatusInvited = "invited" // the invite code has not been used yet
+	StatusPending = "pending" // enrolled, waiting for the check code
+	StatusActive  = "active"
+	StatusRevoked = "revoked"
+)
+
+// Reasons in Machine.RevokeReason.
+const (
+	RevokeManual  = "manual"
+	RevokeRefused = "refused"
+	RevokeExpired = "expired"
+)
+
+type Machine struct {
+	ID              int64
+	Name            string
+	Group           string
+	Note            string
+	Status          string
+	LoginUser       string
+	InviteExpiresAt *time.Time
+	PublicKey       string // "type base64", empty until enrolled; see Key
+	Fingerprint     string // SHA256:…, empty until enrolled
+	HostKeys        []string
+	Hostname        string
+	OS              string
+	Arch            string
+	EnrolledIP      string
+	ExpiresAt       *time.Time
+	CreatedAt       time.Time // of the latest invitation
+	EnrolledAt      *time.Time
+	ConfirmedAt     *time.Time
+	RevokedAt       *time.Time
+	RevokeReason    string
+}
+
+// CanDialIn is the rule for letting a machine connect. It holds from the very
+// moment of expiry, before ExpireDue has changed the status.
+func (m Machine) CanDialIn(now time.Time) bool {
+	return m.Status == StatusActive && !m.expired(now)
+}
+
+func (m Machine) expired(now time.Time) bool {
+	return m.ExpiresAt != nil && !now.Before(*m.ExpiresAt)
+}
+
+// Key parses PublicKey.
+func (m Machine) Key() (ssh.PublicKey, error) {
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(m.PublicKey))
+	return key, err
+}
+
+// Invitation describes a machine that has not enrolled yet. CodeHash comes from
+// names.HashInviteCode.
+type Invitation struct {
+	Name          string
+	Group         string
+	Note          string
+	LoginUser     string
+	ExpiresAt     *time.Time
+	CodeHash      string
+	CodeExpiresAt time.Time
+}
+
+// Enrollment is what a machine reports about itself. Hostname, OS and Arch are
+// stored as given and come from a machine nobody has checked yet.
+type Enrollment struct {
+	CodeHash string
+	Key      ssh.PublicKey
+	HostKeys []ssh.PublicKey
+	Hostname string
+	OS       string
+	Arch     string
+	IP       string
+}
+
+// MachineUpdate changes the fields that are not nil. A zero ExpiresAt removes
+// the expiry.
+type MachineUpdate struct {
+	Group     *string
+	Note      *string
+	ExpiresAt *time.Time
+}
+
+const machineColumns = `id, name, group_name, note, status, login_user, invite_expires_at,
+	COALESCE(public_key, ''), COALESCE(fingerprint, ''), host_keys, hostname, os, arch, enrolled_ip,
+	expires_at, created_at, enrolled_at, confirmed_at, revoked_at, revoke_reason`
+
+func scanMachine(rows *sql.Rows) (m Machine, err error) {
+	var hostKeys string
+	err = rows.Scan(&m.ID, &m.Name, &m.Group, &m.Note, &m.Status, &m.LoginUser, intoPtr(&m.InviteExpiresAt),
+		&m.PublicKey, &m.Fingerprint, &hostKeys, &m.Hostname, &m.OS, &m.Arch, &m.EnrolledIP,
+		intoPtr(&m.ExpiresAt), into(&m.CreatedAt), intoPtr(&m.EnrolledAt), intoPtr(&m.ConfirmedAt), intoPtr(&m.RevokedAt), &m.RevokeReason)
+	if hostKeys != "" {
+		m.HostKeys = strings.Split(hostKeys, "\n")
+	}
+	return m, err
+}
+
+// machines runs a query for whole rows; rest is what follows FROM machines.
+func machines(ctx context.Context, q querier, rest string, args ...any) ([]Machine, error) {
+	return collect(ctx, q, scanMachine, "SELECT "+machineColumns+" FROM machines "+rest, args...)
+}
+
+func (s *Store) MachineByID(ctx context.Context, id int64) (Machine, error) {
+	return first(machines(ctx, s.db, "WHERE id = ?", id))
+}
+
+// MachineByName finds the machine that has the name now, or else the one that
+// was the last to have it and is revoked.
+func (s *Store) MachineByName(ctx context.Context, name string) (Machine, error) {
+	return first(machines(ctx, s.db, "WHERE name = ? ORDER BY status = 'revoked', id DESC LIMIT 1", name))
+}
+
+// MachineByFingerprint also finds revoked machines.
+func (s *Store) MachineByFingerprint(ctx context.Context, fingerprint string) (Machine, error) {
+	return first(machines(ctx, s.db, "WHERE fingerprint = ?", fingerprint))
+}
+
+// ListMachines sorts by name.
+func (s *Store) ListMachines(ctx context.Context, withRevoked bool) ([]Machine, error) {
+	return machines(ctx, s.db, "WHERE ? OR status <> 'revoked' ORDER BY name, id", withRevoked)
+}
+
+// Invite adds a machine, or replaces an invitation for the same name that has
+// not been used: all its settings, its code and its creation time. It returns
+// ErrNameTaken once a machine has enrolled under the name.
+func (s *Store) Invite(ctx context.Context, in Invitation, by int64, at time.Time) (Machine, error) {
+	return s.changeMachine(ctx, func(tx *sql.Tx) (int64, error) {
+		id, err := putInvitation(ctx, tx, in, at)
+		if err != nil {
+			return 0, err
+		}
+		detail := map[string]any{"user": in.LoginUser}
+		if in.Group != "" {
+			detail["group"] = in.Group
+		}
+		if in.ExpiresAt != nil {
+			detail["expires_at"] = in.ExpiresAt.UTC().Format(time.RFC3339)
+		}
+		return id, addEvent(ctx, tx, NewEvent{At: at, Kind: EventInvited, PersonID: by, MachineID: id, Detail: detail})
+	})
+}
+
+func putInvitation(ctx context.Context, tx *sql.Tx, in Invitation, at time.Time) (int64, error) {
+	current, err := first(machines(ctx, tx, "WHERE name = ? AND status <> 'revoked'", in.Name))
+	values := []any{in.Name, in.Group, in.Note, in.LoginUser, in.CodeHash, formatTime(in.CodeExpiresAt), formatTimePtr(in.ExpiresAt), formatTime(at)}
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return insertedID(tx.ExecContext(ctx, `
+INSERT INTO machines (name, group_name, note, login_user, invite_hash, invite_expires_at, expires_at, created_at, status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'invited')`, values...))
+	case err != nil:
+		return 0, err
+	case current.Status != StatusInvited:
+		return 0, ErrNameTaken
+	}
+	_, err = tx.ExecContext(ctx, `
+UPDATE machines SET name = ?, group_name = ?, note = ?, login_user = ?, invite_hash = ?, invite_expires_at = ?, expires_at = ?, created_at = ?
+WHERE id = ?`, append(values, current.ID)...)
+	return current.ID, err
+}
+
+// Enroll uses up an invite code and ties the machine to its key. The same key
+// presenting the same code again gets the same machine back, without another
+// event: its first answer may have been lost. Any other code that does not work
+// is ErrInvalidCode. A key that somebody has is a *KeyInUseError and leaves the
+// code usable.
+func (s *Store) Enroll(ctx context.Context, e Enrollment, at time.Time) (Machine, error) {
+	return s.changeMachine(ctx, func(tx *sql.Tx) (int64, error) {
+		m, err := first(machines(ctx, tx, "WHERE invite_hash = ?", e.CodeHash))
+		if errors.Is(err, ErrNotFound) || err == nil && (m.Status == StatusRevoked || m.expired(at)) {
+			return 0, ErrInvalidCode
+		}
+		if err != nil {
+			return 0, err
+		}
+		if m.Status != StatusInvited {
+			if m.Fingerprint != ssh.FingerprintSHA256(e.Key) {
+				return 0, ErrInvalidCode
+			}
+			return m.ID, nil
+		}
+		if !at.Before(*m.InviteExpiresAt) {
+			return 0, ErrInvalidCode
+		}
+		return m.ID, enroll(ctx, tx, m.ID, e, at)
+	})
+}
+
+func enroll(ctx context.Context, tx *sql.Tx, id int64, e Enrollment, at time.Time) error {
+	key, fingerprint, err := claimKey(ctx, tx, e.Key)
+	if err != nil {
+		return err
+	}
+	hostKeys := make([]string, len(e.HostKeys))
+	for i, k := range e.HostKeys {
+		hostKeys[i] = keyText(k)
+	}
+	if _, err := tx.ExecContext(ctx, `
+UPDATE machines SET status = 'pending', public_key = ?, fingerprint = ?, host_keys = ?, hostname = ?, os = ?, arch = ?, enrolled_ip = ?, enrolled_at = ?
+WHERE id = ?`, key, fingerprint, strings.Join(hostKeys, "\n"), e.Hostname, e.OS, e.Arch, e.IP, formatTime(at), id); err != nil {
+		return err
+	}
+	return addEvent(ctx, tx, NewEvent{At: at, Kind: EventEnrolled, MachineID: id, Detail: map[string]any{
+		"ip": e.IP, "hostname": e.Hostname, "os": e.OS, "arch": e.Arch,
+	}})
+}
+
+// Confirm lets a pending machine in. Comparing the check code is up to the caller.
+func (s *Store) Confirm(ctx context.Context, id, by int64, at time.Time) error {
+	return s.setStatus(ctx, id, []string{StatusPending}, "status = 'active', confirmed_at = ?", []any{formatTime(at)},
+		NewEvent{At: at, Kind: EventConfirmed, PersonID: by})
+}
+
+// Refuse revokes a machine that is waiting for confirmation.
+func (s *Store) Refuse(ctx context.Context, id, by int64, at time.Time) error {
+	return s.setStatus(ctx, id, []string{StatusPending}, revocation, []any{formatTime(at), RevokeRefused},
+		NewEvent{At: at, Kind: EventRefused, PersonID: by})
+}
+
+// Revoke revokes a machine in any other status.
+func (s *Store) Revoke(ctx context.Context, id, by int64, at time.Time) error {
+	return s.setStatus(ctx, id, []string{StatusInvited, StatusPending, StatusActive}, revocation, []any{formatTime(at), RevokeManual},
+		NewEvent{At: at, Kind: EventRevoked, PersonID: by})
+}
+
+const revocation = "status = 'revoked', revoked_at = ?, revoke_reason = ?"
+
+// UpdateMachine changes a machine that is not revoked.
+func (s *Store) UpdateMachine(ctx context.Context, id int64, u MachineUpdate, by int64, at time.Time) error {
+	var sets []string
+	var args []any
+	detail := map[string]any{}
+	set := func(column string, arg any, field string, recorded any) {
+		sets, args = append(sets, column+" = ?"), append(args, arg)
+		detail[field] = recorded
+	}
+	if u.Group != nil {
+		set("group_name", *u.Group, "group", *u.Group)
+	}
+	if u.Note != nil {
+		set("note", *u.Note, "note", *u.Note)
+	}
+	switch {
+	case u.ExpiresAt == nil:
+	case u.ExpiresAt.IsZero():
+		set("expires_at", nil, "expires_at", nil)
+	default:
+		set("expires_at", formatTime(*u.ExpiresAt), "expires_at", u.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	return s.setStatus(ctx, id, []string{StatusInvited, StatusPending, StatusActive}, strings.Join(sets, ", "), args,
+		NewEvent{At: at, Kind: EventUpdated, PersonID: by, Detail: detail})
+}
+
+// NextExpiry is the earliest time at which ExpireDue will find a machine, or nil.
+func (s *Store) NextExpiry(ctx context.Context) (at *time.Time, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT MIN(expires_at) FROM machines WHERE status <> 'revoked'").Scan(intoPtr(&at))
+	return at, err
+}
+
+// ExpireDue revokes every machine whose time is up at the given moment and
+// returns them, for the caller to disconnect.
+func (s *Store) ExpireDue(ctx context.Context, at time.Time) ([]Machine, error) {
+	var due []Machine
+	err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		due, err = collect(ctx, tx, scanMachine, `
+UPDATE machines SET `+revocation+` WHERE status <> 'revoked' AND expires_at <= ?
+RETURNING `+machineColumns, formatTime(at), RevokeExpired, formatTime(at))
+		if err != nil {
+			return err
+		}
+		for _, m := range due {
+			if err := addEvent(ctx, tx, NewEvent{At: at, Kind: EventExpired, MachineID: m.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return due, nil
+}
+
+// changeMachine returns the machine as fn left it.
+func (s *Store) changeMachine(ctx context.Context, fn func(*sql.Tx) (int64, error)) (m Machine, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		id, err := fn(tx)
+		if err != nil {
+			return err
+		}
+		m, err = first(machines(ctx, tx, "WHERE id = ?", id))
+		return err
+	})
+	return m, err
+}
+
+// setStatus applies set to a machine and records e, if its status is one of from.
+func (s *Store) setStatus(ctx context.Context, id int64, from []string, set string, args []any, e NewEvent) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		m, err := first(machines(ctx, tx, "WHERE id = ?", id))
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(from, m.Status) {
+			return ErrWrongStatus
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE machines SET "+set+" WHERE id = ?", append(args, id)...); err != nil {
+			return err
+		}
+		e.MachineID = id
+		return addEvent(ctx, tx, e)
+	})
+}
