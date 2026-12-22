@@ -54,9 +54,10 @@ func keyLine(n byte, comment string) string {
 
 // fakeLive is a hub in which the test decides who is connected.
 type fakeLive struct {
-	mu     sync.Mutex
-	status map[int64]hub.Status
-	keys   map[string]bool
+	mu       sync.Mutex
+	status   map[int64]hub.Status
+	keys     map[string]bool
+	checking func() // is called while a check is going on
 }
 
 func (f *fakeLive) KeysInUse() map[string]bool { return f.keys }
@@ -76,7 +77,13 @@ func (f *fakeLive) set(id int64, s hub.Status) {
 	f.status[id] = s
 }
 
-func (f *fakeLive) Check(_ context.Context, id int64) (hub.Status, error) {
+func (f *fakeLive) Check(ctx context.Context, id int64) (hub.Status, error) {
+	if f.checking != nil {
+		f.checking()
+	}
+	if err := ctx.Err(); err != nil {
+		return hub.Status{}, err
+	}
 	s := f.Status(id)
 	if s.Check != nil {
 		c := *s.Check
@@ -103,6 +110,7 @@ func (f *fakeLive) DropPerson(int64) {}
 type hop struct {
 	*testing.T
 	ctx     context.Context
+	path    string // of the database
 	store   *store.Store
 	ops     *ops.Ops
 	live    *fakeLive
@@ -120,9 +128,10 @@ func siteConfig(o *ops.Ops, s *store.Store) Config {
 func inHop(t *testing.T, test func(h *hop)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		db := must(store.Create(filepath.Join(t.TempDir(), "hop.db")))
+		path := filepath.Join(t.TempDir(), "hop.db")
+		db := must(store.Create(path))
 		defer db.Close()
-		h := &hop{T: t, ctx: t.Context(), store: db, live: &fakeLive{status: map[int64]hub.Status{}}}
+		h := &hop{T: t, ctx: t.Context(), path: path, store: db, live: &fakeLive{status: map[int64]hub.Status{}}}
 		h.ops = ops.New(db, h.live, "https://hop.example.com")
 		h.site = must(newSite(siteConfig(h.ops, db)))
 		h.handler = h.site.handler()

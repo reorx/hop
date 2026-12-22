@@ -3,7 +3,6 @@ package httpd
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -131,7 +130,7 @@ func (s *site) fleet(ctx context.Context) (*fleet, error) {
 // one that has it now or had it last.
 func (f *fleet) find(name string) (found ops.Machine, ok bool) {
 	for _, m := range f.machines {
-		if m.Name == name && (!ok || !isRevoked(m) || isRevoked(found) && m.Since.After(found.Since)) {
+		if m.Name == name && (!ok || !isRevoked(m) || isRevoked(found) && m.ID > found.ID) {
 			found, ok = m, true
 		}
 	}
@@ -562,8 +561,11 @@ func (s *site) showMachine(w http.ResponseWriter, r *http.Request, who ops.WebSe
 	s.showConsole(w, r, who, code, d.Machine.Name, d.To(more...), console{Open: true, List: f.list(d.filter), Detail: d})
 }
 
-func machineName(r *http.Request) string {
-	name, err := names.ParseHost(r.PathValue("name"))
+func machineName(r *http.Request) string { return hostName(r.PathValue("name")) }
+
+// hostName is the name of a machine as somebody typed it, or "".
+func hostName(s string) string {
+	name, err := names.ParseHost(s)
 	if err != nil {
 		return ""
 	}
@@ -669,26 +671,5 @@ func (s *site) showNew(w http.ResponseWriter, r *http.Request, who ops.WebSessio
 	s.showConsole(w, r, who, code, "接入新机器", by.to("/new", more...), console{Empty: len(f.machines) == 0, Open: true, List: f.list(by), Form: form})
 }
 
-// ---- What the actions share ----
-
 // broken is the message for an error that is not about what somebody entered.
 const broken = "没有成功，hop 内部出错了，什么都没有改变。可以再试一次。"
-
-// explain puts an error where it belongs on the page: at the field, at the button
-// of the action, or on top if the machine is not what the page said it was.
-func (d *detail) explain(action string, err error) (code int) {
-	var status *ops.StatusError
-	var bad *ops.InputError
-	switch {
-	case errors.As(err, &status), errors.Is(err, store.ErrNotFound):
-		d.Problem = err.Error() + "。"
-	case errors.As(err, &bad):
-		d.Errors[bad.Field] = err.Error()
-	case errors.Is(err, ops.ErrCodeMismatch):
-		d.Errors[ops.FieldCode] = err.Error() + "。请对方重新看一遍屏幕；还是对不上，说明这不是要接入的机器，应该拒绝。"
-	default:
-		d.Errors[action] = broken
-		return http.StatusInternalServerError
-	}
-	return http.StatusUnprocessableEntity
-}

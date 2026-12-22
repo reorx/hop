@@ -45,14 +45,18 @@ type page func(w http.ResponseWriter, r *http.Request, who ops.WebSession)
 // handler.
 func (s *site) pages() map[string]page {
 	return map[string]page{
-		"GET /{$}":        s.home,
-		"GET /m/{name}":   s.machine,
-		"GET /new":        s.newMachine,
-		"GET /people":     s.people,
-		"GET /people/new": s.newPerson,
-		"GET /log":        s.log,
-		"POST /logout":    s.logOut,
-		"/":               s.notFound,
+		"GET /{$}":                s.home,
+		"GET /m/{name}":           s.machine,
+		"GET /new":                s.newMachine,
+		"GET /people":             s.people,
+		"GET /people/new":         s.newPerson,
+		"GET /log":                s.log,
+		"POST /new":               s.invite,
+		"POST /m/{name}/{action}": s.act,
+		"POST /people/add":        s.addPerson,
+		"POST /people/remove":     s.removePerson,
+		"POST /logout":            s.logOut,
+		"/":                       s.notFound,
 	}
 }
 
@@ -75,7 +79,11 @@ func (s *site) handler() http.Handler {
 	inside := http.NewServeMux()
 	for pattern, answer := range s.pages() {
 		inside.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			answer(w, r, r.Context().Value(whoKey{}).(ops.WebSession))
+			who := r.Context().Value(whoKey{}).(ops.WebSession)
+			if r.Method == http.MethodPost { // is finished and recorded even if the browser goes away
+				r = r.WithContext(context.WithoutCancel(r.Context()))
+			}
+			answer(w, r, who)
 		})
 	}
 	behind := guarded(s.sameOrigin(s.requireLogin(inside)))

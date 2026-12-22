@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,13 @@ func (h *hop) everyRequest() (requests []*http.Request) {
 			method, path = "GET", pattern
 		}
 		path = strings.NewReplacer("{$}", "", "{name}", "vendor-a").Replace(path)
-		requests = append(requests, httptest.NewRequest(method, path, nil))
+		if !strings.Contains(path, "{action}") {
+			requests = append(requests, httptest.NewRequest(method, path, nil))
+			continue
+		}
+		for action := range h.site.actions() {
+			requests = append(requests, httptest.NewRequest(method, strings.ReplaceAll(path, "{action}", action), nil))
+		}
 	}
 	return requests
 }
@@ -52,7 +59,7 @@ func TestNothingWithoutLoggingIn(t *testing.T) {
 		wants := func(when string, b *browser, hint string) {
 			t.Helper()
 			requests := h.everyRequest()
-			if len(requests) < 8 {
+			if len(requests) < 18 {
 				t.Fatalf("only %d routes", len(requests))
 			}
 			for _, r := range []struct{ method, path string }{
@@ -225,6 +232,7 @@ func TestAWeekWithoutUse(t *testing.T) {
 // Another site can make a browser send requests, with the cookie.
 func TestRequestsFromOtherSites(t *testing.T) {
 	inHop(t, func(h *hop) {
+		id := strconv.FormatInt(h.active("vendor-a", ops.InviteOptions{}).ID, 10)
 		for name, header := range map[string]http.Header{
 			"another site":      {"Sec-Fetch-Site": {"cross-site"}, "Origin": {"https://evil.example"}},
 			"a sibling domain":  {"Sec-Fetch-Site": {"same-site"}, "Origin": {"https://evil.example.com"}},
@@ -232,23 +240,23 @@ func TestRequestsFromOtherSites(t *testing.T) {
 			"a hidden origin":   {"Origin": {"null"}},
 			"plain HTTP origin": {"Origin": {"http://hop.example.com"}, "Sec-Fetch-Site": {"cross-site"}},
 		} {
-			for pattern := range h.site.pages() {
-				if !strings.HasPrefix(pattern, "POST ") {
+			for _, r := range h.everyRequest() {
+				if r.Method != "POST" {
 					continue
 				}
+				path := r.URL.Path
 				b := h.loggedIn(h.alice)
 				b.header = header
 				before := len(must(h.store.Events(h.ctx, store.EventFilter{})))
-				path := strings.Replace(strings.TrimPrefix(pattern, "POST "), "{name}", "vendor-a", 1)
-				if w := b.post(path, "name", "vendor-z", "key", keyLine(77, "")); w.Code != http.StatusForbidden {
-					t.Errorf("%s: %s: %d", name, pattern, w.Code)
+				if w := b.post(path, "name", "vendor-z", "key", keyLine(77, ""), "id", id); w.Code != http.StatusForbidden {
+					t.Errorf("%s: %s: %d", name, path, w.Code)
 				}
 				if after := len(must(h.store.Events(h.ctx, store.EventFilter{}))); after != before {
-					t.Errorf("%s: %s has done something", name, pattern)
+					t.Errorf("%s: %s has done something", name, path)
 				}
 				b.header = http.Header{}
 				if w := b.get("/"); w.Code != http.StatusOK {
-					t.Errorf("%s: %s has logged alice out", name, pattern)
+					t.Errorf("%s: %s has logged alice out", name, path)
 				}
 			}
 			b := h.browser()

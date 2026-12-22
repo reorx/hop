@@ -115,7 +115,7 @@
     return (
       pressed ||
       (el.contains(active) && active.matches('input,textarea,select')) ||
-      $('[data-asking]', el) !== null ||
+      $('[data-asking],.err', el) !== null || // an error stays until something is done about it
       $$('input:not([type=hidden]),textarea', el).some((i) => i.value !== i.defaultValue) ||
       (!selection.isCollapsed && selection.containsNode(el, true))
     );
@@ -252,6 +252,20 @@
 
   // ---- What people do ----
 
+  // typedIn is what somebody has entered in the forms of el, but not sent yet.
+  // Opening a question next to it must not lose it.
+  const typedIn = (el) =>
+    $$('form[method=post] :is(input:not([type=hidden]),textarea)', el || document)
+      .filter((field) => field.value !== field.defaultValue)
+      .map(({ form, name, value }) => ({ action: form.getAttribute('action'), name, value }));
+
+  function typeAgain(typed) {
+    for (const { action, name, value } of typed) {
+      const form = $$('form').find((f) => f.getAttribute('action') === action);
+      if (form?.elements[name]) form.elements[name].value = value;
+    }
+  }
+
   // load goes to another state of the page without losing the place on it.
   async function load(address) {
     clearTimeout(timer);
@@ -260,7 +274,9 @@
     if (mine !== turn) return;
     const page = answer.status && parse(answer.html);
     if (!page || !$('#app', page)) return location.assign(address);
+    const typed = typedIn($('.side'));
     show(page);
+    typeAgain(typed);
     const question = $('[data-asking]');
     question?.focus({ preventScroll: true });
     question?.scrollIntoView({ block: 'nearest' });
