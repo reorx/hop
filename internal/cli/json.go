@@ -46,6 +46,8 @@ type jsonSSHD struct {
 	HostKeyOK bool      `json:"host_key_ok"`
 	Refused   string    `json:"refused,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
+
+	Unreachable bool `json:"unreachable,omitempty"` // hop could not connect to it, only if mode is direct
 }
 
 type jsonSession struct {
@@ -107,12 +109,12 @@ func machineToJSON(m ops.Machine) jsonMachine {
 		AlertAfter: alertAfter(m.AlertAfter),
 	}
 	if c := m.Check; c != nil {
-		j.SSHD = &jsonSSHD{c.OK, c.HostKeyOK, c.Refused, jsonTime(c.At)}
+		j.SSHD = &jsonSSHD{c.OK, c.HostKeyOK, c.Refused, jsonTime(c.At), c.Unreachable}
 	}
 	for _, l := range m.Logins {
 		j.Sessions = append(j.Sessions, jsonSession{l.Person, jsonTime(l.StartedAt)})
 	}
-	if m.EnrolledAt != nil { // members are not told
+	if m.EnrolledAt != nil && !m.Direct() { // members are not told, and a direct one has not told hop
 		j.System = &jsonSystem{m.Hostname, m.OS, m.Arch, m.IP}
 	}
 	if m.State == ops.StateInvited {

@@ -1,0 +1,114 @@
+$ ssh hop ls  # carol
+名字         状态             时间                你的登录  到期
+checking     正在检查         今天 13:00 起       0         -
+missed       可以登录         今天 13:00 起       0         -
+no-sshd      登录服务没响应   今天 13:00 起       0         -
+offline      离线             今天 13:00 起       -         -
+online       可以登录         今天 13:00 起       0         -
+other-key    可以登录         今天 13:00 起       0         -
+turned-away  暂时拒绝登录     今天 13:00 起       0         -
+
+注意：other-key 的主机密钥和加入时不同，先不要登录。查看说明：ssh hop show other-key
+
+$ ssh hop show online  # carol
+online
+
+状态      可以登录，今天 13:00 起
+登录命令  ssh online.hop
+上次检查  今天 13:00，每 5 分钟一次
+分组      现场
+登录用户  root
+
+$ ssh hop show checking  # carol
+checking
+
+状态      正在检查，今天 13:00 起
+分组      现场
+登录用户  root
+
+$ ssh hop show missed  # carol
+missed
+
+状态      可以登录，今天 13:00 起
+登录命令  ssh missed.hop
+上次检查  今天 13:00，30 秒后再试一次
+分组      现场
+登录用户  root
+
+hop 刚才没能连上它，30 秒后再试一次，还是连不上就显示离线。一直没恢复，就告诉管理员。
+
+$ ssh hop show no-sshd  # carol
+no-sshd
+
+状态      登录服务没响应，今天 13:00 起
+上次检查  今天 13:00，每 1 分钟一次
+分组      现场
+登录用户  root
+
+hop 能访问到这台机器，但它的登录服务没有回应。一直没恢复，就告诉管理员。
+
+$ ssh hop show turned-away  # carol
+turned-away
+
+状态      暂时拒绝登录，今天 13:00 起
+上次检查  今天 13:00，每 1 分钟一次
+分组      现场
+登录用户  root
+
+短时间内有人多次登录失败，机器暂时拒绝所有经 hop 的登录，最长 10 分钟后自动恢复。
+
+$ ssh hop show other-key  # carol
+other-key
+
+状态      可以登录，今天 13:00 起
+上次检查  今天 13:00，每 5 分钟一次
+分组      现场
+登录用户  root
+
+先不要登录。这台机器的主机密钥和登记时不同，可能重装过系统，也可能是有人冒充。请管理员确认之后再登录。
+
+$ ssh hop show offline  # carol
+offline
+
+状态      离线，今天 13:00 起
+上次检查  今天 13:00，每 1 分钟一次
+分组      现场
+登录用户  root
+
+hop 连不上它，可能是关机或断网。恢复之后，登录时 hop 会马上重新连接。一直没恢复，就告诉管理员。
+
+$ ssh hop show revoked  # carol
+[stderr]
+没有叫 revoked 的机器，或者没有开放给你
+查看你能登录的机器：ssh hop ls
+[exit 1]
+
+$ ssh hop show expired  # carol
+[stderr]
+没有叫 expired 的机器，或者没有开放给你
+查看你能登录的机器：ssh hop ls
+[exit 1]
+
+$ ssh hop check offline  # carol
+offline 现在登录不了：离线，今天 13:00 起。
+
+hop 连不上它，可能是关机或断网。恢复之后，登录时 hop 会马上重新连接。一直没恢复，就告诉管理员。
+
+$ ssh hop show offline --json  # carol
+{
+  "machine": {
+    "name": "offline",
+    "status": "offline",
+    "since": "2026-12-22T05:00:00Z",
+    "group": "现场",
+    "mode": "direct",
+    "user": "root",
+    "sshd": {
+      "ok": false,
+      "host_key_ok": false,
+      "checked_at": "2026-12-22T05:03:00Z",
+      "unreachable": true
+    },
+    "sessions": []
+  }
+}

@@ -70,6 +70,9 @@ type fakeLive struct {
 	mu      sync.Mutex // for what follows
 	status  map[int64]hub.Status
 	dropped []string // what was disconnected, in this order
+	watched []string // which machines were asked to be watched, and where
+	probed  []string // addresses with the keys that were expected there
+	probe   error    // what comes of that
 }
 
 func (f *fakeLive) Status(id int64) hub.Status {
@@ -94,7 +97,7 @@ func (f *fakeLive) Check(_ context.Context, id int64) (hub.Status, error) {
 // otherwise it could connect again at once.
 func (f *fakeLive) DropMachine(id int64, reason string) {
 	m := must(f.store.MachineByID(context.Background(), id))
-	if m.CanDialIn(time.Now()) {
+	if m.CanConnect(time.Now()) {
 		f.t.Errorf("%s was disconnected while it may still dial in", m.Name)
 	}
 	f.drop("machine %s: %s", m.Name, reason)
@@ -137,6 +140,24 @@ func (f *fakeLive) DropNotAllowed() (dropped []hub.Dropped, err error) {
 }
 
 func (f *fakeLive) KeysInUse() map[string]bool { return nil }
+
+// Watch finds every machine at once.
+func (f *fakeLive) Watch(id int64) {
+	m := must(f.store.MachineByID(context.Background(), id))
+	f.mu.Lock()
+	f.watched = append(f.watched, m.Name+" at "+m.Address)
+	f.mu.Unlock()
+	if s := f.Status(id); s.State == hub.StateOffline {
+		f.set(id, hub.Status{State: hub.StateOnline, Since: time.Now()})
+	}
+}
+
+func (f *fakeLive) Probe(_ context.Context, address string, hostKeys []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.probed = append(f.probed, address+" "+strings.Join(hostKeys, ","))
+	return f.probe
+}
 
 func (f *fakeLive) set(id int64, s hub.Status) {
 	f.mu.Lock()

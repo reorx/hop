@@ -1,0 +1,92 @@
+$ ssh hop show online --json
+{
+  "machine": {
+    "name": "online",
+    "status": "online",
+    "since": "2026-12-22T05:00:00Z",
+    "group": "现场",
+    "mode": "direct",
+    "address": "online.example.com:22",
+    "user": "root",
+    "sshd": {
+      "ok": true,
+      "host_key_ok": true,
+      "checked_at": "2026-12-22T05:03:00Z"
+    },
+    "sessions": []
+  },
+  "access": [
+    {
+      "person": "alice",
+      "via": "admin"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-22T05:00:00Z",
+      "kind": "added",
+      "machine": "online",
+      "person": "alice",
+      "detail": {
+        "address": "online.example.com:22",
+        "group": "现场",
+        "user": "root"
+      }
+    },
+    {
+      "at": "2026-12-22T05:00:00Z",
+      "kind": "online",
+      "machine": "online",
+      "detail": {
+        "address": "online.example.com:22"
+      }
+    }
+  ]
+}
+
+$ ssh hop show missed --json
+{
+  "machine": {
+    "name": "missed",
+    "status": "online",
+    "since": "2026-12-22T05:00:00Z",
+    "group": "现场",
+    "mode": "direct",
+    "address": "missed.example.com:22",
+    "user": "root",
+    "sshd": {
+      "ok": true,
+      "host_key_ok": true,
+      "checked_at": "2026-12-22T05:03:00Z",
+      "unreachable": true
+    },
+    "sessions": []
+  },
+  "access": [
+    {
+      "person": "alice",
+      "via": "admin"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-22T05:00:00Z",
+      "kind": "added",
+      "machine": "missed",
+      "person": "alice",
+      "detail": {
+        "address": "missed.example.com:22",
+        "group": "现场",
+        "user": "root"
+      }
+    },
+    {
+      "at": "2026-12-22T05:00:00Z",
+      "kind": "online",
+      "machine": "missed",
+      "detail": {
+        "address": "missed.example.com:22"
+      }
+    }
+  ]
+}

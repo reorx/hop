@@ -14,7 +14,8 @@ import (
 
 // settings reads the flags that invite and set share.
 func settings(p parsed) ops.Settings {
-	return ops.Settings{Group: unless(p.value("group"), none), Until: unless(p.value("until"), "never"), Note: p.value("note")}
+	return ops.Settings{Group: unless(p.value("group"), none), Until: unless(p.value("until"), "never"), Note: p.value("note"),
+		Address: p.value("address"), AlertAfter: p.value("alert-after")}
 }
 
 // unless turns the word that stands for nothing into nothing.
@@ -106,10 +107,10 @@ func (c *CLI) refuse(ctx context.Context, in call) (result, error) {
 
 // grantsGone is a line about what else ended with a machine, or "".
 func grantsGone(m ops.EndedMachine) string {
-	if len(m.Granted) == 0 {
-		return ""
+	if t := text.GrantsGone(m); t != "" {
+		return t + "\n"
 	}
-	return text.GrantsGone(m.Granted) + "\n"
+	return ""
 }
 
 func (c *CLI) set(ctx context.Context, in call) (result, error) {
@@ -124,6 +125,12 @@ func (c *CLI) set(ctx context.Context, in call) (result, error) {
 		return result{text: "没有改动，" + m.Name + " 原来就是这样。\n"}, nil
 	}
 	t := "已修改 " + m.Name + "：" + text.Changes(changed) + "。\n"
+	if changed.Address != nil {
+		t += "hop 已经连上新的地址，主机公钥和加入时一样。正在进行的登录不受影响。\n"
+	}
+	if changed.AlertAfter != nil && *changed.AlertAfter >= 0 && c.ops.OfflineAfter() == 0 {
+		t += "hop 现在没有开启通知，开启之后这个设置才有用。\n"
+	}
 	if changed.Group != nil {
 		t += whoMayLogIn(m.Machine, m.Access.Now) + lossText(m.Access) + keysText(m.Access, needKeys(text.People(m.Access.Gained)), text.People(m.Access.Lost))
 	}
@@ -142,7 +149,11 @@ func (c *CLI) kick(ctx context.Context, in call) (result, error) {
 	if n == 0 {
 		return result{text: "现在没有人登录 " + m.Name + "，没有断开任何登录。\n"}, nil
 	}
-	return result{text: fmt.Sprintf("已断开 %s 上的 %d 个登录。机器仍然连着，可以重新登录。\n", m.Name, n)}, nil
+	still := "机器仍然连着，可以重新登录。"
+	if m.Direct() {
+		still = "机器没有受影响，可以重新登录。"
+	}
+	return result{text: fmt.Sprintf("已断开 %s 上的 %d 个登录。%s\n", m.Name, n, still)}, nil
 }
 
 func (c *CLI) revoke(ctx context.Context, in call) (result, error) {
@@ -152,6 +163,9 @@ func (c *CLI) revoke(ctx context.Context, in call) (result, error) {
 	}
 	if was.State == ops.StateInvited {
 		return result{text: fmt.Sprintf("已作废 %s 的接入命令。\n", was.Name) + grantsGone(was)}, nil
+	}
+	if was.Direct() {
+		return result{text: revokedDirect(was)}, nil
 	}
 	effect := "它的密钥永久作废"
 	switch {
@@ -171,6 +185,10 @@ func (c *CLI) check(ctx context.Context, in call) (result, error) {
 	now := time.Now()
 	var t string
 	switch {
+	case m.JustMissed():
+		t = m.Name + " 现在登录不了。\n"
+	case m.State == ops.StateOffline && m.Direct():
+		t = m.Name + " 现在登录不了：" + text.State(m, now) + "，" + text.Since(m, now) + "。\n"
 	case m.State == ops.StateOnline:
 		t = m.Name + " 可以登录，登录服务正常。\n"
 	case m.State == ops.StateOffline:

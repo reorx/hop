@@ -12,13 +12,20 @@ import (
 // sshd does not answer, or that the machine is offline, is a result, not an
 // error; the only error is that of ctx.
 func (h *Hub) Check(ctx context.Context, machineID int64) (Status, error) {
-	if c := h.connection(machineID); c != nil {
-		h.checkSSHD(ctx, c)
+	if !h.checkDirect(ctx, machineID) {
+		if c := h.connection(machineID); c != nil {
+			h.checkSSHD(ctx, c)
+		}
 	}
 	return h.Status(machineID), ctx.Err()
 }
 
-func (c *connection) askForCheck() {
+// askForCheck wants a check of c before the next one is due. The lock is held.
+func (h *Hub) askForCheck(c *connection) {
+	if w := c.machine.watch; w != nil {
+		w.ask()
+		return
+	}
 	select {
 	case c.checkNow <- struct{}{}:
 	default: // already asked
@@ -55,7 +62,7 @@ func (h *Hub) checkSSHD(ctx context.Context, c *connection) {
 	case <-c.ctx.Done():
 		return
 	}
-	key, err := h.lookAtSSHD(ctx, c)
+	key, err := h.lookAtSSHD(ctx, c.link, c.hostKeys)
 	if ctx.Err() != nil {
 		return
 	}
@@ -69,23 +76,24 @@ func (h *Hub) checkSSHD(ctx context.Context, c *connection) {
 			return
 		}
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.recordCheck(c, key, err)
 }
 
-func (h *Hub) lookAtSSHD(ctx context.Context, c *connection) (HostKey, error) {
+func (h *Hub) lookAtSSHD(ctx context.Context, link Link, hostKeys []string) (HostKey, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	sshd, err := c.openSSHD(ctx, checkTimeout, "127.0.0.1")
+	sshd, err := openSSHD(ctx, link, checkTimeout, "127.0.0.1")
 	if err != nil {
 		return HostKey{}, err
 	}
 	defer func() { go sshd.Close() }()
-	return h.readHostKey(ctx, sshd, c.hostKeys)
+	return h.readHostKey(ctx, sshd, hostKeys)
 }
 
+// recordCheck is called with the lock held.
 func (h *Hub) recordCheck(c *connection, key HostKey, err error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	if c.machine.conn != c {
 		return
 	}
@@ -107,7 +115,11 @@ func (h *Hub) recordCheck(c *connection, key HostKey, err error) {
 			h.addEvent(store.NewEvent{At: now, Kind: store.EventSSHDUp, MachineID: c.machine.id})
 		}
 		if !key.Registered && key.Fingerprint != c.lastKey {
-			h.addEvent(store.NewEvent{At: now, Kind: store.EventHostKeyChanged, MachineID: c.machine.id, Detail: map[string]any{"fingerprint": key.Fingerprint}})
+			detail := map[string]any{"fingerprint": key.Fingerprint}
+			if w := c.machine.watch; w != nil {
+				detail["address"] = *w.link.address.Load()
+			}
+			h.addEvent(store.NewEvent{At: now, Kind: store.EventHostKeyChanged, MachineID: c.machine.id, Detail: detail})
 		}
 		c.lastKey = key.Fingerprint
 	}

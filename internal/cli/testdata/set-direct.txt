@@ -1,0 +1,54 @@
+$ ssh hop set web-1 --address 192.0.2.31:2222
+已修改 web-1：地址改为 192.0.2.31:2222。
+hop 已经连上新的地址，主机公钥和加入时一样。正在进行的登录不受影响。
+
+$ ssh hop set web-1 --address 192.0.2.31:2222
+没有改动，web-1 原来就是这样。
+
+$ ssh hop set web-1 --address 192.0.2.32 --group 现场 --alert-after 12h
+已修改 web-1：分组改为“现场”，地址改为 192.0.2.32，改为断开 12 小时后通知。
+hop 已经连上新的地址，主机公钥和加入时一样。正在进行的登录不受影响。
+hop 现在没有开启通知，开启之后这个设置才有用。
+现在能登录 web-1 的人：alice、bob（管理员），carol（开放了分组 现场）。
+
+机器上还要有 carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys --machine web-1) && for m in root@web-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+$ ssh hop set web-1 --alert-after never
+已修改 web-1：改为断开后不通知。
+hop 现在没有开启通知，开启之后这个设置才有用。
+
+$ ssh hop show web-1
+web-1
+
+状态      可以登录，今天 15:00 起
+登录命令  ssh web-1.hop
+上次检查  今天 15:00，每 5 分钟一次
+分组      现场
+谁能登录  alice、bob（管理员）
+          carol（开放了分组 现场）
+通知      断开后不通知，但 hop 现在没有开启通知
+地址      192.0.2.32，由 hop 直接连接
+登录用户  root
+加入时间  今天 15:00
+
+最近的记录
+今天 15:00  alice 加入了这台机器，由 hop 直接连接 web-1.example.com
+今天 15:00  hop 连上了它
+今天 15:00  alice 修改了资料：地址改为 192.0.2.31:2222
+今天 15:00  alice 修改了资料：分组改为“现场”，地址改为 192.0.2.32，改为断开 12 小时后通知
+今天 15:00  alice 修改了资料：改为断开后不通知
+
+$ ssh hop set lab-1 --alert-after 2d
+已修改 lab-1：改为断开 2 天后通知。
+hop 现在没有开启通知，开启之后这个设置才有用。
+
+$ ssh hop set lab-1 --alert-after default
+已修改 lab-1：断开多久才通知改回默认。
+
+$ ssh hop set lab-1 --alert-after default
+没有改动，lab-1 原来就是这样。

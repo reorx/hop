@@ -179,6 +179,9 @@ func explain(err error) failure {
 		member     *ops.MemberError
 		exists     *ops.PersonExistsError
 		alert      *ops.AlertError
+		hostKeys   *hostKeyError
+		probe      *ops.ProbeError
+		noAddress  *ops.NoAddressError
 	)
 	message := ops.OneLine(err.Error()) // it may repeat what the user wrote
 	switch {
@@ -188,6 +191,10 @@ func explain(err error) failure {
 		return failure{codeNotAllowed, ExitFailed, message, ""}
 	case errors.Is(err, ops.ErrNotAllowed):
 		return failure{codeNotAllowed, ExitFailed, "你已经被移除，不能再使用 hop", "要继续使用，请联系管理员"}
+	case errors.As(err, &hostKeys):
+		return failure{"", ExitFailed, message, "在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：\n  " + hostKeys.command}
+	case errors.As(err, &probe), errors.As(err, &noAddress):
+		return failure{"", ExitFailed, message, ""}
 	case errors.As(err, &input) && input.Field == ops.FieldKey:
 		return failure{"", ExitFailed, message, "把公钥文件传进来：ssh hop person add 名字 < 公钥文件.pub"}
 	case errors.As(err, &input) && input.Field == ops.FieldCode:
@@ -231,6 +238,9 @@ type mismatchError struct {
 }
 
 func statusHint(e *ops.StatusError) string {
+	if e.Address != "" {
+		return directHint(e)
+	}
 	const (
 		invited = string(ops.StateInvited)
 		pending = string(ops.StatePending)
@@ -240,6 +250,8 @@ func statusHint(e *ops.StatusError) string {
 	switch {
 	case e.Status == revoked:
 		return "要重新接入，生成一条新的接入命令：" + invite
+	case e.Status == invited && e.Action == ops.ActionAdd:
+		return "不用那条命令了，就先作废它，再重新加入：ssh hop revoke " + e.Machine
 	case e.Status == pending:
 		return fmt.Sprintf("核对：ssh hop confirm %s 核对码\n不是要接入的机器就拒绝：ssh hop refuse %s", e.Machine, e.Machine)
 	case e.Status == invited && e.Action == ops.ActionRefuse:
@@ -248,6 +260,8 @@ func statusHint(e *ops.StatusError) string {
 		return "请对方在机器上执行接入命令。命令找不到了就重新生成，旧的会作废：" + invite
 	case e.Action == ops.ActionInvite:
 		return "请换一个名字。要重新接入这一台，先吊销它：ssh hop revoke " + e.Machine
+	case e.Action == ops.ActionAdd:
+		return "请换一个名字。不再用那一台了，就先吊销它：ssh hop revoke " + e.Machine
 	case e.Action == ops.ActionRefuse:
 		return "要断开它，并永久作废它的密钥：ssh hop revoke " + e.Machine
 	}

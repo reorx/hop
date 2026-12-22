@@ -107,7 +107,7 @@ func (s *Server) unknown(ctx context.Context, personID int64, name string) error
 
 func (s *Server) whyNotActive(m store.Machine) error {
 	switch {
-	case m.CanDialIn(time.Now()):
+	case m.CanConnect(time.Now()):
 		return nil
 	case m.Status == store.StatusInvited:
 		return notReachable(m.Name + " has not been enrolled yet")
@@ -133,6 +133,10 @@ func (s *Server) explain(ctx context.Context, personID int64, m store.Machine, e
 		return string(reason)
 	case errors.As(err, &refused):
 		return fmt.Sprintf("%s's sshd refused the connection: %s", m.Name, refused.Line)
+	case errors.Is(err, hub.ErrUnreachable):
+		return "hop cannot reach " + m.Name
+	case errors.Is(err, hub.ErrSSHD) && m.Mode == store.ModeDirect:
+		return m.Name + " can be reached but its sshd is not responding"
 	case errors.Is(err, hub.ErrSSHD):
 		return m.Name + " is connected but its sshd is not responding"
 	case errors.Is(err, hub.ErrNoAnswer):

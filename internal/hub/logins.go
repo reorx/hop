@@ -26,19 +26,28 @@ type login struct {
 // Open patches a person through to a machine and returns when the session is
 // over. Only once the machine's sshd has answered does it call accept, for the
 // person's side of the connection. Before that, a failure can still be explained
-// to the person: ErrOffline, ErrNoAnswer, ErrSSHD, a *RefusedError, ErrNoAccess, ErrNotAllowed.
+// to the person: ErrOffline, ErrNoAnswer, ErrUnreachable, ErrSSHD, a *RefusedError,
+// ErrNoAccess, ErrNotAllowed.
 func (h *Hub) Open(ctx context.Context, p *PersonConn, machineID int64, accept func() (io.ReadWriteCloser, error)) error {
 	c := h.connection(machineID)
+	if c == nil && h.checkDirect(ctx, machineID) { // it may be there again
+		c = h.connection(machineID)
+	}
+	if c == nil && h.Status(machineID).State == StateConnecting {
+		return ErrUnreachable
+	}
 	if c == nil {
 		return ErrOffline
 	}
-	far, err := c.openSSHD(ctx, openTimeout, p.peer.RemoteIP())
+	far, err := openSSHD(ctx, c.link, openTimeout, p.peer.RemoteIP())
 	if err != nil {
 		if c.ctx.Err() != nil {
 			return ErrOffline
 		}
-		if isRefusal(err) {
-			c.askForCheck()
+		if isRefusal(err) || errors.Is(err, ErrUnreachable) {
+			h.mu.Lock()
+			h.askForCheck(c)
+			h.mu.Unlock()
 		}
 		return err
 	}
@@ -73,7 +82,7 @@ func (h *Hub) startLogin(p *PersonConn, c *connection, far io.ReadWriteCloser) (
 		return nil, ErrOffline
 	}
 	if c.state == StateUnresponsive { // not any more
-		c.askForCheck()
+		h.askForCheck(c)
 	}
 	now := time.Now()
 	id, err := h.store.StartSession(context.Background(), p.ID, c.machine.id, p.peer.RemoteIP(), now)
@@ -153,11 +162,11 @@ func (c counter) Write(b []byte) (int, error) {
 }
 
 // openSSHD connects to the machine's sshd and waits for it to say that it is one.
-func (c *connection) openSSHD(ctx context.Context, timeout time.Duration, origin string) (io.ReadWriteCloser, error) {
+func openSSHD(ctx context.Context, link Link, timeout time.Duration, origin string) (io.ReadWriteCloser, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	channel, err := c.link.Open(ctx, origin)
-	if errors.Is(err, context.DeadlineExceeded) {
+	channel, err := link.Open(ctx, origin)
+	if errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, ErrUnreachable) {
 		return nil, ErrNoAnswer
 	}
 	if err != nil {

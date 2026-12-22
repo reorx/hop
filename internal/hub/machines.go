@@ -15,11 +15,12 @@ type machine struct {
 	id        int64
 	attaching chan struct{} // holds one value while a new connection is being decided on
 	conn      *connection   // nil when offline
+	watch     *watch        // nil unless hop connects to it
 	reusedAt  time.Time     // when the last key_reused was recorded
 }
 
-// connection is a machine that is connected. It ends when machine.conn is no
-// longer this one.
+// connection is a machine that is connected, or that hop can connect to. It ends
+// when machine.conn is no longer this one.
 type connection struct {
 	machine    *machine
 	link       Link
@@ -28,13 +29,15 @@ type connection struct {
 	ctx        context.Context // ends with the connection
 	cancel     context.CancelFunc
 
-	state    State
-	since    time.Time
-	check    *Check
-	lastKey  string        // fingerprint of the host key seen last
+	state   State
+	since   time.Time
+	check   *Check
+	lastKey string // fingerprint of the host key seen last
+	logins  map[*login]struct{}
+
+	// Those of a machine that hop connects to are in its watch.
 	checking chan struct{} // holds one value during a check
 	checkNow chan struct{} // asks for a check before the next one is due
-	logins   map[*login]struct{}
 }
 
 // Attach makes link the connection of a machine. If the machine is connected
@@ -120,6 +123,11 @@ func (h *Hub) reportReuse(m *machine, link Link) {
 func (h *Hub) register(ctx context.Context, m *machine, link Link) (*connection, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.startConnection(ctx, m, link)
+}
+
+// startConnection is called with the lock held.
+func (h *Hub) startConnection(ctx context.Context, m *machine, link Link) (*connection, error) {
 	if h.stopped {
 		return nil, ErrStopped
 	}
@@ -128,7 +136,7 @@ func (h *Hub) register(ctx context.Context, m *machine, link Link) (*connection,
 		return nil, fmt.Errorf("look up machine %d: %w", m.id, err)
 	}
 	now := time.Now()
-	if !row.CanDialIn(now) {
+	if !row.CanConnect(now) {
 		return nil, ErrNotAllowed
 	}
 	presenceID, err := h.store.StartPresence(ctx, m.id, link.RemoteIP(), now)

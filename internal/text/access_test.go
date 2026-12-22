@@ -58,13 +58,17 @@ func TestWhoMayLogIn(t *testing.T) {
 // they cannot do.
 func TestAdviceForMembers(t *testing.T) {
 	seen := map[string]bool{}
+	direct := store.Machine{Mode: store.ModeDirect, Address: "web-1.example.com:22"}
 	for _, m := range []ops.Machine{
+		{Machine: direct, State: ops.StateOffline, Check: &hub.Check{Unreachable: true}},
+		{Machine: direct, State: ops.StateUnresponsive, Check: &hub.Check{}},
+		{Machine: direct, State: ops.StateOnline, Check: &hub.Check{Unreachable: true}},
 		{State: ops.StateOffline}, {State: ops.StateOffline, NeverConnected: true},
 		{State: ops.StateUnresponsive}, {State: ops.StateUnresponsive, Check: &hub.Check{Refused: "Not allowed at this time"}},
 		{State: ops.StateOnline, Check: &hub.Check{OK: true}},
 	} {
 		advice := AdviceForMembers(m)
-		if advice == "" || seen[advice] || strings.Contains(advice, "ssh hop") || strings.Contains(advice, "curl") {
+		if advice == "" || seen[advice] || strings.Contains(advice, "ssh hop") || strings.Contains(advice, "curl") || strings.Contains(advice, "example.com") {
 			t.Errorf("%+v: %q", m, advice)
 		}
 		seen[advice] = true

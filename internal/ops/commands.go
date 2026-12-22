@@ -2,6 +2,7 @@ package ops
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"strings"
 )
@@ -10,6 +11,30 @@ import (
 // invite code, --check or --uninstall.
 func (o *Ops) ScriptCommand(arg string) string {
 	return "curl -fsSL " + o.publicURL + "/install.sh | bash -s -- " + arg
+}
+
+// HostKeysCommand is what people run on their own computer to get the public host
+// keys of a machine, over a connection that they trust already. address is host or
+// host:port.
+func HostKeysCommand(user, address string) string {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		host, port = strings.Trim(address, "[]"), sshPort
+	}
+	to := user + "@" + host
+	if port != sshPort {
+		to = "-p " + port + " " + to
+	}
+	return "ssh " + to + " 'cat /etc/ssh/ssh_host_*_key.pub'"
+}
+
+// AddCommand adds a machine that hop connects to.
+func AddCommand(name, user, address string) string {
+	command := HostKeysCommand(user, address) + " | ssh hop add " + name + " " + ShortAddress(address)
+	if user != defaultUser {
+		command += " --user " + user
+	}
+	return command
 }
 
 // InstallKeysCommand is what people run on their own computer to install public

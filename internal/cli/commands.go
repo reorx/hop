@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/text"
 	"github.com/reorx/hop/internal/version"
 )
@@ -50,6 +51,9 @@ var flagValues = map[string]string{
 	"user":    "用户名，例如 --user ubuntu",
 	"since":   "多久以前或日期，例如 --since 7d",
 	"machine": "机器的名字，例如 --machine vendor-a",
+
+	"address":     "地址，例如 --address 192.0.2.31:2222",
+	"alert-after": "时间，例如 --alert-after 12h",
 }
 
 var flagHelp = map[string]string{
@@ -65,6 +69,9 @@ var flagHelp = map[string]string{
 	"admin":   "--admin          管理员：能登录所有机器，也能接入、吊销机器和增减人员",
 	"member":  "--member         成员：只能登录开放给他的机器，也只看得到这些",
 	"machine": "--machine 机器   单独开放这一台，可以写多次",
+
+	"address":     "--address 地址   只用于 hop 直接连接的机器：换成这个地址。端口不是 22 时写成 192.0.2.31:2222",
+	"alert-after": "--alert-after 时间\n                   断开多久才通知，例如 30m、12h、2d。写 never 是不通知，写 default 是改回默认",
 }
 
 // granting is the help of --group where it is about people.
@@ -106,19 +113,22 @@ func init() { // not an initializer, because the help refers back to sections
 		{sectionMachine, []*command{
 			{name: "invite", params: []string{"名字"}, flags: []string{"group", "until", "user", "note"}, usage: "名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]", summary: "生成接入命令", run: (*CLI).invite,
 				about: "生成一条接入命令，24 小时内有效，只能用一次。对方在机器上用 root 执行后，把屏幕上的核对码发给你。\n名字以后用来登录，只能用字母、数字和连字符，接入后不能改。\n对还没执行接入命令的机器再次使用，会换一条新命令，旧的作废，没写的选项沿用上次的。"},
+			{name: "add", params: []string{"名字", "地址"}, flags: []string{"group", "until", "user", "note"}, usage: "名字 地址 [--group 组] [--until 日期] [--user 用户] [--note 备注] < 主机公钥", summary: "加入 hop 能直接访问到的机器", run: (*CLI).add,
+				about: "加入一台 hop 能直接访问到的机器，不用在机器上执行接入命令。在你自己的电脑上执行，前半段取来机器的主机公钥，hop 连一次，比对一致才加入：\n  " +
+					ops.AddCommand("web-1", "root", "web-1.example.com") + "\n以前登录过这台机器的，前半段也可以换成本机记住的那一份：\n  ssh-keygen -F web-1.example.com | ssh hop add web-1 web-1.example.com\n端口不是 22 时，地址写成 web-1.example.com:2222。"},
 			{name: "confirm", params: []string{"名字", "核对码"}, rest: true, usage: "名字 核对码", summary: "核对后放行", run: (*CLI).confirm,
 				about: "由 hop 比对核对码，对上了才放行。核对码不分大小写，连字符可以省略。"},
 			{name: "refuse", params: []string{"名字"}, usage: "名字", summary: "拒绝等待确认的机器", run: (*CLI).refuse,
 				about: "拒绝等待确认的机器，它的密钥永久作废。"},
-			{name: "set", params: []string{"名字"}, flags: []string{"group", "until", "note"}, usage: "名字 [--group 组] [--until 日期或 never] [--note 备注]", summary: "修改分组、到期日、备注", run: (*CLI).set,
-				about: "修改一台机器的资料，没写的选项不变。"},
+			{name: "set", params: []string{"名字"}, flags: []string{"group", "until", "alert-after", "address", "note"}, usage: "名字 [--group 组] [--until 日期或 never] [--alert-after 时间] [--address 地址] [--note 备注]", summary: "修改分组、到期日、多久才通知、地址、备注", run: (*CLI).set,
+				about: "修改一台机器的资料，没写的选项不变。\n换地址时，hop 先连一次，主机公钥和加入时一样才保存。"},
 			{name: "check", params: []string{"名字"}, usage: "名字", summary: "立刻检查一次登录服务", run: (*CLI).check,
-				about:  "立刻检查一次机器上的登录服务（sshd）。不手动检查时，hop 每 10 分钟检查一次，没响应期间每 1 分钟一次。",
+				about:  "立刻检查一次机器上的登录服务（sshd）。不手动检查时，hop 每 10 分钟检查一次，没响应期间每 1 分钟一次。\nhop 直接连接的机器是每 5 分钟一次，登录不了时每 1 分钟一次。",
 				member: asItIs},
 			{name: "kick", params: []string{"名字"}, usage: "名字", summary: "断开正在进行的登录，机器保持连接", run: (*CLI).kick,
 				about: "断开所有人在这台机器上正在进行的登录。机器保持连接，可以重新登录。"},
 			{name: "revoke", params: []string{"名字"}, usage: "名字", summary: "吊销机器", run: (*CLI).revoke,
-				about: "立刻断开机器和正在进行的登录，永久作废它的密钥。不能撤销，要再用这台机器就得重新接入。\n还没执行接入命令的，作废那条命令。"},
+				about: "立刻断开机器和正在进行的登录，永久作废它的密钥。不能撤销，要再用这台机器就得重新接入。\n还没执行接入命令的，作废那条命令。\nhop 直接连接的机器，吊销后 hop 不再连接它。能直接访问到它的人仍然可以用机器上的公钥登录。"},
 		}},
 		{sectionPeople, []*command{
 			{name: "person ls", flags: []string{"json"}, summary: "列出所有人、他们的公钥、能登录哪些机器", run: (*CLI).personList,
@@ -265,6 +275,8 @@ func (c *command) tooMany(p parsed) error {
 	switch {
 	case c.name == "person add" && looksLikeKey(extra[0]):
 		message = "公钥不能写在命令里，要从文件传进来：ssh hop person add 名字 < 公钥文件.pub"
+	case c.name == "add" && looksLikeKey(extra[0]):
+		message = "主机公钥不能写在命令里，要传进来：" + ops.AddCommand("名字", "root", "地址")
 	case p.has("group") || p.has("machine") && len(c.many) > 0:
 		message += "。分组名里不能有空格"
 		if len(c.many) > 0 {

@@ -132,9 +132,16 @@ func Enrolled(l []ops.PersonMachine) (names []string) {
 }
 
 // GrantsGone tells what else ends with a machine that people could log in to
-// because it was granted to them by itself.
-func GrantsGone(people []string) string {
-	return "单独开放给 " + strings.Join(people, "、") + " 的授权也去掉了，用同一个名字重新接入后要再开放。"
+// because it was granted to them by itself, or is "" if nobody could.
+func GrantsGone(m ops.EndedMachine) string {
+	if len(m.Granted) == 0 {
+		return ""
+	}
+	again := "重新接入"
+	if m.Direct() {
+		again = "重新加入"
+	}
+	return "单独开放给 " + strings.Join(m.Granted, "、") + " 的授权也去掉了，用同一个名字" + again + "后要再开放。"
 }
 
 // NothingGranted is for a member who cannot log in to any machine: what is the
@@ -152,8 +159,14 @@ func AdviceForMembers(m ops.Machine) string {
 		return "先不要登录。这台机器的主机密钥和登记时不同，可能重装过系统，也可能是有人冒充。请管理员确认之后再登录。"
 	case m.State == ops.StateUnresponsive && m.TurnedAway() != "":
 		return "短时间内有人多次登录失败，机器暂时拒绝所有经 hop 的登录，最长 10 分钟后自动恢复。"
+	case m.JustMissed():
+		return justMissed + orAsk
+	case m.State == ops.StateUnresponsive && m.Direct():
+		return "hop 能访问到这台机器，但它的登录服务没有回应。" + orAsk
 	case m.State == ops.StateUnresponsive:
 		return "机器连着，但它的登录服务没有回应。" + orAsk
+	case m.State == ops.StateOffline && m.Direct():
+		return "hop 连不上它，可能是关机或断网。恢复之后，登录时 hop 会马上重新连接。" + orAsk
 	case m.State == ops.StateOffline && m.NeverConnected:
 		return "它刚接入，通常 10 秒内会连上。一直没连上，就告诉管理员。"
 	case m.State == ops.StateOffline:

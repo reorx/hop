@@ -253,6 +253,16 @@ func followTheRules(t *testing.T, seed uint64) {
 				continue
 			}
 			name := fmt.Sprintf("m%d", step)
+			if random.IntN(4) == 0 {
+				what = fmt.Sprintf("add %s, which hop connects to, into %q", name, group)
+				was = before(func(_ *modelPerson, m *modelMachine) bool { return m.name == name })
+				d := direct(t, name)
+				d.Group = group
+				var m Machine
+				m, got, err = s.AddDirect(ctx, d, 0, now)
+				w.machines = append(w.machines, &modelMachine{m.ID, name, group, StatusActive})
+				break
+			}
 			if replaced, ok := pickOne(random, w.living(func(m *modelMachine) bool { return m.status == StatusInvited })); ok && random.IntN(2) == 0 {
 				name = replaced.name
 			}
@@ -547,6 +557,10 @@ func TestOnlyAdministratorsChangeThings(t *testing.T) {
 			"PreviewGroup":  func() error { return noChange(s.PreviewGroup(ctx, active.ID, "east", by)) },
 			"Invite": func() error {
 				_, _, err := s.Invite(ctx, invite("new"), by, t0)
+				return err
+			},
+			"AddDirect": func() error {
+				_, _, err := s.AddDirect(ctx, direct(t, "new"), by, t0)
 				return err
 			},
 			"Confirm": func() error { return noChange(s.Confirm(ctx, pending.ID, by, t0)) },

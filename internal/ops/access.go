@@ -203,8 +203,8 @@ func (o *Ops) readEdit(ctx context.Context, by int64, person string, e AccessEdi
 		if i := slices.IndexFunc(machines, func(m store.Machine) bool { return m.Name == name }); i >= 0 {
 			return machines[i], nil
 		}
-		if _, err := o.store.MachineByName(ctx, name); err == nil {
-			return store.Machine{}, &StatusError{ActionUpdate, name, store.StatusRevoked}
+		if old, err := o.store.MachineByName(ctx, name); err == nil {
+			return store.Machine{}, statusError(ActionUpdate, old)
 		}
 		return store.Machine{}, &NotFoundError{Machine: name}
 	}

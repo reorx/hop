@@ -71,7 +71,7 @@ func (o *Ops) LoginKeys(ctx context.Context, key ssh.PublicKey) (EnrollResult, e
 	if err != nil {
 		return EnrollResult{}, err
 	}
-	if m.Status != store.StatusPending && !m.CanDialIn(time.Now()) {
+	if m.Status != store.StatusPending && !m.CanConnect(time.Now()) {
 		return EnrollResult{}, ErrInvalidCode
 	}
 	return o.enrollResult(ctx, m)

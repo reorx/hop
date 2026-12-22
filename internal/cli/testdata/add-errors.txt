@@ -1,0 +1,161 @@
+$ ssh hop add web-2 web-2.example.com < /dev/null
+[stderr]
+没有收到主机公钥。没有它，hop 不能确认连到的是不是这台机器
+在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：
+  ssh root@web-2.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-2 web-2.example.com
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com:2222 --user ubuntu < ssh_host_ed25519_key
+[stderr]
+收到的是私钥，不是公钥。hop 没有保存它。这里要的是主机公钥，文件名以 .pub 结尾
+在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：
+  ssh -p 2222 ubuntu@web-2.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-2 web-2.example.com:2222 --user ubuntu
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com --group 现场 --note 机房 3 楼 < /dev/null
+[stderr]
+没有收到主机公钥。没有它，hop 不能确认连到的是不是这台机器
+在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：
+  ssh root@web-2.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-2 web-2.example.com
+其他选项照旧接在后面
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < known_hosts
+[stderr]
+里面有 @revoked 或 @cert-authority 开头的行，那不是这台机器现在用的主机公钥，一把都没有收下
+在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：
+  ssh root@web-2.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-2 web-2.example.com
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < known_hosts
+[stderr]
+里面有 @revoked 或 @cert-authority 开头的行，那不是这台机器现在用的主机公钥，一把都没有收下
+在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：
+  ssh root@web-2.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-2 web-2.example.com
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < README.md
+[stderr]
+第 3 行不是主机公钥。一把公钥是一整行，以 ssh-ed25519、ecdsa-sha2 或 ssh-rsa 开头
+在你自己的电脑上执行这条命令，取来主机公钥，再传给 hop：
+  ssh root@web-2.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-2 web-2.example.com
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 主机公钥对不上
+[stderr]
+web-2.example.com 的主机公钥和你给的不一样，没有加入。先确认地址没写错、公钥是从这台机器取来的；都没错，就可能是有人在中间冒充它
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 没有共同的算法
+[stderr]
+web-2.example.com 上的 sshd 和 hop 没有共同支持的算法，没法比对主机公钥，没有加入。它的版本可能太旧，升级 OpenSSH 之后再试
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 端口拒绝连接
+[stderr]
+web-2.example.com 拒绝了 hop 的连接，没有加入。这个端口上没有程序在运行，或者防火墙拒绝了 hop。检查端口、sshd 和防火墙
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 端口上不是 SSH
+[stderr]
+hop 连上了 web-2.example.com，但对方没有按 SSH 回应，没有加入。它说的是：“HTTP/1.1 400 Bad Request”。检查端口是不是写错了；如果这是 sshd 拒绝连接的说明，过一会再试
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 端口上的程序不说话
+[stderr]
+hop 连上了 web-2.example.com，但没有等到 SSH 的回应，没有加入。检查端口是不是写错了，再看机器上的 sshd 是否正常
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 地址没有回应
+[stderr]
+hop 连不上 web-2.example.com，等了 10 秒没有回应，没有加入。检查地址和端口，再看机器的防火墙有没有放行 hop
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 没有这个域名
+[stderr]
+hop 查不到 web-2.example.com 的地址，没有加入。检查有没有写错；只在你那边的网络里才查得到的名字，请改用 IP 地址
+[exit 1]
+
+$ ssh hop add web-2 web-2.example.com < 主机公钥 # 没有路由
+[stderr]
+hop 连不上 web-2.example.com，没有加入。检查地址和端口，再看机器的防火墙有没有放行 hop
+[exit 1]
+
+$ ssh hop add web-1 web-2.example.com < 主机公钥
+[stderr]
+已经有一台叫 web-1 的机器
+请换一个名字。不再用那一台了，就先吊销它：ssh hop revoke web-1
+[exit 1]
+
+$ ssh hop add vendor-c web-2.example.com < 主机公钥
+[stderr]
+vendor-c 已经有一条接入命令，还没有机器执行
+不用那条命令了，就先作废它，再重新加入：ssh hop revoke vendor-c
+[exit 1]
+
+$ ssh hop add dock-2 web-2.example.com < 主机公钥
+[stderr]
+dock-2 已经执行过接入命令，正在等你确认
+核对：ssh hop confirm dock-2 核对码
+不是要接入的机器就拒绝：ssh hop refuse dock-2
+[exit 1]
+
+$ ssh hop add lab-1 web-2.example.com < 主机公钥
+[stderr]
+已经有一台叫 lab-1 的机器
+请换一个名字。不再用那一台了，就先吊销它：ssh hop revoke lab-1
+[exit 1]
+
+$ ssh hop add web_2 web-2.example.com < 主机公钥
+[stderr]
+机器名只能用字母、数字和连字符，以字母或数字开头，最长 31 个字符
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2 root@web-2.example.com < 主机公钥
+[stderr]
+地址里不能有 @，登录用户要另外写
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2 web-2.example.com:ssh < 主机公钥
+[stderr]
+端口是 1 到 65535 之间的数字，例如 192.0.2.31:2222
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2 2001:db8::31 < 主机公钥
+[stderr]
+IPv6 地址要放在方括号里，例如 [2001:db8::31] 或 [2001:db8::31]:2222
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2 https://web-2.example.com < 主机公钥
+[stderr]
+地址写成 cloud-3.example.com 或 192.0.2.31。端口不是 22 时写在后面，例如 192.0.2.31:2222
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2 web-2.example.com --user root;id < 主机公钥
+[stderr]
+登录用户应是机器上的用户名，例如 root 或 ubuntu
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2 web-2.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICMsot+32426o24PRMwsIFXfoCTv8+Y5OIp93gapm/L9
+[stderr]
+主机公钥不能写在命令里，要传进来：ssh root@地址 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add 名字 地址
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add web-2
+[stderr]
+缺少地址
+查看用法：ssh hop help add
+[exit 2]
+
+$ ssh hop add
+[stderr]
+缺少名字、地址
+查看用法：ssh hop help add
+[exit 2]

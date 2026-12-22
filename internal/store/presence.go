@@ -30,7 +30,9 @@ type Presence struct {
 	Reason    string
 }
 
-// StartPresence records that a machine connected, and returns the ID for EndPresence.
+// StartPresence records that a machine connected, and returns the ID for
+// EndPresence. remoteIP is empty for a machine that hop connects to, and then the
+// event has its address.
 func (s *Store) StartPresence(ctx context.Context, machineID int64, remoteIP string, at time.Time) (id int64, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		id, err = insertedID(tx.ExecContext(ctx, "INSERT INTO presence (machine_id, online_at, remote_ip) VALUES (?, ?, ?)",
@@ -38,7 +40,15 @@ func (s *Store) StartPresence(ctx context.Context, machineID int64, remoteIP str
 		if err != nil {
 			return err
 		}
-		return addEvent(ctx, tx, NewEvent{At: at, Kind: EventOnline, MachineID: machineID, Detail: map[string]any{"ip": remoteIP}})
+		m, err := first(machines(ctx, tx, "WHERE id = ?", machineID))
+		if err != nil {
+			return err
+		}
+		detail := map[string]any{"ip": remoteIP}
+		if m.Mode == ModeDirect {
+			detail = map[string]any{"address": m.Address}
+		}
+		return addEvent(ctx, tx, NewEvent{At: at, Kind: EventOnline, MachineID: machineID, Detail: detail})
 	})
 	return id, err
 }

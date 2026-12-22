@@ -69,6 +69,9 @@ func State(m ops.Machine, now time.Time) string {
 	case ops.StatePending:
 		return "等你确认"
 	case ops.StateConnecting:
+		if m.Direct() {
+			return "正在检查"
+		}
 		return "刚连上，正在检查"
 	case ops.StateOnline:
 		return "可以登录"
@@ -127,12 +130,15 @@ func Event(e store.Event) string {
 	case store.EventUpdated:
 		return who + "修改了资料：" + Changes(updateIn(e.Detail))
 	case store.EventAdded:
-		return who + "加入了这台机器，由 hop 直接连接 " + detail(e, "address")
+		return who + "加入了这台机器，由 hop 直接连接 " + ops.ShortAddress(detail(e, "address"))
 	case store.EventRevoked:
 		return who + "吊销了这台机器"
 	case store.EventExpired:
 		return "到期，自动吊销"
 	case store.EventOnline:
+		if direct(e) {
+			return "hop 连上了它"
+		}
 		return "连上 hop，来自 " + detail(e, "ip")
 	case store.EventOffline:
 		return "断开" + offlineReasons[detail(e, "reason")]
@@ -144,6 +150,9 @@ func Event(e store.Event) string {
 	case store.EventSSHDUp:
 		return "登录服务恢复"
 	case store.EventHostKeyChanged:
+		if direct(e) {
+			return "主机密钥和加入时不同"
+		}
 		return "主机密钥和接入时不同"
 	case store.EventKeyReused:
 		return "另一处用同一把密钥连接，已拒绝"
@@ -203,6 +212,10 @@ func granted(e store.Event) string {
 	return "这台机器"
 }
 
+// direct tells whether hop connects to the machine. Only the events that are worded
+// in another way then have the address.
+func direct(e store.Event) bool { return detail(e, "address") != "" }
+
 func detail(e store.Event, key string) string {
 	s, _ := e.Detail[key].(string)
 	return s
@@ -255,20 +268,25 @@ func Changes(u store.MachineUpdate) string {
 		}
 	}
 	if u.Address != nil {
-		changes = append(changes, "地址改为 "+*u.Address)
+		changes = append(changes, "地址改为 "+ops.ShortAddress(*u.Address))
 	}
 	if after := u.AlertAfter; after != nil {
-		switch {
-		case *after < 0:
+		if *after < 0 {
 			changes = append(changes, "断开多久才通知改回默认")
-		case *after == 0:
-			changes = append(changes, "改为断开后不通知")
-		default:
-			changes = append(changes, "改为"+SpanAfter("断开", *after)+"后通知")
+		} else {
+			changes = append(changes, "改为"+AlertAfter(*after))
 		}
 	}
 	quoted("备注", u.Note)
 	return strings.Join(changes, "，")
+}
+
+// AlertAfter is when people are told that a machine is away, by its own setting.
+func AlertAfter(d time.Duration) string {
+	if d == 0 {
+		return "断开后不通知"
+	}
+	return SpanAfter("断开", d) + "后通知"
 }
 
 // Table aligns columns by how wide they are in a terminal, where a Chinese

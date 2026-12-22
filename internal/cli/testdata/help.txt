@@ -10,10 +10,12 @@ $ ssh hop help
 接入和管理机器
   invite 名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]
                             生成接入命令
+  add 名字 地址 [--group 组] [--until 日期] [--user 用户] [--note 备注] < 主机公钥
+                            加入 hop 能直接访问到的机器
   confirm 名字 核对码       核对后放行
   refuse 名字               拒绝等待确认的机器
-  set 名字 [--group 组] [--until 日期或 never] [--note 备注]
-                            修改分组、到期日、备注
+  set 名字 [--group 组] [--until 日期或 never] [--alert-after 时间] [--address 地址] [--note 备注]
+                            修改分组、到期日、多久才通知、地址、备注
   check 名字                立刻检查一次登录服务
   kick 名字                 断开正在进行的登录，机器保持连接
   revoke 名字               吊销机器
@@ -90,6 +92,21 @@ $ ssh hop help invite
   --user 用户      登录这台机器用哪个用户，默认 root。机器禁止 root 登录时用
   --note 备注      要放在最后，后面的内容全部算备注
 
+$ ssh hop help add
+用法：ssh hop add 名字 地址 [--group 组] [--until 日期] [--user 用户] [--note 备注] < 主机公钥
+
+加入一台 hop 能直接访问到的机器，不用在机器上执行接入命令。在你自己的电脑上执行，前半段取来机器的主机公钥，hop 连一次，比对一致才加入：
+  ssh root@web-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-1 web-1.example.com
+以前登录过这台机器的，前半段也可以换成本机记住的那一份：
+  ssh-keygen -F web-1.example.com | ssh hop add web-1 web-1.example.com
+端口不是 22 时，地址写成 web-1.example.com:2222。
+
+选项：
+  --group 组       分组，不能有空格。写 - 是没有分组
+  --until 日期     到期日，例如 2027-03-31，当天结束时自动吊销。写 never 是一直有效
+  --user 用户      登录这台机器用哪个用户，默认 root。机器禁止 root 登录时用
+  --note 备注      要放在最后，后面的内容全部算备注
+
 $ ssh hop help confirm
 用法：ssh hop confirm 名字 核对码
 
@@ -101,19 +118,24 @@ $ ssh hop help refuse
 拒绝等待确认的机器，它的密钥永久作废。
 
 $ ssh hop help set
-用法：ssh hop set 名字 [--group 组] [--until 日期或 never] [--note 备注]
+用法：ssh hop set 名字 [--group 组] [--until 日期或 never] [--alert-after 时间] [--address 地址] [--note 备注]
 
 修改一台机器的资料，没写的选项不变。
+换地址时，hop 先连一次，主机公钥和加入时一样才保存。
 
 选项：
   --group 组       分组，不能有空格。写 - 是没有分组
   --until 日期     到期日，例如 2027-03-31，当天结束时自动吊销。写 never 是一直有效
+  --alert-after 时间
+                   断开多久才通知，例如 30m、12h、2d。写 never 是不通知，写 default 是改回默认
+  --address 地址   只用于 hop 直接连接的机器：换成这个地址。端口不是 22 时写成 192.0.2.31:2222
   --note 备注      要放在最后，后面的内容全部算备注
 
 $ ssh hop help check
 用法：ssh hop check 名字
 
 立刻检查一次机器上的登录服务（sshd）。不手动检查时，hop 每 10 分钟检查一次，没响应期间每 1 分钟一次。
+hop 直接连接的机器是每 5 分钟一次，登录不了时每 1 分钟一次。
 
 $ ssh hop help kick
 用法：ssh hop kick 名字
@@ -125,6 +147,7 @@ $ ssh hop help revoke
 
 立刻断开机器和正在进行的登录，永久作废它的密钥。不能撤销，要再用这台机器就得重新接入。
 还没执行接入命令的，作废那条命令。
+hop 直接连接的机器，吊销后 hop 不再连接它。能直接访问到它的人仍然可以用机器上的公钥登录。
 
 $ ssh hop help person ls
 用法：ssh hop person ls [--json]

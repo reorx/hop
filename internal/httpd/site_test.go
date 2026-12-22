@@ -116,6 +116,10 @@ func (f *fakeLive) DropSessions(id int64) int {
 
 func (f *fakeLive) DropPerson(int64) {}
 
+func (f *fakeLive) Watch(int64) {}
+
+func (f *fakeLive) Probe(context.Context, string, []string) error { return nil }
+
 func (f *fakeLive) DropNotAllowed() ([]hub.Dropped, error) { return f.dropped, nil }
 
 // hop is a hop in a bubble of fake time, with its web pages.

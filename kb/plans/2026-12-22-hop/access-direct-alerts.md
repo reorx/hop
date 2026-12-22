@@ -268,6 +268,9 @@ type Access struct {
 	Person string `json:"person"`
 	Via    string `json:"via"` // admin group machine
 }
+
+// 机器的 sshd 增加：hop 上一次没能连上它，只有 mode 是 direct 时。第一次没连上时 status 还没有变成 offline
+Unreachable bool `json:"unreachable,omitempty"`
 ```
 
 **事件**：`granted`、`ungranted`（`detail` 有 `name`，加上 `group` 或 `machine`）、`role_changed`（`name`、`role`）、`added`（加入直连的机器：`address`、`user`，有分组和到期日时也写上）。`updated` 的 `detail` 可以有 `address`、`alert_after`，`person_added` 的有 `role`。直连的机器，`online` 的 `detail` 是 `address`，不是 `ip`。
@@ -405,10 +408,17 @@ webhook 收到的就是 `Message` 的 JSON。
 - 主机公钥从标准输入读，最多 16 KB，一行一把，注释、空行和 DSA 密钥跳过，一把都没有就拒绝。`.pub` 和 `known_hosts` 两种格式都用 `ssh.ParseAuthorizedKey`，实测都能读，包括散列过的主机名。`@revoked`、`@cert-authority` 开头的行，它会报错，整个输入都要拒绝；`ssh.ParseKnownHosts` 会照样给出公钥，不能用。提示和等待的办法同 `person add`。
 - `Probe` 只在真的拿到主机公钥、并且在给出的名单里时才算一致。`sshd.ReadHostKey` 在协商不出共同的算法时（`AlgorithmNegotiationError` 那个分支），返回“一致”和空的指纹。定期检查这样做是为了不误报，加入时照用就等于没有比对。
 - `hub/direct.go`：`directLink` 的 `Open` 是 TCP 连接，10 秒超时，开 keepalive。对方拒绝连接（机器在，没有程序监听）是 `ErrSSHD`，其他失败是连不上。
+  - 防火墙用 `REJECT` 拒绝时，和 sshd 停了一样是拒绝连接，分不出来，所以都显示登录服务没响应，说明里两种原因都提。firewalld 的拒绝方式（`icmp-admin-prohibited`）是连不上，显示离线。
 - 每台直连的机器一个常驻的检查：连上之后才登记，和拨入的机器走同一个登记和记录；正常时每 5 分钟、没响应或连不上时每 1 分钟查一次。连不上时 30 秒后再试一次，还是不行才算离线，记 `unreachable`。登录时连不上，马上触发一次检查。
+  - 从第一次没连上算起满 30 秒，再连不上才算离线。这中间有人登录或立刻检查，也没连上的，不提前算：几个人同时登录，不能让一次短暂的断网变成离线。
+  - 这 30 秒里状态还是原来的，但 `show`、`check` 写明刚才没连上，JSON 里是 `sshd.unreachable`。
+  - 离线时正在进行的登录一起断开，记 `machine_offline`，和拨入的机器一样。
 - 显示离线时，`Open` 和 `Check` 让这台机器的检查马上跑一次，等到结果再往下走。同时来的几个只查一次。
 - 不对直连的机器做 15 秒的探测。
-- `hop serve` 启动时，由 `ops.Run` 对所有直连的机器调用 `Watch`，同时检查的不超过 20 台。第一次查完之前显示“正在检查”，不写 `presence`，否则一直离线的机器每次重启 hop 都会多出一段假的在线。检查的间隔加一点随机，避免所有机器挤在同一刻。
+- `hop serve` 启动时，由 `ops.Run` 对所有直连的机器调用 `Watch`，同时检查的不超过 20 台。第一次查完之前显示“正在检查”，不写 `presence`，否则一直离线的机器每次重启 hop 都会多出一段假的在线。检查的间隔加一点随机，避免所有机器挤在同一刻：最多提前十分之一，不推后，“最多晚 6 分钟”仍然成立。
+  - 有人等着结果的检查（登录、立刻检查）不排这 20 台的队。
+- 名字已经有机器在用时 `add` 会拒绝，还没有机器执行的接入命令也算：那条命令可能已经发给别人了，不能悄悄换掉。提示先作废它。
+- 换地址只影响以后的连接，正在进行的登录不断开。
 - 吊销、到期、换地址时停掉原来的检查。离线的机器在 hub 里没有 `connection`，`DropMachine` 也要停掉它的检查。
 - 直连的机器有自己的说法，要把写给拨入机器的都过一遍：没有“已放行，等它连上来”；`online` 是“hop 连上了它”；离线的原因是关机、断网，或者防火墙不让 hop 的地址访问；`check` 离线时说连不上，不说没法检查；提示重新接入的地方，命令是 `add` 不是 `invite`。
 
@@ -447,7 +457,7 @@ webhook 收到的就是 `Message` 的 JSON。
 每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，所以两步都要改的 `set` 命令全部放在第 2 步，两步都要用的数据库字段全部放在第 1 步。
 
 - [x] **1. 授权**：迁移（三个部分的表和列都在这一次加完，`store.Machine` 和 `MachineUpdate` 也一起加上读写它们的字段）；`access` 和权限判断；`EditAccess` 和两个预览函数；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
-- [ ] **2. 直连**：`hub/direct.go`、`add`、状态和记录；`set --address`、`set --alert-after`
+- [x] **2. 直连**：`hub/direct.go`、`add`、状态和记录；`set --address`、`set --alert-after`
 - [ ] **3. 通知**：`internal/notify`、启动参数、`notify test`、发不出去时的提示
 - [ ] **4. 网页**：按第 3 期的原型
 - [ ] **5. 交付**：文档；在虚拟机里从第 2 期的数据升级，照验收标准走一遍

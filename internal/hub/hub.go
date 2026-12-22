@@ -1,6 +1,7 @@
 // Package hub knows which machines and people are connected, patches people
 // through to machines, and disconnects them. It does not know SSH: connections
-// come in as Links and Peers.
+// come in as Links and Peers. Machines that hop connects to do not come in; the
+// hub makes sure by itself that they are there, see Watch.
 //
 // It records when machines are connected and who logs in. Before it lets
 // anything in it looks at the database again, under the same lock under which
@@ -11,6 +12,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -40,6 +42,12 @@ var (
 	ErrOffline          = errors.New("the machine is offline")
 	ErrNoAnswer         = errors.New("the machine did not answer in time")
 	ErrSSHD             = errors.New("the machine's sshd does not respond")
+
+	// Only of machines that hop connects to.
+	ErrUnreachable  = errors.New("hop cannot reach the machine")
+	ErrNotListening = fmt.Errorf("%w: nothing listens on the port", ErrSSHD)
+	ErrHostKey      = errors.New("the machine has none of these host keys")
+	ErrNoHostKey    = errors.New("the machine's sshd does not show a host key that hop can compare")
 )
 
 // RefusedError means that a machine's sshd is running and turned the connection
@@ -82,17 +90,18 @@ type State string
 
 const (
 	StateOffline      State = "offline"
-	StateConnecting   State = "connecting" // connected, the first check has not finished
+	StateConnecting   State = "connecting" // the first check has not finished: after connecting, or of a machine that hop connects to
 	StateOnline       State = "online"
 	StateUnresponsive State = "unresponsive" // connected, but its sshd does not let anyone in
 )
 
 // Check is the result of the latest check of a machine's sshd.
 type Check struct {
-	OK        bool
-	HostKeyOK bool   // it has a host key from when it enrolled; only means something if OK
-	Refused   string // if not OK: it is running and said this instead, see RefusedError
-	At        time.Time
+	OK          bool
+	HostKeyOK   bool   // it has a host key from when it enrolled; only means something if OK
+	Refused     string // if not OK: it is running and said this instead, see RefusedError
+	Unreachable bool   // if not OK: hop could not connect to the machine. It is offline once that has failed twice
+	At          time.Time
 }
 
 // Login is a person's session that is going on.
@@ -105,14 +114,16 @@ type Login struct {
 type Status struct {
 	State    State
 	Since    time.Time // zero when offline: the hub does not remember, see store.LastOffline
-	RemoteIP string
-	Check    *Check  // nil until the first one has finished
-	Logins   []Login // oldest first
+	RemoteIP string    // empty if hop connects to it
+	Check    *Check    // nil until the first one has finished, and when offline unless hop connects to it
+	Logins   []Login   // oldest first
 }
 
 type Hub struct {
 	store       *store.Store
 	readHostKey HostKeyReader
+	dial        dialer
+	turns       chan struct{} // holds one value for every check of a direct machine that nobody waits for
 
 	// mu guards everything below, including what hangs off the maps. It is held
 	// while a change is written to the database, so that the records are in the
@@ -124,7 +135,8 @@ type Hub struct {
 }
 
 func New(s *store.Store, readHostKey HostKeyReader) *Hub {
-	return &Hub{store: s, readHostKey: readHostKey, machines: map[int64]*machine{}, people: map[*PersonConn]struct{}{}}
+	return &Hub{store: s, readHostKey: readHostKey, dial: dialTCP, turns: make(chan struct{}, maxTurns),
+		machines: map[int64]*machine{}, people: map[*PersonConn]struct{}{}}
 }
 
 // Status of a machine the hub has never heard of is offline.
@@ -132,10 +144,13 @@ func (h *Hub) Status(machineID int64) Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	m := h.machines[machineID]
-	if m == nil || m.conn == nil {
+	if m == nil || m.conn == nil && m.watch == nil {
 		return Status{State: StateOffline}
 	}
 	c := m.conn
+	if c == nil {
+		return m.watch.status()
+	}
 	s := Status{State: c.state, Since: c.since, RemoteIP: c.link.RemoteIP(), Check: c.check}
 	for l := range c.logins {
 		s.Logins = append(s.Logins, Login{PersonID: l.person.ID, Person: l.person.Name, StartedAt: l.startedAt})
@@ -144,17 +159,23 @@ func (h *Hub) Status(machineID int64) Status {
 	return s
 }
 
-// DropMachine disconnects a machine and everybody logged in to it. reason is a
-// store.Reason…, written to the presence and to the sessions.
+// DropMachine disconnects a machine and everybody logged in to it, and does not
+// connect to it any more. reason is a store.Reason…, written to the presence and
+// to the sessions.
 //
 // Like the other Drop methods it comes after the change in the database and
 // outside of any transaction, and returns without waiting for the other side.
 func (h *Hub) DropMachine(machineID int64, reason string) {
 	h.drop(func() []io.Closer {
-		if m := h.machines[machineID]; m != nil && m.conn != nil {
-			return h.endConnection(m.conn, reason, reason)
+		m := h.machines[machineID]
+		if m == nil {
+			return nil
 		}
-		return nil
+		m.stopWatching()
+		if m.conn == nil {
+			return nil
+		}
+		return h.endConnection(m.conn, reason, reason)
 	})
 }
 
@@ -218,6 +239,7 @@ func (h *Hub) Stop() {
 	h.drop(func() (closing []io.Closer) {
 		h.stopped = true
 		for _, m := range h.machines {
+			m.stopWatching()
 			if m.conn != nil {
 				closing = append(closing, h.endConnection(m.conn, store.ReasonServerStop, store.ReasonServerStop)...)
 			}

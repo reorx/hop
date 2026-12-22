@@ -25,6 +25,8 @@ type Live interface {
 	DropNotAllowed() ([]hub.Dropped, error)
 	DropPerson(personID int64)
 	KeysInUse() map[string]bool
+	Watch(machineID int64)
+	Probe(ctx context.Context, address string, hostKeys []string) error
 }
 
 var _ Live = (*hub.Hub)(nil)

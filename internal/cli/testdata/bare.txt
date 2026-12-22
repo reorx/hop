@@ -16,10 +16,12 @@ vendor-b   等你确认         今天 14:51 登记     -       2027-01-31
 接入和管理机器
   invite 名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]
                             生成接入命令
+  add 名字 地址 [--group 组] [--until 日期] [--user 用户] [--note 备注] < 主机公钥
+                            加入 hop 能直接访问到的机器
   confirm 名字 核对码       核对后放行
   refuse 名字               拒绝等待确认的机器
-  set 名字 [--group 组] [--until 日期或 never] [--note 备注]
-                            修改分组、到期日、备注
+  set 名字 [--group 组] [--until 日期或 never] [--alert-after 时间] [--address 地址] [--note 备注]
+                            修改分组、到期日、多久才通知、地址、备注
   check 名字                立刻检查一次登录服务
   kick 名字                 断开正在进行的登录，机器保持连接
   revoke 名字               吊销机器

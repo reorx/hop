@@ -34,6 +34,10 @@ const (
 	FieldCode  = "code" // the check code
 	FieldKey   = "key"  // a person's public key
 	FieldRole  = "role"
+
+	FieldAddress    = "address"  // of a machine that hop connects to
+	FieldHostKey    = "host_key" // the public ones of such a machine
+	FieldAlertAfter = "alert_after"
 )
 
 // InputError is a value that cannot be right whatever hop knows about machines
@@ -55,6 +59,15 @@ var (
 	ErrSeveralKeys = errors.New("收到了不止一行内容，一次只能加一把公钥")
 	ErrKeyOptions  = errors.New("公钥前面带着限制条件，hop 不支持。只留下从类型（例如 ssh-ed25519）开始的部分")
 	ErrWeakKey     = errors.New("这把公钥太弱，不安全。请换用 ed25519，或者 2048 位以上的 RSA")
+)
+
+// What can be wrong with FieldHostKey, besides store.ErrCertificate and a line that
+// is something else. None of the messages repeats the input here either.
+var (
+	ErrPrivateHostKey = errors.New("收到的是私钥，不是公钥。hop 没有保存它。这里要的是主机公钥，文件名以 .pub 结尾")
+	ErrNoHostKeys     = errors.New("没有收到主机公钥。没有它，hop 不能确认连到的是不是这台机器")
+	ErrMarkedHostKey  = errors.New("里面有 @revoked 或 @cert-authority 开头的行，那不是这台机器现在用的主机公钥，一把都没有收下")
+	ErrManyHostKeys   = fmt.Errorf("收到的内容太多。一台机器的主机公钥最多 %d 把，一共不超过 %d KB", maxHostKeys, MaxHostKeyText>>10)
 )
 
 // certificateError is store.ErrCertificate in words for people.
@@ -175,6 +188,7 @@ const (
 	ActionCheck   = "check"
 	ActionRevoke  = "revoke"
 	ActionKeys    = "keys" // asking for the keys of those who may log in
+	ActionAdd     = "add"  // adding a machine that hop connects to
 )
 
 // StatusError is an action that does not fit the status of the machine, which is
@@ -183,6 +197,17 @@ type StatusError struct {
 	Action  string
 	Machine string
 	Status  string
+	// Only of a machine that hop connects to: where, and who logs in to it. It has
+	// never been invited or confirmed, and is added again in another way.
+	Address, User string
+}
+
+func statusError(action string, m store.Machine) *StatusError {
+	e := &StatusError{Action: action, Machine: m.Name, Status: m.Status}
+	if m.Mode == store.ModeDirect {
+		e.Address, e.User = m.Address, m.LoginUser
+	}
+	return e
 }
 
 func (e *StatusError) Unwrap() error { return store.ErrWrongStatus }
@@ -191,14 +216,18 @@ func (e *StatusError) Error() string {
 	switch {
 	case e.Status == store.StatusRevoked:
 		return e.Machine + " 已经吊销了"
-	case e.Status == store.StatusPending && e.Action == ActionInvite:
+	case e.Status == store.StatusInvited && e.Action == ActionAdd:
+		return e.Machine + " 已经有一条接入命令，还没有机器执行"
+	case e.Status == store.StatusPending && (e.Action == ActionInvite || e.Action == ActionAdd):
 		return e.Machine + " 已经执行过接入命令，正在等你确认"
 	case e.Status == store.StatusPending:
 		return e.Machine + " 还在等你确认，没有连上来"
 	case e.Status == store.StatusInvited:
 		return e.Machine + " 还没有执行接入命令"
-	case e.Action == ActionInvite:
+	case e.Action == ActionInvite || e.Action == ActionAdd:
 		return "已经有一台叫 " + e.Machine + " 的机器"
+	case e.Address != "": // refusing or confirming it
+		return e.Machine + " 是由 hop 直接连接的，加入时已经核对过主机公钥，不用再确认"
 	case e.Action == ActionRefuse:
 		return e.Machine + " 已经放行，不能再拒绝"
 	}

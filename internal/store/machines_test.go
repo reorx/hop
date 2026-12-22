@@ -299,8 +299,7 @@ func TestUpdateMachine(t *testing.T) {
 	}
 }
 
-// The next phases use these. The settings of one kind of machine do not get in the
-// way of the other's.
+// The settings of one kind of machine do not get in the way of the other's.
 func TestUpdateAddressAndAlerts(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	m := activeMachine(t, s, "web-1", 1)
@@ -370,7 +369,7 @@ func TestExpireDue(t *testing.T) {
 	}
 }
 
-func TestCanDialIn(t *testing.T) {
+func TestCanConnect(t *testing.T) {
 	until := t0.Add(time.Hour)
 	for _, c := range []struct {
 		status  string
@@ -386,7 +385,7 @@ func TestCanDialIn(t *testing.T) {
 		{StatusPending, nil, t0, false},
 		{StatusRevoked, nil, t0, false},
 	} {
-		if got := (Machine{Status: c.status, ExpiresAt: c.expires}).CanDialIn(c.at); got != c.want {
+		if got := (Machine{Status: c.status, ExpiresAt: c.expires}).CanConnect(c.at); got != c.want {
 			t.Errorf("%s, expires %v, at %v: %v", c.status, c.expires, c.at, got)
 		}
 	}

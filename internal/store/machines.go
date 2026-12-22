@@ -51,16 +51,17 @@ type Machine struct {
 	EnrolledIP      string
 	ExpiresAt       *time.Time
 	AlertAfter      *time.Duration // how long it may be away before people are told: nil is the default, 0 is never
-	CreatedAt       time.Time      // of the latest invitation
+	CreatedAt       time.Time      // of the latest invitation, or of when a ModeDirect one was added
 	EnrolledAt      *time.Time
 	ConfirmedAt     *time.Time
 	RevokedAt       *time.Time
 	RevokeReason    string
 }
 
-// CanDialIn is the rule for letting a machine connect. It holds from the very
-// moment of expiry, before ExpireDue has changed the status.
-func (m Machine) CanDialIn(now time.Time) bool {
+// CanConnect is the rule for hop and a machine to be connected, whichever of them
+// does it. It holds from the very moment of expiry, before ExpireDue has changed
+// the status.
+func (m Machine) CanConnect(now time.Time) bool {
 	return m.Status == StatusActive && !m.expired(now)
 }
 
@@ -84,6 +85,18 @@ type Invitation struct {
 	ExpiresAt     *time.Time
 	CodeHash      string
 	CodeExpiresAt time.Time
+}
+
+// Direct describes a machine that hop connects to. Making sure that it is at the
+// address and has the host keys is up to the caller.
+type Direct struct {
+	Name      string
+	Group     string
+	Note      string
+	LoginUser string
+	ExpiresAt *time.Time
+	Address   string // host:port
+	HostKeys  []ssh.PublicKey
 }
 
 // Enrollment is what a machine reports about itself. Hostname, OS and Arch are
@@ -171,14 +184,63 @@ func inviteMachine(ctx context.Context, tx *sql.Tx, in Invitation, by int64, at 
 	if err != nil {
 		return 0, err
 	}
-	detail := map[string]any{"user": in.LoginUser}
-	if in.Group != "" {
-		detail["group"] = in.Group
+	return id, addEvent(ctx, tx, NewEvent{At: at, Kind: EventInvited, PersonID: by, MachineID: id,
+		Detail: beginning(in.LoginUser, in.Group, in.ExpiresAt)})
+}
+
+// beginning is what is recorded about a machine that is new.
+func beginning(loginUser, group string, expiresAt *time.Time) map[string]any {
+	detail := map[string]any{"user": loginUser}
+	if group != "" {
+		detail["group"] = group
 	}
-	if in.ExpiresAt != nil {
-		detail["expires_at"] = in.ExpiresAt.UTC().Format(time.RFC3339)
+	if expiresAt != nil {
+		detail["expires_at"] = expiresAt.UTC().Format(time.RFC3339)
 	}
-	return id, addEvent(ctx, tx, NewEvent{At: at, Kind: EventInvited, PersonID: by, MachineID: id, Detail: detail})
+	return detail
+}
+
+// AddDirect adds a machine that hop connects to. It is let in from the start. It
+// returns ErrNameTaken even if there is only an invitation for the name: somebody
+// may be about to use that.
+func (s *Store) AddDirect(ctx context.Context, d Direct, by int64, at time.Time) (m Machine, c AccessChange, err error) {
+	m, err = s.changeMachine(ctx, func(tx *sql.Tx) (id int64, err error) {
+		c, err = change(ctx, tx, by, "m.name = ?", d.Name, func() error {
+			id, err = addDirect(ctx, tx, d, by, at)
+			return err
+		})
+		return id, err
+	})
+	return m, c, err
+}
+
+func addDirect(ctx context.Context, tx *sql.Tx, d Direct, by int64, at time.Time) (int64, error) {
+	switch _, err := first(machines(ctx, tx, "WHERE name = ? AND status <> 'revoked'", d.Name)); {
+	case err == nil:
+		return 0, ErrNameTaken
+	case !errors.Is(err, ErrNotFound):
+		return 0, err
+	}
+	now := formatTime(at)
+	id, err := insertedID(tx.ExecContext(ctx, `
+INSERT INTO machines (name, group_name, note, login_user, expires_at, mode, address, host_keys, status, created_at, enrolled_at, confirmed_at)
+VALUES (?, ?, ?, ?, ?, 'direct', ?, ?, 'active', ?, ?, ?)`,
+		d.Name, d.Group, d.Note, d.LoginUser, formatTimePtr(d.ExpiresAt), d.Address, keyTexts(d.HostKeys), now, now, now))
+	if err != nil {
+		return 0, err
+	}
+	detail := beginning(d.LoginUser, d.Group, d.ExpiresAt)
+	detail["address"] = d.Address
+	return id, addEvent(ctx, tx, NewEvent{At: at, Kind: EventAdded, PersonID: by, MachineID: id, Detail: detail})
+}
+
+// keyTexts is how host keys are stored.
+func keyTexts(keys []ssh.PublicKey) string {
+	lines := make([]string, len(keys))
+	for i, k := range keys {
+		lines[i] = keyText(k)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func putInvitation(ctx context.Context, tx *sql.Tx, in Invitation, at time.Time) (int64, error) {
@@ -232,13 +294,9 @@ func enroll(ctx context.Context, tx *sql.Tx, id int64, e Enrollment, at time.Tim
 	if err != nil {
 		return err
 	}
-	hostKeys := make([]string, len(e.HostKeys))
-	for i, k := range e.HostKeys {
-		hostKeys[i] = keyText(k)
-	}
 	if _, err := tx.ExecContext(ctx, `
 UPDATE machines SET status = 'pending', public_key = ?, fingerprint = ?, host_keys = ?, hostname = ?, os = ?, arch = ?, enrolled_ip = ?, enrolled_at = ?
-WHERE id = ?`, key, fingerprint, strings.Join(hostKeys, "\n"), e.Hostname, e.OS, e.Arch, e.IP, formatTime(at), id); err != nil {
+WHERE id = ?`, key, fingerprint, keyTexts(e.HostKeys), e.Hostname, e.OS, e.Arch, e.IP, formatTime(at), id); err != nil {
 		return err
 	}
 	return addEvent(ctx, tx, NewEvent{At: at, Kind: EventEnrolled, MachineID: id, Detail: map[string]any{

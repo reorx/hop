@@ -200,7 +200,7 @@ func (s *Server) identify(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissio
 		if err != nil {
 			return nil, s.lookupFailed(err)
 		}
-		if !m.CanDialIn(time.Now()) {
+		if !m.CanConnect(time.Now()) {
 			return nil, fmt.Errorf("machine %s may not connect: %s", m.Name, m.Status)
 		}
 		return identity{roleMachine, m.ID, fingerprint}.permissions(), nil

@@ -1,0 +1,40 @@
+$ ssh hop kick online
+已断开 online 上的 2 个登录。机器没有受影响，可以重新登录。
+
+$ ssh hop revoke online
+已吊销 online：2 个正在进行的登录已断开，hop 不再连接它。
+吊销只管经过 hop 的登录。机器上还留着大家的公钥，能直接访问到它的人仍然可以登录。
+不想让他们再登录，就在机器的 authorized_keys 里删掉注释以 hop: 开头的行。
+要重新加入：
+  ssh root@online.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add online online.example.com
+
+$ ssh hop revoke offline
+已吊销 offline：hop 不再连接它。
+吊销只管经过 hop 的登录。机器上还留着大家的公钥，能直接访问到它的人仍然可以登录。
+不想让他们再登录，就在机器的 authorized_keys 里删掉注释以 hop: 开头的行。
+要重新加入：
+  ssh root@offline.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add offline offline.example.com
+单独开放给 carol 的授权也去掉了，用同一个名字重新加入后要再开放。
+
+$ ssh hop revoke offline
+[stderr]
+offline 已经吊销了
+要重新加入：ssh root@offline.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add offline offline.example.com
+[exit 1]
+
+$ ssh hop confirm no-sshd AAAA-AAAA-AAAA-AAAA
+[stderr]
+no-sshd 是由 hop 直接连接的，加入时已经核对过主机公钥，不用再确认
+[exit 1]
+
+$ ssh hop refuse no-sshd
+[stderr]
+no-sshd 是由 hop 直接连接的，加入时已经核对过主机公钥，不用再确认
+不再用它了，就吊销：ssh hop revoke no-sshd
+[exit 1]
+
+$ ssh hop invite no-sshd
+[stderr]
+已经有一台叫 no-sshd 的机器
+请换一个名字。不再用那一台了，就先吊销它：ssh hop revoke no-sshd
+[exit 1]

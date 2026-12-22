@@ -208,10 +208,14 @@ func TestMembersCannotTellMachinesApart(t *testing.T) {
 	waiting.enroll()
 	gone := h.offlineMachine("gone-1")
 	alice.does("revoke gone-1")
+	h.direct("web-1")
+	h.direct("dumb-1").sshd.kill()
+	alice.does("check dumb-1")
 	alice.login("here-1")
+	alice.login("web-1")
 	bob := alice.adds("bob", "--machine", "mine-1")
 	web := bob.openWeb()
-	hidden := []string{"here-1", "away-1", "mute-1", "newer1", "wait-1", "gone-1"}
+	hidden := []string{"here-1", "away-1", "mute-1", "newer1", "wait-1", "gone-1", "web-1", "dumb-1"}
 
 	page := func(w *http.Response) string { return fmt.Sprintf("%d %s", w.StatusCode, must(io.ReadAll(w.Body))) }
 	tries := map[string]func(name string) string{

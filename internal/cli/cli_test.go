@@ -484,7 +484,7 @@ func TestAnyLine(t *testing.T) {
 		for i := range 4000 {
 			line := randomLine(random)
 			if i%2 == 0 { // get past the name of the command more often
-				start := []string{"ls ", "show ", "log ", "set ", "confirm ", "check ", "kick ", "refuse ", "revoke ", "invite ", "person rm ", "person add ", "person set ", "grant ", "ungrant ", "keys "}
+				start := []string{"ls ", "show ", "log ", "set ", "confirm ", "check ", "kick ", "refuse ", "revoke ", "invite ", "add ", "person rm ", "person add ", "person set ", "grant ", "ungrant ", "keys "}
 				name := []string{"vendor-a", "vendor-b", "ctrl-0", "nobody", "bob", "alice"}
 				line = start[random.IntN(len(start))] + name[random.IntN(len(name))] + " " + line[:len(line)*random.IntN(2)]
 			}

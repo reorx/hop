@@ -13,27 +13,37 @@ import (
 	"time"
 )
 
-func TestLoginByName(t *testing.T) {
+// eitherWay runs a test with vendor-a connecting to hop, and with hop connecting to it.
+func eitherWay(t *testing.T, test func(t *testing.T, h *hopServer)) {
 	t.Parallel()
-	h := newHop(t)
-	alice := h.person("alice")
-	h.machine("vendor-a")
-	h.machine("vendor-b")
-
-	if r := alice.runWith("input", "vendor-a.hop", "cat; echo on stderr >&2; exit 7"); r.stdout != "input" || !strings.Contains(r.stderr, "on stderr") || r.code != 7 {
-		t.Errorf("%+v", r)
-	}
-	// Which machine it is shows in its host key, which ssh has compared.
-	if r := alice.run("vendor-b.hop", "echo b"); r.stdout != "b\n" || r.code != 0 {
-		t.Errorf("%+v", r)
+	for way, add := range map[string]func(*hopServer, string) *machine{"dials in": (*hopServer).machine, "direct": (*hopServer).direct} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			h := newHop(t)
+			add(h, "vendor-a")
+			test(t, h)
+		})
 	}
 }
 
-func TestCopyingFiles(t *testing.T) {
-	t.Parallel()
-	h := newHop(t)
+func TestLoginByName(t *testing.T) {
+	eitherWay(t, func(t *testing.T, h *hopServer) {
+		alice := h.person("alice")
+		h.machine("vendor-b")
+		if r := alice.runWith("input", "vendor-a.hop", "cat; echo on stderr >&2; exit 7"); r.stdout != "input" || !strings.Contains(r.stderr, "on stderr") || r.code != 7 {
+			t.Errorf("%+v", r)
+		}
+		// Which machine it is shows in its host key, which ssh has compared.
+		if r := alice.run("vendor-b.hop", "echo b"); r.stdout != "b\n" || r.code != 0 {
+			t.Errorf("%+v", r)
+		}
+	})
+}
+
+func TestCopyingFiles(t *testing.T) { eitherWay(t, copyFiles) }
+
+func copyFiles(t *testing.T, h *hopServer) {
 	alice := h.person("alice")
-	h.machine("vendor-a")
 	content := make([]byte, 5_000_000)
 	rand.Read(content)
 	check(t, os.WriteFile(h.path("original"), content, 0o600))
@@ -60,12 +70,10 @@ func TestCopyingFiles(t *testing.T) {
 	want("synced")
 }
 
-func TestForwardingAPort(t *testing.T) {
-	t.Parallel()
-	h := newHop(t)
-	alice := h.person("alice")
-	h.machine("vendor-a")
+func TestForwardingAPort(t *testing.T) { eitherWay(t, forwardPort) }
 
+func forwardPort(t *testing.T, h *hopServer) {
+	alice := h.person("alice")
 	web := must(net.Listen("tcp", "127.0.0.1:0"))
 	defer web.Close()
 	go func() {

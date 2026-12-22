@@ -4,6 +4,8 @@ $ ssh hop ls
 2. 请能操作那台机器的人用 root 执行它，再把屏幕上的核对码发给你。
 3. 执行 ssh hop confirm vendor-a 核对码。约 10 秒后就能登录：ssh vendor-a.hop
 
+hop 能直接访问到的机器更简单，不用在机器上执行命令。查看用法：ssh hop help add
+
 $ ssh hop ls --json
 {
   "machines": []

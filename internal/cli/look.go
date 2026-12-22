@@ -61,6 +61,8 @@ func noMachines(revoked int) string {
 1. 给它起个名字，以后用来登录，例如 vendor-a。执行 ssh hop invite vendor-a，得到一条接入命令。
 2. 请能操作那台机器的人用 root 执行它，再把屏幕上的核对码发给你。
 3. 执行 ssh hop confirm vendor-a 核对码。约 10 秒后就能登录：ssh vendor-a.hop
+
+hop 能直接访问到的机器更简单，不用在机器上执行命令。查看用法：ssh hop help add
 `
 }
 
@@ -78,7 +80,7 @@ func machineTable(machines []ops.Machine, now time.Time, member bool) string {
 	if otherUsers {
 		rows[0] = append(rows[0], "登录用户")
 	}
-	var changedKeys []string
+	var changedKeys []ops.Machine
 	for _, m := range machines {
 		logins, until := none, none
 		if m.Active() && m.State != ops.StateOffline {
@@ -93,12 +95,16 @@ func machineTable(machines []ops.Machine, now time.Time, member bool) string {
 		}
 		rows = append(rows, row)
 		if m.HostKeyChanged() {
-			changedKeys = append(changedKeys, m.Name)
+			changedKeys = append(changedKeys, m)
 		}
 	}
 	out := text.Table(rows, tableWidths)
-	for _, name := range changedKeys {
-		out += fmt.Sprintf("\n注意：%s 的主机密钥和接入时不同，先不要登录。查看说明：ssh hop show %s\n", name, name)
+	for _, m := range changedKeys {
+		since := "接入时"
+		if m.Direct() {
+			since = "加入时"
+		}
+		out += fmt.Sprintf("\n注意：%s 的主机密钥和%s不同，先不要登录。查看说明：ssh hop show %s\n", m.Name, since, m.Name)
 	}
 	return out
 }
@@ -112,7 +118,7 @@ func (c *CLI) show(ctx context.Context, in call) (result, error) {
 	}
 	now := time.Now()
 	if in.member {
-		t := m.Name + "\n\n" + text.Table(details(m, nil, now), nil) + paragraph(text.AdviceForMembers(m))
+		t := m.Name + "\n\n" + text.Table(c.details(m, nil, now), nil) + paragraph(text.AdviceForMembers(m))
 		return result{text: t, json: jsonShow{Machine: machineToJSON(m)}}, nil
 	}
 	access, err := c.ops.WhoMayLogin(ctx, in.PersonID, m.ID)
@@ -124,7 +130,7 @@ func (c *CLI) show(ctx context.Context, in call) (result, error) {
 		return result{}, err
 	}
 	slices.Reverse(events)
-	t := m.Name + "\n\n" + text.Table(details(m, access, now), nil) + paragraph(c.advice(m, now))
+	t := m.Name + "\n\n" + text.Table(c.details(m, access, now), nil) + paragraph(c.advice(m, now))
 	if len(events) > 0 {
 		t += "\n最近的记录\n" + eventTable(events, now, false)
 	}
@@ -139,7 +145,7 @@ func paragraph(t string) string {
 	return "\n" + t + "\n"
 }
 
-func details(m ops.Machine, access []ops.PersonMachine, now time.Time) [][]string {
+func (c *CLI) details(m ops.Machine, access []ops.PersonMachine, now time.Time) [][]string {
 	var rows [][]string
 	add := func(name, value string) {
 		if value = ops.OneLine(value); strings.TrimSpace(value) != "" {
@@ -165,7 +171,10 @@ func details(m ops.Machine, access []ops.PersonMachine, now time.Time) [][]strin
 		logins = append(logins, l.Person+"，"+text.When(l.StartedAt, now)+" 起")
 	}
 	list("正在登录", logins)
-	if m.Check != nil {
+	switch {
+	case m.Check != nil && m.Direct():
+		add("上次检查", text.Checked(m, now))
+	case m.Check != nil:
 		add("上次检查", text.When(m.Check.At, now))
 	}
 	add("分组", m.Group)
@@ -173,12 +182,23 @@ func details(m ops.Machine, access []ops.PersonMachine, now time.Time) [][]strin
 	if m.ExpiresAt != nil && m.State != ops.StateRevoked {
 		add("到期", ops.LastDay(*m.ExpiresAt)+" 结束时自动吊销")
 	}
+	if m.AlertAfter != nil && c.ops.OfflineAfter() > 0 {
+		add("通知", text.AlertAfter(*m.AlertAfter))
+	} else if m.AlertAfter != nil {
+		add("通知", text.AlertAfter(*m.AlertAfter)+"，但 hop 现在没有开启通知")
+	}
 	add("备注", m.Note)
+	if m.Address != "" { // members are not told
+		add("地址", text.Address(m))
+	}
 	add("登录用户", m.LoginUser)
 	add("系统", strings.Trim(m.OS+"，"+m.Arch, "，"))
 	add("主机名", m.Hostname)
 	add("来源地址", m.IP)
-	if m.EnrolledAt != nil {
+	switch {
+	case m.EnrolledAt != nil && m.Direct():
+		add("加入时间", text.When(*m.EnrolledAt, now))
+	case m.EnrolledAt != nil:
 		add("接入时间", text.When(*m.EnrolledAt, now))
 	}
 	return rows
@@ -192,6 +212,9 @@ var revokeReasons = map[string]string{
 
 // advice tells what the state means and what helps, or is "" if all is well.
 func (c *CLI) advice(m ops.Machine, now time.Time) string {
+	if m.Direct() {
+		return adviceForDirect(m)
+	}
 	if m.HostKeyChanged() {
 		return fmt.Sprintf(`主机密钥和接入时不同，先不要登录。对方重装过系统或换了机器，就会这样；也可能是有人冒充。
 先向对方问清楚。确实重装过，就吊销它，再用同一个名字重新接入：

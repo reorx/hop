@@ -1,0 +1,103 @@
+$ ssh hop add web-1 web-1.example.com < 主机公钥
+已加入 web-1。hop 连上了它，主机公钥一致。
+
+登录命令：
+
+  ssh web-1.hop
+
+先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
+
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+名字      web-1
+登录用户  root
+到期      一直有效
+现在能登录 web-1 的人：alice、bob（管理员）。
+
+机器上还要有 alice、bob 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys --machine web-1) && for m in root@web-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+$ ssh hop add web-2 192.0.2.31:2222 --user ubuntu --group 现场 --until 2027-03-31 --note 机房 3 楼 < known_hosts 里的一行
+已加入 web-2。hop 连上了它，主机公钥一致。
+
+登录命令：
+
+  ssh ubuntu@web-2.hop
+
+先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
+
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+名字      web-2
+登录用户  ubuntu
+到期      2027-03-31 结束时自动吊销
+分组      现场
+备注      机房 3 楼
+现在能登录 web-2 的人：alice、bob（管理员），carol（开放了分组 现场）。
+
+机器上还要有 alice、bob、carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys --machine web-2) && for m in ubuntu@web-2.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+$ ssh hop add web-3 web-3.example.com < 主机公钥
+已加入 web-3。主机公钥一致，但现在登录不了：登录服务没响应。
+
+hop 能访问到这台机器，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行，防火墙有没有拒绝 hop。
+修好后直接登录就行，或者立刻检查一次：
+  ssh hop check web-3
+
+登录命令：
+
+  ssh web-3.hop
+
+先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
+
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+名字      web-3
+登录用户  root
+到期      一直有效
+现在能登录 web-3 的人：alice、bob（管理员）。
+
+机器上还要有 alice、bob 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys --machine web-3) && for m in root@web-3.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+web-3 现在登录不了，等能登录了再执行一次。
+
+$ ssh hop add web-4 web-4.example.com < 主机公钥
+已加入 web-4。主机公钥一致，但之后再连就没能连上。
+
+hop 刚才没能连上它，30 秒后再试一次，还是连不上就显示离线。
+
+登录命令：
+
+  ssh web-4.hop
+
+先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
+
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+名字      web-4
+登录用户  root
+到期      一直有效
+现在能登录 web-4 的人：alice、bob（管理员）。
+
+机器上还要有 alice、bob 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys --machine web-4) && for m in root@web-4.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+web-4 现在登录不了，等能登录了再执行一次。

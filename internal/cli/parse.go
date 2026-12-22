@@ -39,6 +39,7 @@ const (
 var flagKinds = map[string]flagKind{
 	"all": alone, "json": alone, "qr": alone, "help": alone, "admin": alone, "member": alone,
 	"group": oneWord, "until": oneWord, "user": oneWord, "since": oneWord, "machine": oneWord,
+	"address": oneWord, "alert-after": oneWord,
 	"note": allRest,
 }
 

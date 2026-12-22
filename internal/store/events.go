@@ -18,13 +18,13 @@ const (
 	EventUpdated      = "updated"       // * the changed ones of group, note, address, expires_at (null when removed), alert_after (seconds, null for the default)
 	EventRevoked      = "revoked"       // *
 	EventExpired      = "expired"       // *
-	EventAdded        = "added"         // address, user; group and expires_at if set. A machine that hop connects to
+	EventAdded        = "added"         // * address, user; group and expires_at if set. A machine that hop connects to
 
-	EventOnline         = "online"           // * ip
+	EventOnline         = "online"           // * ip; address instead if hop connects to it
 	EventOffline        = "offline"          // * reason
 	EventSSHDDown       = "sshd_down"        // refused if it is running but turned the check away: what it said
 	EventSSHDUp         = "sshd_up"          //
-	EventHostKeyChanged = "host_key_changed" // fingerprint of the key it has now
+	EventHostKeyChanged = "host_key_changed" // fingerprint of the key it has now; address if hop connects to it
 	EventKeyReused      = "key_reused"       // ip of the connection that was turned away
 
 	EventLogin  = "login"  // * ip

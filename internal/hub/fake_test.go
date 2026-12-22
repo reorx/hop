@@ -176,14 +176,21 @@ type world struct {
 	*testing.T
 	hub   *Hub
 	store *store.Store
+	net   *network
 	keys  byte
+}
+
+func newWorld(t *testing.T, s *store.Store) *world {
+	w := &world{T: t, hub: New(s, fakeHostKey), store: s, net: &network{hosts: map[string]*fakeLink{}}}
+	w.hub.dial = w.net.dial
+	return w
 }
 
 func inWorld(t *testing.T, test func(w *world)) {
 	path := filepath.Join(t.TempDir(), "hop.db")
 	synctest.Test(t, func(t *testing.T) {
 		s := must(store.Create(path))
-		w := &world{T: t, hub: New(s, fakeHostKey), store: s}
+		w := newWorld(t, s)
 		defer func() {
 			w.hub.Stop()
 			synctest.Wait()

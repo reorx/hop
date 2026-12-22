@@ -1,0 +1,44 @@
+$ ssh hop set web-1 --address 192.0.2.33
+[stderr]
+192.0.2.33 的主机公钥和这台机器加入时的不一样，地址没有改。先确认地址没写错。重装过系统的机器公钥会变，要吊销后重新加入；没有重装过，就可能是有人在中间冒充它
+[exit 1]
+
+$ ssh hop set web-1 --address 192.0.2.33 --note 换了机房
+[stderr]
+192.0.2.33 拒绝了 hop 的连接，地址没有改。这个端口上没有程序在运行，或者防火墙拒绝了 hop。检查端口、sshd 和防火墙
+[exit 1]
+
+$ ssh hop set web-1 --address root@192.0.2.33
+[stderr]
+地址里不能有 @，登录用户要另外写
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set web-1 --address
+[stderr]
+--address 后面要写地址，例如 --address 192.0.2.31:2222
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set lab-1 --address 192.0.2.33
+[stderr]
+lab-1 是自己连到 hop 的，没有地址可以改
+[exit 1]
+
+$ ssh hop set web-1 --alert-after 10s
+[stderr]
+断开多久才通知，要写成 30m、12h 或 2d 这样，分别是分钟、小时、天。never 是不通知，default 是改回默认
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set web-1 --alert-after 90d
+[stderr]
+断开多久才通知，最长 30 天。不想收到通知就写 never
+查看用法：ssh hop help set
+[exit 2]
+
+$ ssh hop set web-1 --alert-after 明天
+[stderr]
+断开多久才通知，要写成 30m、12h 或 2d 这样，分别是分钟、小时、天。never 是不通知，default 是改回默认
+查看用法：ssh hop help set
+[exit 2]

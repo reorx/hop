@@ -140,6 +140,8 @@ ssh-keygen -R vendor-a.hop
 |---|---|
 | `vendor-a is offline since …` | 机器关机、断网，或者访问不了 hop。恢复之后会自己连上 |
 | `vendor-a is connected but its sshd is not responding` | 机器在线，它的登录服务停了，要请能接触到机器的人启动 sshd |
+| `hop cannot reach vendor-a` | hop 刚才没能连上这台机器，可能是关机或断网。恢复之后再登录一次，hop 会马上重新连接 |
+| `vendor-a can be reached but its sshd is not responding` | hop 能访问到这台机器，它的登录服务停了，或者防火墙拒绝了 hop，要请能接触到机器的人检查 |
 | `vendor-a's sshd refused the connection: …` | 短时间内登录失败太多次，机器暂时拒绝所有登录，最长等 10 分钟 |
 | `vendor-a is waiting for confirmation` | 对方执行了接入命令，还没有核对放行 |
 | `vendor-x is not a known machine, or you have no access to it` | 名字写错了，或者没有开放给你。用 `ssh hop ls` 查看你能登录的机器，里面没有就请管理员开放 |

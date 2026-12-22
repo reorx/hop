@@ -32,11 +32,15 @@ type Machine struct {
 	store.Machine
 	State          State
 	Since          time.Time
-	NeverConnected bool       // offline since it was confirmed: the first connection is still to come
-	Check          *hub.Check // nil unless connected and checked
+	NeverConnected bool       // offline since it was confirmed: the first connection is still to come. Never so if Direct
+	Check          *hub.Check // nil unless connected and checked; if Direct, it is there when offline, too
 	Logins         []hub.Login
-	IP             string // where it is connected from, or else enrolled from
+	IP             string // where it is connected from, or else enrolled from; empty if Direct
 }
+
+// Direct tells whether hop connects to the machine, at its Address, instead of the
+// machine to hop.
+func (m Machine) Direct() bool { return m.Mode == store.ModeDirect }
 
 // Active tells whether the machine has been let in, connected or not.
 func (m Machine) Active() bool { return m.Status == store.StatusActive }
@@ -56,6 +60,12 @@ func (m Machine) TurnedAway() string {
 		return ""
 	}
 	return m.Check.Refused
+}
+
+// JustMissed tells whether hop could not connect to the machine a moment ago. It
+// tries once more before the machine counts as offline.
+func (m Machine) JustMissed() bool {
+	return m.Check != nil && m.Check.Unreachable && m.State != StateOffline
 }
 
 // Target is what to log in to with ssh.
@@ -186,7 +196,7 @@ func (m *Machine) connection(s hub.Status, lastOffline time.Time) {
 	case s.State != hub.StateOffline:
 		m.IP = s.RemoteIP
 	case lastOffline.IsZero():
-		m.Since, m.NeverConnected = *m.ConfirmedAt, true
+		m.Since, m.NeverConnected = *m.ConfirmedAt, !m.Direct()
 	default:
 		m.Since = lastOffline
 	}
@@ -215,7 +225,7 @@ func (o *Ops) find(ctx context.Context, name, action string, statuses ...string)
 			return m, nil
 		}
 	}
-	return Machine{}, &StatusError{action, m.Name, m.Status}
+	return Machine{}, statusError(action, m.Machine)
 }
 
 // changed explains the error of a change to m. The status may have changed since
@@ -228,7 +238,7 @@ func (o *Ops) changed(ctx context.Context, m Machine, action string, err error) 
 	if readErr != nil {
 		return readErr
 	}
-	return &StatusError{action, now.Name, now.Status}
+	return statusError(action, now)
 }
 
 type InviteOptions struct {
@@ -322,7 +332,7 @@ func (o *Ops) earlierInvitation(ctx context.Context, name string) (earlier store
 	case errors.Is(err, store.ErrNotFound), err == nil && earlier.Status == store.StatusRevoked:
 		return store.Machine{LoginUser: defaultUser}, false, nil
 	case err == nil && earlier.Status != store.StatusInvited:
-		return earlier, false, &StatusError{ActionInvite, name, earlier.Status}
+		return earlier, false, statusError(ActionInvite, earlier)
 	}
 	return earlier, true, err
 }
@@ -424,7 +434,7 @@ func (o *Ops) Revoke(ctx context.Context, by int64, name string) (EndedMachine, 
 }
 
 // Update changes settings and tells which of them were different before. A new
-// group can end logins.
+// group can end logins. A new address has to lead to the same machine.
 func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (ChangedMachine, store.MachineUpdate, error) {
 	none, same := ChangedMachine{}, store.MachineUpdate{}
 	m, err := o.findFor(ctx, by, name, ActionUpdate, notRevoked...)
@@ -436,6 +446,9 @@ func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (Ch
 	if err != nil {
 		return none, same, err
 	}
+	if u.Address != nil && !m.Direct() {
+		return none, same, &NoAddressError{m.Name}
+	}
 	if u.Group != nil && *u.Group == m.Group {
 		u.Group = nil
 	}
@@ -445,15 +458,29 @@ func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (Ch
 	if at := u.ExpiresAt; at != nil && (at.IsZero() && m.ExpiresAt == nil || m.ExpiresAt != nil && at.Equal(*m.ExpiresAt)) {
 		u.ExpiresAt = nil
 	}
+	if u.Address != nil && *u.Address == m.Address {
+		u.Address = nil
+	}
+	if d := u.AlertAfter; d != nil && (*d < 0 && m.AlertAfter == nil || m.AlertAfter != nil && *d == *m.AlertAfter) {
+		u.AlertAfter = nil
+	}
 	if u == same {
 		who, err := o.store.AccessTo(ctx, m.ID)
 		return ChangedMachine{m, AccessChange{Now: personMachines(who)}}, u, err
 	}
-	changed, err := o.store.UpdateMachine(ctx, m.ID, u, by, now)
+	if u.Address != nil {
+		if err := o.probe(ctx, *u.Address, m.HostKeys, true); err != nil {
+			return none, same, err
+		}
+	}
+	changed, err := o.store.UpdateMachine(ctx, m.ID, u, by, time.Now())
 	if err != nil {
 		return none, same, o.changed(ctx, m, ActionUpdate, err)
 	}
 	o.lookAgain()
+	if u.Address != nil {
+		o.connect(ctx, m.ID)
+	}
 	out := ChangedMachine{Access: o.accessChange(changed)}
 	if err := o.moved(ctx, &out.Access, changed, m); err != nil {
 		return none, u, err
@@ -496,7 +523,7 @@ func (o *Ops) Check(ctx context.Context, by int64, name string) (Machine, error)
 		return m, err
 	}
 	if m.Status != store.StatusActive {
-		return Machine{}, &StatusError{ActionCheck, m.Name, m.Status}
+		return Machine{}, statusError(ActionCheck, m.Machine)
 	}
 	if _, err := o.live.Check(ctx, m.ID); err != nil {
 		return Machine{}, err

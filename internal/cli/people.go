@@ -90,7 +90,7 @@ func (c *CLI) personAdd(ctx context.Context, in call) (result, error) {
 			return result{}, errAdminHasAll
 		}
 	}
-	key, err := readKey(ctx, in.Request)
+	key, err := readKey(ctx, in.Request, personKey)
 	if err != nil {
 		return result{}, err
 	}
@@ -268,16 +268,30 @@ func howToGrant(name, role string, now []ops.PersonMachine) string {
 }
 
 const (
-	maxKeyFile = 64 << 10
-	hintAfter  = 2 * time.Second
-	giveUp     = time.Minute
+	hintAfter = 2 * time.Second
+	giveUp    = time.Minute
 )
+
+// expected is what a command wants on stdin, and what it says if that does not come.
+type expected struct {
+	name  string // of what is missing
+	most  int64  // bytes; reading a little more shows that there is more
+	tty   string
+	still string
+}
+
+var personKey = expected{
+	name:  "公钥",
+	most:  64 << 10,
+	tty:   "公钥要从文件传进来，不要用 ssh -t：ssh hop person add 名字 < 公钥文件.pub",
+	still: "正在等公钥。按 Ctrl-C 停下，把公钥文件传进来：\n  ssh hop person add 名字 < 公钥文件.pub\n也可以把公钥那一行粘贴到这里，按回车，再按 Ctrl-D。\n",
+}
 
 // readKey reads stdin. Somebody who forgot the < sees nothing but a waiting ssh,
 // so it says what it waits for, and stops waiting if nothing comes.
-func readKey(ctx context.Context, r Request) ([]byte, error) {
+func readKey(ctx context.Context, r Request, want expected) ([]byte, error) {
 	if r.TTY { // no end of file can come from a terminal in raw mode
-		return nil, misuse("公钥要从文件传进来，不要用 ssh -t：ssh hop person add 名字 < 公钥文件.pub")
+		return nil, misuse("%s", want.tty)
 	}
 	type content struct {
 		text []byte
@@ -289,7 +303,7 @@ func readKey(ctx context.Context, r Request) ([]byte, error) {
 		_, err := io.CopyN(&b, r.Stdin, 1)
 		close(begun)
 		if err == nil {
-			_, err = io.Copy(&b, io.LimitReader(r.Stdin, maxKeyFile))
+			_, err = io.Copy(&b, io.LimitReader(r.Stdin, want.most))
 		}
 		if err == io.EOF {
 			err = nil
@@ -302,9 +316,9 @@ func readKey(ctx context.Context, r Request) ([]byte, error) {
 		case <-begun:
 			begun, hint, stop = nil, nil, nil
 		case <-hint:
-			io.WriteString(r.Stderr, "正在等公钥。按 Ctrl-C 停下，把公钥文件传进来：\n  ssh hop person add 名字 < 公钥文件.pub\n也可以把公钥那一行粘贴到这里，按回车，再按 Ctrl-D。\n")
+			io.WriteString(r.Stderr, want.still)
 		case <-stop:
-			return nil, misuse("等了 1 分钟，没有收到公钥")
+			return nil, misuse("等了 1 分钟，没有收到%s", want.name)
 		case got := <-done:
 			return got.text, got.err
 		case <-ctx.Done():

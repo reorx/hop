@@ -3,6 +3,7 @@ package ops
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -18,6 +19,10 @@ type Settings struct {
 	Group *string // "" for none
 	Until *string // the last day, such as 2027-03-31, or "" for no expiry
 	Note  *string
+
+	// Only for Update.
+	Address    *string // host or host:port, of a machine that hop connects to
+	AlertAfter *string // how long it may be away before people are told, such as 12h, "never" or "default"
 }
 
 const (
@@ -47,15 +52,57 @@ func (s Settings) update(now time.Time) (u store.MachineUpdate, err error) {
 		}
 		u.ExpiresAt = &at
 	}
+	if s.Address != nil {
+		address, err := parseAddress(*s.Address)
+		if err != nil {
+			return u, err
+		}
+		u.Address = &address
+	}
+	if s.AlertAfter != nil {
+		after, err := parseAlertAfter(*s.AlertAfter)
+		if err != nil {
+			return u, err
+		}
+		u.AlertAfter = &after
+	}
 	u.Group, u.Note = s.Group, s.Note
 	return u, nil
+}
+
+// maxAlertAfter keeps a slip from turning into never.
+const maxAlertAfter = 30 * 24 * time.Hour
+
+var alertAfter = regexp.MustCompile(`^([0-9]{1,5})([mhd])$`)
+
+// parseAlertAfter returns what goes into a store.MachineUpdate.
+func parseAlertAfter(s string) (time.Duration, error) {
+	switch s {
+	case "never":
+		return 0, nil
+	case "default":
+		return -1, nil
+	}
+	match := alertAfter.FindStringSubmatch(s)
+	if match == nil {
+		return 0, badInput(FieldAlertAfter, "断开多久才通知，要写成 30m、12h 或 2d 这样，分别是分钟、小时、天。never 是不通知，default 是改回默认")
+	}
+	n, _ := strconv.Atoi(match[1])
+	after := time.Duration(n) * map[string]time.Duration{"m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[match[2]]
+	switch {
+	case after == 0:
+		return 0, badInput(FieldAlertAfter, "断开多久才通知，最短 1 分钟。不想收到通知就写 never")
+	case after > maxAlertAfter:
+		return 0, badInput(FieldAlertAfter, "断开多久才通知，最长 30 天。不想收到通知就写 never")
+	}
+	return after, nil
 }
 
 // Mistakes finds all that is wrong with the settings, by field. Update and Invite
 // stop at the first.
 func (s Settings) Mistakes() map[string]error {
 	out := map[string]error{}
-	for _, one := range []Settings{{Group: s.Group}, {Until: s.Until}, {Note: s.Note}} {
+	for _, one := range []Settings{{Group: s.Group}, {Until: s.Until}, {Note: s.Note}, {Address: s.Address}, {AlertAfter: s.AlertAfter}} {
 		var bad *InputError
 		if _, err := one.update(time.Now()); errors.As(err, &bad) {
 			out[bad.Field] = bad

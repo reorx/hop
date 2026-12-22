@@ -1,0 +1,176 @@
+$ ssh hop ls --all
+名字         状态             时间                登录中  到期
+checking     正在检查         今天 13:00 起       0       -
+expired      已吊销           今天 00:00 吊销     -       -
+missed       可以登录         今天 13:00 起       0       -
+no-sshd      登录服务没响应   今天 13:00 起       0       -
+offline      离线             今天 13:00 起       -       -
+online       可以登录         今天 13:00 起       0       -
+other-key    可以登录         今天 13:00 起       0       -
+revoked      已吊销           今天 13:00 吊销     -       -
+turned-away  暂时拒绝登录     今天 13:00 起       0       -
+
+注意：other-key 的主机密钥和加入时不同，先不要登录。查看说明：ssh hop show other-key
+
+$ ssh hop show online
+online
+
+状态      可以登录，今天 13:00 起
+登录命令  ssh online.hop
+上次检查  今天 13:00，每 5 分钟一次
+分组      现场
+谁能登录  alice（管理员）
+地址      online.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 online.example.com
+今天 13:00  hop 连上了它
+
+$ ssh hop show checking
+checking
+
+状态      正在检查，今天 13:00 起
+分组      现场
+谁能登录  alice（管理员）
+地址      checking.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 checking.example.com
+今天 13:00  hop 连上了它
+
+$ ssh hop show missed
+missed
+
+状态      可以登录，今天 13:00 起
+登录命令  ssh missed.hop
+上次检查  今天 13:00，30 秒后再试一次
+分组      现场
+谁能登录  alice（管理员）
+地址      missed.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+hop 刚才没能连上它，30 秒后再试一次，还是连不上就显示离线。
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 missed.example.com
+今天 13:00  hop 连上了它
+
+$ ssh hop show no-sshd
+no-sshd
+
+状态      登录服务没响应，今天 13:00 起
+上次检查  今天 13:00，每 1 分钟一次
+分组      现场
+谁能登录  alice（管理员）
+地址      no-sshd.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+hop 能访问到这台机器，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行，防火墙有没有拒绝 hop。
+修好后直接登录就行，或者立刻检查一次：
+  ssh hop check no-sshd
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 no-sshd.example.com
+今天 13:00  hop 连上了它
+今天 13:00  登录服务没响应
+
+$ ssh hop show turned-away
+turned-away
+
+状态      暂时拒绝登录，今天 13:00 起
+上次检查  今天 13:00，每 1 分钟一次
+分组      现场
+谁能登录  alice（管理员）
+地址      turned-away.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+有人短时间内多次登录失败，这台机器的 sshd 暂时拒绝所有经 hop 的登录，最长 10 分钟后自动恢复，不用处理。
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 turned-away.example.com
+今天 13:00  hop 连上了它
+今天 13:00  短时间内多次登录失败，机器暂时拒绝登录
+
+$ ssh hop show other-key
+other-key
+
+状态      可以登录，今天 13:00 起
+上次检查  今天 13:00，每 5 分钟一次
+分组      现场
+谁能登录  alice（管理员）
+地址      other-key.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+主机密钥和加入时不同，先不要登录。机器重装过系统或换过，就会这样；也可能是有人冒充。
+先问清楚。确实重装过，就吊销它，再用同一个名字重新加入：
+  ssh hop revoke other-key
+  ssh root@other-key.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add other-key other-key.example.com
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 other-key.example.com
+今天 13:00  hop 连上了它
+今天 13:00  主机密钥和加入时不同
+
+$ ssh hop show offline
+offline
+
+状态      离线，今天 13:00 起
+上次检查  今天 13:00，每 1 分钟一次
+分组      现场
+谁能登录  alice（管理员）
+地址      offline.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+hop 连不上 offline.example.com。可能是机器关机、断网，或者防火墙不让 hop 访问这个端口。
+有人登录，或者执行下面这条命令，hop 都会马上再连一次，连得上就当场恢复：
+  ssh hop check offline
+机器换了地址，就改过来：
+  ssh hop set offline --address 新地址
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 offline.example.com
+今天 13:00  hop 连上了它
+今天 13:00  断开，hop 连不上它
+
+$ ssh hop show revoked
+revoked
+
+状态      已吊销，今天 13:00
+分组      现场
+地址      revoked.example.com，由 hop 直接连接
+登录用户  root
+加入时间  今天 13:00
+
+hop 不再连接它。要重新加入：
+  ssh root@revoked.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add revoked revoked.example.com
+
+最近的记录
+今天 13:00  alice 加入了这台机器，由 hop 直接连接 revoked.example.com
+今天 13:00  hop 连上了它
+今天 13:00  alice 吊销了这台机器
+
+$ ssh hop show expired
+expired
+
+状态      已吊销，今天 00:00，因为到期
+分组      现场
+地址      expired.example.com，由 hop 直接连接
+登录用户  root
+加入时间  昨天 10:00
+
+hop 不再连接它。要重新加入：
+  ssh root@expired.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add expired expired.example.com
+
+最近的记录
+昨天 10:00  alice 加入了这台机器，由 hop 直接连接 expired.example.com
+昨天 10:00  hop 连上了它
+今天 00:00  到期，自动吊销

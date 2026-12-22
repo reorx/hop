@@ -4,6 +4,7 @@
 //
 //	h := newHop(t)
 //	alice, vendor := h.person("alice"), h.machine("vendor-a")
+//	web := h.direct("web-1")            // a machine that hop connects to
 //	alice.run("vendor-a.hop", "uname")  // ssh vendor-a.hop uname
 //	alice.run("hop", "ls")              // ssh hop ls
 //	l := alice.login("vendor-a")        // a session that stays open
@@ -494,7 +495,8 @@ func (l *login) wantEndWithin(limit time.Duration) {
 	}
 }
 
-// machine is a machine with its own sshd and the ssh that connects it to hop.
+// machine is a machine with its own sshd and, unless hop connects to it, the ssh
+// that connects it to hop.
 type machine struct {
 	store.Machine
 	h       *hopServer

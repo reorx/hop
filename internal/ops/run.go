@@ -14,12 +14,19 @@ const (
 	cleanupEvery = 24 * time.Hour
 )
 
-// Run revokes machines when they expire, makes sure that nobody is logged in who
-// may not be, and cleans up once a day, until ctx ends. A failing database is logged and tried again: expiry must not stop.
+// Run connects to the machines that hop connects to, revokes machines when they
+// expire, makes sure that nobody is logged in who may not be, and cleans up once a
+// day, until ctx ends. A failing database is logged and tried again: expiry must
+// not stop.
 func (o *Ops) Run(ctx context.Context) error {
 	var cleaned time.Time
+	watching := false
 	for ctx.Err() == nil {
 		wait, err := o.expire(ctx)
+		if err == nil && !watching {
+			err = o.watchAll(ctx)
+			watching = err == nil
+		}
 		if err == nil && time.Since(cleaned) >= cleanupEvery {
 			if err = o.store.Cleanup(ctx, time.Now()); err == nil {
 				cleaned = time.Now()
@@ -36,6 +43,18 @@ func (o *Ops) Run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// watchAll comes after what is due has expired, so that hop does not connect to it
+// once more.
+func (o *Ops) watchAll(ctx context.Context) error {
+	machines, err := o.store.ListMachines(ctx, false)
+	for _, m := range machines {
+		if m.Mode == store.ModeDirect {
+			o.live.Watch(m.ID)
+		}
+	}
+	return err
 }
 
 // expire revokes what is due, on the same path as Revoke, and tells how long to

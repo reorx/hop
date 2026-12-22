@@ -54,6 +54,8 @@ type fakeLive struct {
 	store  *store.Store
 	mu     sync.Mutex
 	status map[int64]hub.Status
+	found  hub.Status // by the first check of a machine that hop connects to
+	probe  error
 }
 
 func (f *fakeLive) Status(id int64) hub.Status {
@@ -94,6 +96,19 @@ func (f *fakeLive) DropSessions(id int64) int {
 
 func (f *fakeLive) DropPerson(int64) {}
 
+func (f *fakeLive) Watch(id int64) {
+	s := f.found
+	s.Since = time.Now()
+	if s.Check != nil {
+		c := *s.Check
+		c.At = time.Now()
+		s.Check = &c
+	}
+	f.set(id, s)
+}
+
+func (f *fakeLive) Probe(context.Context, string, []string) error { return f.probe }
+
 func (f *fakeLive) KeysInUse() map[string]bool { return nil }
 
 // DropNotAllowed looks at the logins that the test has set.
@@ -111,6 +126,10 @@ func (f *fakeLive) DropNotAllowed() (dropped []hub.Dropped, err error) {
 		f.status[id] = s
 	}
 	return dropped, nil
+}
+
+func healthy() hub.Status {
+	return hub.Status{State: hub.StateOnline, Check: &hub.Check{OK: true, HostKeyOK: true}}
 }
 
 // asAdmin adds somebody like the people of the first two phases.
@@ -138,7 +157,7 @@ func inScene(t *testing.T, test func(s *scene)) {
 	synctest.Test(t, func(t *testing.T) {
 		db := must(store.Create(filepath.Join(t.TempDir(), "hop.db")))
 		defer db.Close()
-		s := &scene{t: t, ctx: t.Context(), store: db, live: &fakeLive{store: db, status: map[int64]hub.Status{}}}
+		s := &scene{t: t, ctx: t.Context(), store: db, live: &fakeLive{store: db, status: map[int64]hub.Status{}, found: healthy()}}
 		s.ops = ops.New(db, s.live, "https://hop.example.com")
 		s.cli = New(s.ops)
 		s.at("2026-10-01 09:00")
@@ -180,6 +199,15 @@ func (s *scene) pending(name string, o ops.InviteOptions) (check string) {
 func (s *scene) active(name string, o ops.InviteOptions) ops.Machine {
 	s.t.Helper()
 	return must(s.ops.Confirm(s.ctx, s.alice, name, s.pending(name, o))).Machine
+}
+
+// direct adds a machine that hop connects to.
+func (s *scene) direct(name, address string, o ops.InviteOptions) ops.Machine {
+	s.t.Helper()
+	s.next++
+	m := must(s.ops.AddDirect(s.ctx, s.alice, name, address, []byte(keyLine(200+s.next, "")), o)).Machine
+	must(s.store.StartPresence(s.ctx, m.ID, "", time.Now()))
+	return m
 }
 
 func (s *scene) connect(m ops.Machine, state hub.State, c *hub.Check, logins ...hub.Login) {

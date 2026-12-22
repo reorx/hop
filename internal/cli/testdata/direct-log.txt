@@ -1,0 +1,25 @@
+$ ssh hop log
+昨天 10:00  expired      alice 加入了这台机器，由 hop 直接连接 expired.example.com
+昨天 10:00  expired      hop 连上了它
+今天 00:00  expired      到期，自动吊销
+今天 13:00  online       alice 加入了这台机器，由 hop 直接连接 online.example.com
+今天 13:00  online       hop 连上了它
+今天 13:00  checking     alice 加入了这台机器，由 hop 直接连接 checking.example.com
+今天 13:00  checking     hop 连上了它
+今天 13:00  missed       alice 加入了这台机器，由 hop 直接连接 missed.example.com
+今天 13:00  missed       hop 连上了它
+今天 13:00  no-sshd      alice 加入了这台机器，由 hop 直接连接 no-sshd.example.com
+今天 13:00  no-sshd      hop 连上了它
+今天 13:00  no-sshd      登录服务没响应
+今天 13:00  turned-away  alice 加入了这台机器，由 hop 直接连接 turned-away.example.com
+今天 13:00  turned-away  hop 连上了它
+今天 13:00  turned-away  短时间内多次登录失败，机器暂时拒绝登录
+今天 13:00  other-key    alice 加入了这台机器，由 hop 直接连接 other-key.example.com
+今天 13:00  other-key    hop 连上了它
+今天 13:00  other-key    主机密钥和加入时不同
+今天 13:00  offline      alice 加入了这台机器，由 hop 直接连接 offline.example.com
+今天 13:00  offline      hop 连上了它
+今天 13:00  offline      断开，hop 连不上它
+今天 13:00  revoked      alice 加入了这台机器，由 hop 直接连接 revoked.example.com
+今天 13:00  revoked      hop 连上了它
+今天 13:00  revoked      alice 吊销了这台机器
