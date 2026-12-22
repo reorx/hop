@@ -191,7 +191,7 @@ func TestVMKeysFollowAccess(t *testing.T) {
 		for i, command := range found {
 			for _, shell := range []string{"bash", "zsh"} {
 				said := runProgramFor(t, vmPatience, "", "env", "PATH="+w.sshFor(alice)+":"+os.Getenv("PATH"), shell, "-c", command)
-				if done := said.stdout == login+" 已装好\n" || said.stdout == login+" 已删除\n"; !done || said.stderr != "" {
+				if done := said.stdout == login+" 已装好\n" || said.stdout == login+" 已删除\n"; !done || weakCrypto.ReplaceAllString(said.stderr, "") != "" {
 					t.Errorf("%s: command %d in %s: %+v", line, i, shell, said)
 				}
 			}
@@ -243,6 +243,10 @@ func TestVMKeysFollowAccess(t *testing.T) {
 // keyCommand is a command in the output of hop that is meant to be run on one's
 // own computer.
 var keyCommand = regexp.MustCompile(`(?m)^  (pub=.*|for m in .*)\n(    .*\n)+  done$`)
+
+// weakCrypto is what a new ssh says about machines with an old sshd, such as those
+// of AlmaLinux 8 and 9.
+var weakCrypto = regexp.MustCompile(`(?m)^\*\* .*(post-quantum|store now, decrypt later|may need to be upgraded).*\r?\n`)
 
 // sshFor is a directory with an ssh that has the configuration of p, which people
 // have in their home.
