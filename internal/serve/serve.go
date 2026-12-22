@@ -20,6 +20,7 @@ import (
 	"github.com/reorx/hop/internal/httpd"
 	"github.com/reorx/hop/internal/hub"
 	"github.com/reorx/hop/internal/install"
+	"github.com/reorx/hop/internal/notify"
 	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/sshd"
 	"github.com/reorx/hop/internal/store"
@@ -36,6 +37,7 @@ type Config struct {
 	HostKey   string          // path
 	Address   install.Address // where machines and people reach hop by SSH
 	PublicURL string          // see ops.New
+	Notify    notify.Config   // where to send notifications. Open fills in the address of the pages and the times
 }
 
 type Server struct {
@@ -43,9 +45,10 @@ type Server struct {
 	Hub   *hub.Hub
 	Ops   *ops.Ops
 
-	sshd *sshd.Server
-	http http.Handler
-	on   Listeners
+	sshd     *sshd.Server
+	http     http.Handler
+	on       Listeners
+	notifier *notify.Notifier // nil if notifications are off
 }
 
 type Listeners struct{ SSH, HTTP net.Listener }
@@ -77,19 +80,29 @@ func Open(c Config, on Listeners) (_ *Server, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("打不开数据库 %s：%w", c.Database, err)
 	}
-	if err := startHistory(st); err != nil {
+	c.Notify.PublicURL, c.Notify.StartedAt = url, time.Now()
+	if c.Notify.StoppedAt, err = st.LastAlive(context.Background()); err != nil { // before the next line changes it
+		st.Close()
+		return nil, err
+	}
+	if err := startHistory(st, c.Notify.StartedAt); err != nil {
 		st.Close()
 		return nil, err
 	}
 	h := hub.New(st, sshd.ReadHostKey)
 	o := ops.New(st, h, url)
+	notifier, err := startNotifier(c.Notify, st, o)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
 	web, err := httpd.Handler(httpd.Config{Script: script, Ping: st.Ping, Ops: o, PublicURL: url, Address: c.Address, HostKey: hostKey.PublicKey()})
 	if err != nil {
 		st.Close()
 		return nil, err
 	}
 	return &Server{
-		Store: st, Hub: h, Ops: o, on: on,
+		Store: st, Hub: h, Ops: o, on: on, notifier: notifier,
 		sshd: sshd.New(sshd.Config{HostKey: hostKey, Store: st, Hub: h, RunCommand: cli.New(o).Run, Enroller: o}),
 		http: web,
 	}, nil
@@ -110,8 +123,18 @@ func readHostKey(path string) (ssh.Signer, error) {
 	return key, nil
 }
 
-func startHistory(st *store.Store) error {
-	ctx, now := context.Background(), time.Now()
+// startNotifier is nil without anywhere to send to.
+func startNotifier(c notify.Config, st *store.Store, o *ops.Ops) (*notify.Notifier, error) {
+	if !c.On() {
+		return nil, st.ForgetAlerts(context.Background())
+	}
+	n := notify.New(c, st, o)
+	o.UseAlerts(n)
+	return n, nil
+}
+
+func startHistory(st *store.Store, now time.Time) error {
+	ctx := context.Background()
 	return errors.Join(
 		st.Recover(ctx),
 		st.MarkAlive(ctx, now),
@@ -135,6 +158,9 @@ func (s *Server) Run(ctx context.Context) error {
 		"HTTP server": func(ctx context.Context) error { return httpd.Serve(ctx, s.on.HTTP, s.http) },
 		"upkeep":      s.Ops.Run,
 		"last_alive":  s.keepMarking,
+	}
+	if s.notifier != nil {
+		parts["notifications"] = s.notifier.Run
 	}
 	stopped := make(chan error, len(parts))
 	for name, run := range parts {

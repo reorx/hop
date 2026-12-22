@@ -2,7 +2,7 @@
 
 一个 Go 程序，让人用 `ssh 名字.hop` 登录分散在各处的服务器。连不进去的机器用系统自带的 `ssh -N -R` 拨入，人用系统自带的 `ssh` 经 `ProxyJump` 登录，hop 按名字把两边接起来。
 
-现状：第 1 期（拨入与命令行）和第 2 期（网页）做完了，在一次性虚拟机里通过了验收，还没有部署到真实的服务器。第 3 期做完了第 1、2 步：管理员和成员、按分组和单台开放机器；直连，也就是 hop 主动连接能访问到的服务器。接下来是通知，以及直连和通知的网页。
+现状：第 1 期（拨入与命令行）和第 2 期（网页）做完了，在一次性虚拟机里通过了验收，还没有部署到真实的服务器。第 3 期做完了第 1 到 3 步：管理员和成员、按分组和单台开放机器；直连，也就是 hop 主动连接能访问到的服务器；机器出了问题时发到手机上的通知。接下来是直连和通知的网页。
 
 ## 代码在哪
 
@@ -11,6 +11,7 @@
 - `internal/hub` — 在线连接表、接线、断开，不依赖 SSH 库，`direct.go` 是对直连机器的检查和重连；`internal/sshd` — SSH 监听和认证，把连接交给 `hub`、`cli`、`ops`。
 - `internal/store` — SQLite；`internal/names` — 名字、核对码的规则；`internal/text` — 中文写法。
 - `internal/install` — 安装脚本模板和机器拨入用的 ssh 参数；`internal/httpd` — HTTP：安装脚本、健康检查和网页。`gate.go` 是登录校验和全部地址，默认都要登录；`actions.go` 是网页上的操作；`views/` 是模板，`static/` 是样式、脚本和字体，都编进程序。
+- `internal/notify` — 通知：看机器的状态和新的事件，先记进 `alerts` 再发到 ntfy 或 webhook。文字在 `message.go`，每一种的样子在 `testdata/messages.txt`。
 - `internal/serve` — 把上面各部分组装成运行中的 hop，`hop serve` 和 `internal/e2e` 的端到端测试共用。
 - `deploy/` — systemd 服务和反向代理的配置示例。
 

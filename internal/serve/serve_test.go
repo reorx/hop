@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/reorx/hop/internal/install"
+	"github.com/reorx/hop/internal/notify"
 	"github.com/reorx/hop/internal/store"
 )
 
@@ -125,4 +126,42 @@ func TestHTTPShowsWhatIsRunning(t *testing.T) {
 	if w := get("/healthz"); w.Code != 503 {
 		t.Errorf("without a database: %d %s", w.Code, w.Body)
 	}
+}
+
+// With notifications, hop needs to know for how long it was not running.
+func TestNotificationsPickUpWhereTheyStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newConfig(t)
+		c.Notify = notify.Config{NtfyURL: "http://ntfy.example.com/topic", Kinds: store.AlertKinds, OfflineAfter: time.Minute}
+		run := func(lasts time.Duration) *notify.Notifier {
+			s := must(Open(c, Listeners{newSilentListener(), newSilentListener()}))
+			ctx, cancel := context.WithTimeout(t.Context(), lasts)
+			defer cancel()
+			check(t, s.Run(ctx))
+			return s.notifier
+		}
+		began := time.Now()
+		if n := run(time.Hour); !n.StoppedAt.IsZero() || !n.StartedAt.Equal(began) || n.PublicURL != "https://hop.example.com" {
+			t.Errorf("%+v", n.Config)
+		}
+		time.Sleep(20 * time.Minute)
+		if n := run(time.Hour); !n.StoppedAt.Equal(began.Add(time.Hour)) || !n.StartedAt.Equal(began.Add(80*time.Minute)) {
+			t.Errorf("%+v", n.Config)
+		}
+
+		again := must(store.Open(c.Database))
+		if _, found, err := again.AlertPlace(t.Context()); !found || err != nil {
+			t.Errorf("the place was not saved: %v", err)
+		}
+		check(t, again.Close())
+		c.Notify = notify.Config{Kinds: store.AlertKinds, OfflineAfter: time.Minute}
+		if n := run(time.Hour); n != nil {
+			t.Errorf("there is nowhere to send to: %+v", n)
+		}
+		again = must(store.Open(c.Database))
+		defer again.Close()
+		if _, found, err := again.AlertPlace(t.Context()); found || err != nil {
+			t.Errorf("the place is still there: %v", err)
+		}
+	})
 }

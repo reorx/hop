@@ -185,7 +185,7 @@ func (c *CLI) details(m ops.Machine, access []ops.PersonMachine, now time.Time) 
 	if m.AlertAfter != nil && c.ops.OfflineAfter() > 0 {
 		add("通知", text.AlertAfter(*m.AlertAfter))
 	} else if m.AlertAfter != nil {
-		add("通知", text.AlertAfter(*m.AlertAfter)+"，但 hop 现在没有开启通知")
+		add("通知", text.AlertAfter(*m.AlertAfter)+"，但 hop 现在没有开启离线的通知")
 	}
 	add("备注", m.Note)
 	if m.Address != "" { // members are not told

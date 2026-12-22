@@ -129,7 +129,7 @@ func (c *CLI) set(ctx context.Context, in call) (result, error) {
 		t += "hop 已经连上新的地址，主机公钥和加入时一样。正在进行的登录不受影响。\n"
 	}
 	if changed.AlertAfter != nil && *changed.AlertAfter >= 0 && c.ops.OfflineAfter() == 0 {
-		t += "hop 现在没有开启通知，开启之后这个设置才有用。\n"
+		t += "hop 现在没有开启离线的通知，开启之后这个设置才有用。\n"
 	}
 	if changed.Group != nil {
 		t += whoMayLogIn(m.Machine, m.Access.Now) + lossText(m.Access) + keysText(m.Access, needKeys(text.People(m.Access.Gained)), text.People(m.Access.Lost))

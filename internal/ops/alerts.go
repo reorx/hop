@@ -16,7 +16,7 @@ type Alerts interface {
 	// is "" if there is nothing wrong.
 	Failing() (since time.Time, reason string)
 	// OfflineAfter is how long a machine has to be away before anybody is told,
-	// unless it has a setting of its own.
+	// unless it has a setting of its own. It is 0 if nobody is told about that.
 	OfflineAfter() time.Duration
 }
 
@@ -55,7 +55,7 @@ func (o *Ops) AlertsFailing(ctx context.Context, by int64) (since time.Time, rea
 	return since, reason, nil
 }
 
-// OfflineAfter is Alerts.OfflineAfter, or 0 if alerts are off.
+// OfflineAfter is Alerts.OfflineAfter, and also 0 if alerts are off.
 func (o *Ops) OfflineAfter() time.Duration {
 	if o.alerts == nil {
 		return 0

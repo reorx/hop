@@ -1,0 +1,229 @@
+== 离线满 10 分钟
+标题：vendor-a 离线
+从今天 14:50 起登录不了，已经 10 分钟。可能是关机、断网，或者机器访问不了 hop。
+机器开着却一直离线，点开看怎么检查。恢复后会再通知你。
+点开：https://hop.example.com/m/vendor-a
+优先级：默认
+JSON：offline ["vendor-a"]
+
+== 昨晚关机，设成 12 小时才通知的
+标题：vendor-a 离线
+从昨天 22:10 起登录不了，已经 16 小时 50 分。可能是关机、断网，或者机器访问不了 hop。
+机器开着却一直离线，点开看怎么检查。恢复后会再通知你。
+点开：https://hop.example.com/m/vendor-a
+优先级：默认
+JSON：offline ["vendor-a"]
+
+== 直连的机器离线
+标题：web-1 离线
+从今天 14:50 起登录不了，已经 10 分钟。hop 连不上它，可能是关机、断网，或者防火墙不让 hop 访问。
+恢复后会再通知你。
+点开：https://hop.example.com/m/web-1
+优先级：默认
+JSON：offline ["web-1"]
+
+== 登录服务没响应
+标题：ctrl-0 的登录服务没响应
+从今天 14:50 起登录不了，已经 10 分钟。机器和 hop 之间的连接正常，但它的 sshd 没有回应。
+请能接触到机器的人检查 sshd 是否在运行。恢复后会再通知你。
+点开：https://hop.example.com/m/ctrl-0
+优先级：默认
+JSON：offline ["ctrl-0"]
+
+== 直连的机器登录服务没响应
+标题：web-1 的登录服务没响应
+从今天 14:50 起登录不了，已经 10 分钟。hop 能访问到这台机器，但它的 sshd 没有回应。
+请能接触到机器的人检查 sshd 是否在运行，防火墙有没有拒绝 hop。恢复后会再通知你。
+点开：https://hop.example.com/m/web-1
+优先级：默认
+JSON：offline ["web-1"]
+
+== 机器暂时拒绝登录
+标题：ctrl-0 暂时拒绝登录
+从今天 14:50 起登录不了，已经 10 分钟。机器的 sshd 拒绝所有经 hop 的登录，多半是有人或程序一直在用错误的密钥登录。
+停止之后，最长 10 分钟自动恢复。恢复后会再通知你。
+点开：https://hop.example.com/m/ctrl-0
+优先级：默认
+JSON：offline ["ctrl-0"]
+
+== 放行后一直没连上来
+标题：vendor-b 放行后一直没连上来
+今天 14:50 放行，过了 10 分钟还没连上来。多半是机器访问不了 hop。
+点开这条通知，把里面的检查命令发给对方执行，它会说明问题在哪里。
+点开：https://hop.example.com/m/vendor-b
+优先级：默认
+JSON：offline ["vendor-b"]
+
+== 两台一起离线
+标题：ctrl-0、ctrl-1 登录不了
+离线：ctrl-0、ctrl-1
+从今天 14:50 起，已经 10 分钟。几台同时离线，可能是同一个现场断电、断网，也可能是 hop 的服务器断网。
+恢复后会再通知你。
+点开：https://hop.example.com/
+优先级：默认
+JSON：offline ["ctrl-0" "ctrl-1"]
+
+== 几台同时出不同的问题
+标题：ctrl-0 等 4 台机器登录不了
+离线：relay-1、vendor-c
+登录服务没响应：ctrl-0
+放行后一直没连上来：vendor-b
+最早的从今天 14:49 起，已经 11 分钟。几台同时离线，可能是同一个现场断电、断网，也可能是 hop 的服务器断网。
+恢复后会再通知你。
+点开：https://hop.example.com/
+优先级：默认
+JSON：offline ["ctrl-0" "relay-1" "vendor-b" "vendor-c"]
+
+== 很多台同时离线
+标题：site-01 等 14 台机器登录不了
+离线：site-01、site-02、site-03、site-04、site-05、site-06、site-07、site-08、site-09、site-10 等 14 台
+从今天 14:50 起，已经 10 分钟。几台同时离线，可能是同一个现场断电、断网，也可能是 hop 的服务器断网。
+恢复后会再通知你。
+点开：https://hop.example.com/
+优先级：默认
+JSON：offline ["site-01" "site-02" "site-03" "site-04" "site-05" "site-06" "site-07" "site-08" "site-09" "site-10" "site-11" "site-12" "site-13" "site-14"]
+
+== 恢复了
+标题：vendor-a 恢复了
+今天 14:59 起可以登录，断了 49 分钟。
+点开：https://hop.example.com/m/vendor-a
+优先级：默认
+JSON：recovered ["vendor-a"]
+
+== 第一次连上来
+标题：vendor-b 连上来了
+今天 14:59 起可以登录，放行后过了 49 分钟。
+点开：https://hop.example.com/m/vendor-b
+优先级：默认
+JSON：recovered ["vendor-b"]
+
+== 几台一起恢复
+标题：ctrl-0 等 3 台机器恢复了
+又能登录了：
+ctrl-0，断了 49 分钟
+ctrl-1，断了 48 分钟
+vendor-b，放行后过了 16 小时 49 分
+点开：https://hop.example.com/
+优先级：默认
+JSON：recovered ["ctrl-0" "ctrl-1" "vendor-b"]
+
+== 很多台一起恢复
+标题：site-01 等 14 台机器恢复了
+又能登录了：
+site-01，断了 49 分钟
+site-02，断了 49 分钟
+site-03，断了 49 分钟
+site-04，断了 49 分钟
+site-05，断了 49 分钟
+site-06，断了 49 分钟
+site-07，断了 49 分钟
+site-08，断了 49 分钟
+site-09，断了 49 分钟
+site-10，断了 49 分钟
+另外还有 4 台
+点开：https://hop.example.com/
+优先级：默认
+JSON：recovered ["site-01" "site-02" "site-03" "site-04" "site-05" "site-06" "site-07" "site-08" "site-09" "site-10" "site-11" "site-12" "site-13" "site-14"]
+
+== 有新机器等你确认
+标题：vendor-b 等你确认
+今天 14:59，一台机器执行了 vendor-b 的接入命令，来自 203.0.113.9，主机名 edge-node-02。
+请对方念出屏幕上的核对码，核对后放行。不是你要接入的就拒绝。
+点开：https://hop.example.com/m/vendor-b
+优先级：默认
+JSON：pending ["vendor-b"]
+
+== 两台新机器等你确认
+标题：vendor-b、vendor-c 等你确认
+都执行了接入命令：
+vendor-b，来自 203.0.113.9，主机名 edge-node-02
+vendor-c，来自 203.0.113.10，主机名 很长的主机名很长的主机名很长的主机名很长的主机名很长的主机名很长的主机名很长的主机名很长的主机名很长的主机名很长的主机名…
+请对方念出屏幕上的核对码，核对后放行。不是你要接入的就拒绝。
+点开：https://hop.example.com/
+优先级：默认
+JSON：pending ["vendor-b" "vendor-c"]
+
+== 主机密钥变了
+标题：先不要登录 vendor-a：主机密钥变了
+今天 14:59 发现它的主机密钥和登记时不同。对方重装过系统或换了机器，就会这样；也可能是有人冒充。
+先向对方问清楚。确实重装过，就吊销它，再重新加进来。
+点开：https://hop.example.com/m/vendor-a
+优先级：高
+JSON：host-key ["vendor-a"]
+
+== 两台的主机密钥变了
+标题：先不要登录 ctrl-0、vendor-a：主机密钥变了
+它们的主机密钥和登记时不同。对方重装过系统或换了机器，就会这样；也可能是有人冒充。
+先向对方问清楚。确实重装过的，吊销后再重新加进来。
+点开：https://hop.example.com/
+优先级：高
+JSON：host-key ["ctrl-0" "vendor-a"]
+
+== 有人在别处使用机器的密钥
+标题：有人在别处使用 vendor-a 的密钥
+今天 14:59，203.0.113.77 也用这台机器的密钥连接 hop，已经拒绝，原来的连接不受影响。可能是有人复制了机器的磁盘，或者密钥泄露了。
+先向对方问清楚。不能确定就吊销它，再重新接入。
+点开：https://hop.example.com/m/vendor-a
+优先级：高
+JSON：key-reused ["vendor-a"]
+
+== 几台机器的密钥都在别处使用
+标题：有人在别处使用 ctrl-0 等 3 台机器的密钥
+有别的连接在用这些机器的密钥，已经拒绝：
+ctrl-0，来自 203.0.113.77
+ctrl-1，来自 203.0.113.77
+vendor-a，来自 203.0.113.78
+可能是有人复制了机器的磁盘，或者密钥泄露了。先向对方问清楚，不能确定就吊销，再重新接入。
+点开：https://hop.example.com/
+优先级：高
+JSON：key-reused ["ctrl-0" "ctrl-1" "vendor-a"]
+
+== 3 天后到期
+标题：vendor-a 3 天后到期
+2026-12-25 结束时自动吊销，正在进行的登录也会断开，不能撤销。
+还要用，就在那之前改到期日。
+点开：https://hop.example.com/m/vendor-a
+优先级：默认
+JSON：expiring ["vendor-a"]
+
+== hop 停过，补发时只剩一天
+标题：vendor-a 明天到期
+2026-12-23 结束时自动吊销，正在进行的登录也会断开，不能撤销。
+还要用，就在那之前改到期日。
+点开：https://hop.example.com/m/vendor-a
+优先级：默认
+JSON：expiring ["vendor-a"]
+
+== 两台快到期
+标题：vendor-a、vendor-b 快到期了
+到期那天结束时自动吊销，不能撤销：
+vendor-a，3 天后到期，2026-12-25
+vendor-b，今天到期，2026-12-22
+还要用的，在那之前改到期日。
+点开：https://hop.example.com/
+优先级：默认
+JSON：expiring ["vendor-a" "vendor-b"]
+
+== 有人登录（默认不发）
+标题：alice 登录了 vendor-a
+今天 14:59 开始，来自 198.51.100.7。
+不是 alice 本人，就马上移除 alice，登录会立刻断开。
+点开：https://hop.example.com/m/vendor-a
+优先级：默认
+JSON：login ["vendor-a"]
+
+== 几乎同时的几次登录（默认不发）
+标题：2 次登录
+今天 14:59，alice 登录 vendor-a，来自 198.51.100.7
+今天 14:59，bob 登录 ctrl-0，来自 198.51.100.8
+点开：https://hop.example.com/
+优先级：默认
+JSON：login ["ctrl-0" "vendor-a"]
+
+== 执行 ssh hop notify test
+标题：hop 的测试通知
+收到这条，说明 hop 的通知能送到这里。机器出了问题时，也会这样告诉你。
+点开：https://hop.example.com/
+优先级：默认
+JSON：test []
+

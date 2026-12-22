@@ -8,7 +8,7 @@ $ ssh hop set web-1 --address 192.0.2.31:2222
 $ ssh hop set web-1 --address 192.0.2.32 --group 现场 --alert-after 12h
 已修改 web-1：分组改为“现场”，地址改为 192.0.2.32，改为断开 12 小时后通知。
 hop 已经连上新的地址，主机公钥和加入时一样。正在进行的登录不受影响。
-hop 现在没有开启通知，开启之后这个设置才有用。
+hop 现在没有开启离线的通知，开启之后这个设置才有用。
 现在能登录 web-1 的人：alice、bob（管理员），carol（开放了分组 现场）。
 
 机器上还要有 carol 的公钥才能登录。
@@ -20,7 +20,7 @@ hop 现在没有开启通知，开启之后这个设置才有用。
 
 $ ssh hop set web-1 --alert-after never
 已修改 web-1：改为断开后不通知。
-hop 现在没有开启通知，开启之后这个设置才有用。
+hop 现在没有开启离线的通知，开启之后这个设置才有用。
 
 $ ssh hop show web-1
 web-1
@@ -31,7 +31,7 @@ web-1
 分组      现场
 谁能登录  alice、bob（管理员）
           carol（开放了分组 现场）
-通知      断开后不通知，但 hop 现在没有开启通知
+通知      断开后不通知，但 hop 现在没有开启离线的通知
 地址      192.0.2.32，由 hop 直接连接
 登录用户  root
 加入时间  今天 15:00
@@ -45,7 +45,7 @@ web-1
 
 $ ssh hop set lab-1 --alert-after 2d
 已修改 lab-1：改为断开 2 天后通知。
-hop 现在没有开启通知，开启之后这个设置才有用。
+hop 现在没有开启离线的通知，开启之后这个设置才有用。
 
 $ ssh hop set lab-1 --alert-after default
 已修改 lab-1：断开多久才通知改回默认。
