@@ -359,7 +359,7 @@ func TestShortBreaksCanBeSeen(t *testing.T) {
 		{From: at(end - 0.01), To: now, State: ops.StateUnresponsive},
 	}
 	story := w.tell(segments)
-	if story.Text != "断开过 2 次，最长 不到 1 分钟；连着但登录不了 1 次" { // not counting the time until it first connected
+	if story.Text != "断开过 2 次，最长不到 1 分钟；连着但登录不了 1 次" { // not counting the time until it first connected
 		t.Errorf("in words: %s", story.Text)
 	}
 	doc := must(html.Parse(strings.NewReader(string(w.whole(segments, story.Text)))))
@@ -420,6 +420,10 @@ func TestPeoplePage(t *testing.T) {
 		people := page.all(class("person"))
 		wantText(t, "alice", people[0].text(), "alice这是你", "alice@laptop", "今天 09:00 用过", "加公钥", "!移除")
 		wantText(t, "bob", people[1].text(), "bob2026-10-01 加入", "bob@workED25519，SHA256:", "正在使用", "没有注释的公钥", "还没用过", "移除")
+		full := must(h.ops.People(h.ctx))[1].Keys[0].Fingerprint // SHA256: and 43 characters
+		if code := people[1].all(func(n node) bool { return n.Data == "code" })[0]; code.attr("title") != full || code.text() != full[:11]+"…"+full[46:] {
+			t.Errorf("fingerprint %s, short for %s, want %s", code.text(), code.attr("title"), full)
+		}
 		machines := []ops.Machine{h.machine("down"), h.machine("up"), h.machine("waiting")}
 		wantText(t, "the page", page.text(), "有人能打开这个网页，却登录不了某台机器？", "down、waiting 现在登录不了", "!已加入", "!已移除")
 		code := func(n node) string { return n.all(func(n node) bool { return n.Data == "code" })[0].text() }

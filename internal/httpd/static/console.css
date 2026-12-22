@@ -42,7 +42,7 @@ button:hover,.btn:hover{background:var(--soft)}
 .small{min-height:36px;padding:4px 12px;font-size:14px}
 .link{min-height:0;padding:0;border:0;text-decoration:underline;text-underline-offset:3px}
 .link:hover{background:none;text-decoration-thickness:2px}
-button:disabled{opacity:.4;cursor:default}
+button:disabled,.btn[aria-disabled]{opacity:.4;cursor:default}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 
 input,select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--grey);background:var(--bg);font-size:16px}

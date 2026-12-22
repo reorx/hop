@@ -113,6 +113,7 @@ func TestEvent(t *testing.T) {
 		{store.EventKeyReused, "", map[string]any{"ip": "192.0.2.1"}, "另一处用同一把密钥连接，已拒绝"},
 		{store.EventLogin, "alice", map[string]any{"ip": "192.0.2.1"}, "alice 开始登录"},
 		{store.EventLogout, "alice", map[string]any{"started_at": "2026-12-22T05:48:00.000Z"}, "alice 结束登录，用时 1 小时 12 分"},
+		{store.EventLogout, "alice", map[string]any{"started_at": "2026-12-22T06:59:30.000Z"}, "alice 结束登录，用时不到 1 分钟"},
 		{store.EventLogout, "alice", nil, "alice 结束登录"},
 		{store.EventKicked, "alice", map[string]any{"count": 2.0}, "alice 断开了 2 个登录"},
 		{store.EventWebLogin, "alice", map[string]any{"ip": "192.0.2.1"}, "alice 登录了网页"},

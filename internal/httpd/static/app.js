@@ -241,6 +241,7 @@
       e.disabled = true;
       e.dataset.off = '';
     }
+    for (const link of $$('#page a.btn')) link.setAttribute('aria-disabled', 'true');
   }
 
   function regain() {
@@ -251,6 +252,7 @@
       e.disabled = false;
       delete e.dataset.off;
     }
+    for (const link of $$('a[aria-disabled]')) link.removeAttribute('aria-disabled');
   }
 
   // ---- What people do ----

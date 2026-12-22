@@ -60,7 +60,8 @@ func TestServeRefusesToStart(t *testing.T) {
 }
 
 func TestServeNeedsAPublicURL(t *testing.T) {
-	for _, args := range [][]string{{}, {"--public-url", "hop.example.com"}, {"--public-url", "ftp://hop.example.com"}, {"--public-url", "https://"}} {
+	for _, args := range [][]string{{}, {"--public-url", "hop.example.com"}, {"--public-url", "ftp://hop.example.com"}, {"--public-url", "https://"},
+		{"--public-url", "https://example.com/hop"}, {"--public-url", "https://hop.example.com/?x"}} {
 		code, _, errOut := hop(t, append([]string{"serve", "--data-dir", "/nonexistent", "--listen", "127.0.0.1:0", "--addr", "hop.example.com:17300"}, args...)...)
 		if code != 2 || !strings.Contains(errOut, "--public-url") {
 			t.Errorf("%v: exit code %d, error %q", args, code, errOut)

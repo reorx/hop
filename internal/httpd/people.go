@@ -49,7 +49,16 @@ type member struct {
 	Error     string
 }
 
-type memberKey struct{ Comment, Type, Fingerprint, Used string }
+type memberKey struct{ Comment, Type, Short, Fingerprint, Used string }
+
+// shortened is enough of a fingerprint to tell the keys of a person apart.
+func shortened(fingerprint string) string {
+	hash := strings.TrimPrefix(fingerprint, "SHA256:")
+	if len(hash) < 12 {
+		return fingerprint
+	}
+	return "SHA256:" + hash[:4] + "…" + hash[len(hash)-4:]
+}
 
 func (s *site) people(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 	s.showPeople(w, r, who, http.StatusOK, func(*crew) {})
@@ -117,7 +126,7 @@ func (s *site) crew(ctx context.Context, who ops.WebSession, asking string) (*cr
 			case k.LastUsedAt != nil:
 				used = text.When(*k.LastUsedAt, now) + " 用过"
 			}
-			m.Keys = append(m.Keys, memberKey{Comment: k.Comment, Type: keyType(k), Fingerprint: k.Fingerprint, Used: used})
+			m.Keys = append(m.Keys, memberKey{Comment: k.Comment, Type: keyType(k), Short: shortened(k.Fingerprint), Fingerprint: k.Fingerprint, Used: used})
 		}
 		c.People = append(c.People, m)
 		c.State += fmt.Sprintf("%d:%d ", p.ID, len(p.Keys))

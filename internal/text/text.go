@@ -49,6 +49,15 @@ func Span(d time.Duration) string {
 	return fmt.Sprintf("%d 天 %d 小时", days, hours%24)
 }
 
+// SpanAfter puts a duration after a word. There is a space only before digits.
+func SpanAfter(word string, d time.Duration) string {
+	span := Span(d)
+	if span[0] >= '0' && span[0] <= '9' {
+		return word + " " + span
+	}
+	return word + span
+}
+
 // State is what a machine is doing, in a few words.
 func State(m ops.Machine, now time.Time) string {
 	switch m.State {
@@ -143,7 +152,7 @@ func Event(e store.Event) string {
 		if err != nil {
 			return who + "结束登录"
 		}
-		return who + "结束登录，用时 " + Span(e.At.Sub(started))
+		return who + SpanAfter("结束登录，用时", e.At.Sub(started))
 	case store.EventKicked:
 		return fmt.Sprintf("%s断开了 %v 个登录", who, e.Detail["count"])
 	case store.EventWebLogin:

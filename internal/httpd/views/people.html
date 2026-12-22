@@ -9,7 +9,7 @@
 {{- if .Remove}}但机器上还留着 {{.Removed}} 的公钥，在能直接访问到机器的网络里仍然可以登录。用下面的命令把公钥从机器上删掉。</p>{{template "command" (run "在你自己的电脑上执行" .Remove)}}{{template "unreachable" .}}{{else}}</p>{{end}}</div>
 {{- end}}</div>
 <div data-part="people" data-state="{{.State}}">{{range .People}}<div class="person" data-part="person-{{.ID}}"><div><h3>{{.Name}}</h3><span class="dim">{{if .Me}}这是你{{else}}{{.Since}} 加入{{end}}</span></div>
-<ul class="plain">{{range .Keys}}<li>{{or .Comment "没有注释的公钥"}}<br><span class="dim">{{.Type}}，<code>{{.Fingerprint}}</code>，{{.Used}}</span></li>{{end}}</ul>
+<ul class="plain">{{range .Keys}}<li>{{or .Comment "没有注释的公钥"}}<br><span class="dim">{{.Type}}，<code title="{{.Fingerprint}}">{{.Short}}</code>，{{.Used}}</span></li>{{end}}</ul>
 <div class="acts"><a class="btn small" href="{{.KeyFor}}">加公钥</a>{{if not .Me}}<a class="btn small warn" href="{{.AskRemove}}" data-soft>移除</a>{{end}}</div>
 {{- if .Asking}}<div class="alert wide" data-asking tabindex="-1"><b>移除 {{.Name}}？</b><p>{{.Name}} 正在进行的登录会立刻断开，打开的网页也会退出，之后不能再使用 hop。</p>{{template "error" .Error}}<form class="acts" method="post" action="/people/remove"><input type="hidden" name="name" value="{{.Name}}"><button class="warn pri">移除</button><a class="btn" href="/people" data-soft>取消</a></form><p class="dim">命令行里是 <code>ssh hop person rm {{.Name}}</code></p></div>{{end}}</div>{{end}}</div>
 <div data-part="install">{{if .Install}}<details class="help"><summary>有人能打开这个网页，却登录不了某台机器？</summary><p>多半是那台机器接入的时候，这个人还没有加入，机器上没有这个人的公钥。用下面的命令把所有人的公钥补装到所有机器上，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}</details>{{end}}</div></div>{{end}}

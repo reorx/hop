@@ -220,6 +220,8 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
 
 ### 现状
 
+已经实现，代码在哪见 `AGENTS.md`。下面是动手之前的情况。
+
 `internal/httpd` 还没有写，第 1 期第 4 步完成后有 `/install.sh` 和 `/healthz`，只监听本机，放在 HTTPS 反向代理后面。`internal/store` 有 `presence`、`sessions`、`events`，按机器和时间的索引都有。命令行已经写好，下面这些直接用，网页不另写一份：
 
 | 用来显示 | 函数 |
@@ -261,7 +263,7 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
 
 **`static/app.js`**，一个文件，不用库：
 - **登录**：`/login` 读出 `#` 后面的凭证，马上用 `history.replaceState` 从地址里去掉，再 `POST /login`。没登录时把想看的地址存进 `localStorage`，10 分钟内登录成功就跳回去，只接受以单个 `/` 开头的地址。
-- **自动更新**：每 3 秒取一次当前地址，请求头带 `X-Hop-Poll: 1`。用 `DOMParser` 解析，逐个比较带 `data-live="…"` 的区块，不同才替换。
+- **自动更新**：每 3 秒取一次当前地址，请求头带 `X-Hop-Poll: 1`。用 `DOMParser` 解析，逐个比较带 `data-part="…"` 的区块，不同才替换。区块可以嵌套，各种属性的意思写在 `app.js` 开头。
   - 区块里有焦点、有改过的输入框、有展开的确认，就跳过；但机器的状态（`data-state`）变了时，详情整个替换，例如别人已经确认了。正在修改资料时例外，一直不替换。
   - 刚生成的接入命令所在的区块，只在状态变化时替换。
   - 401 就显示登录页；连续 2 次失败或 5 秒没回应就显示断线。断线期间照常每 3 秒重试。
@@ -284,7 +286,7 @@ func (o *Ops) CloseWebSession(ctx context.Context, s WebSession, all bool) error
 - [x] **2. 看**：`Timeline`；机器列表、详情、7 天在线条、人员、记录；没有机器和各种状态
 - [x] **3. 做**：接入、核对、拒绝、修改、检查、断开、吊销、加人、加公钥、移除人，以及每一种失败
 - [x] **4. 保持最新**：自动更新、断线、登录失效、表单不被打断；没有脚本时的行为
-- [ ] **5. 交付**：手机宽度和深浅色对照原型；文档；在虚拟机里经 HTTPS 反向代理走一遍验收标准
+- [x] **5. 交付**：手机宽度和深浅色对照原型；文档；在虚拟机里经 HTTPS 反向代理走一遍验收标准
 
 ### 测试与验证
 

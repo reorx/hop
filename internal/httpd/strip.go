@@ -208,10 +208,11 @@ func (w week) tell(segments []ops.Segment) story {
 	}
 	s.Text, s.Bad = "没有断开过", bad > 0
 	if gone > 0 {
-		s.Text = fmt.Sprintf("断开过 %d 次，最长 %s", gone, text.Span(longest))
+		most := "最长"
 		if more {
-			s.Text = fmt.Sprintf("断开过 %d 次，最长超过 %s", gone, text.Span(longest))
+			most = "最长超过"
 		}
+		s.Text = fmt.Sprintf("断开过 %d 次，", gone) + text.SpanAfter(most, longest)
 	}
 	if bad > 0 {
 		s.Text += fmt.Sprintf("；连着但登录不了 %d 次", bad)

@@ -27,7 +27,7 @@ func runServe(ctx context.Context, args []string, out io.Writer) error {
 	listen := fs.String("listen", ":17300", "SSH 监听的`地址`")
 	addr := fs.String("addr", "", "机器和人用来连接 SSH 端口的`地址`，如 hop.example.com:17300，会写进安装脚本，必填")
 	http := fs.String("http", "127.0.0.1:7300", "HTTP 监听的`地址`，前面要有反向代理提供 HTTPS")
-	publicURL := fs.String("public-url", "", "机器下载安装脚本的`网址`，如 https://hop.example.com，必填")
+	publicURL := fs.String("public-url", "", "网页和安装脚本的`网址`，如 https://hop.example.com，必填。只能是整个域名，不能带路径")
 	if _, err := parseFlags(fs, args, out, serveAbout); err != nil {
 		return err
 	}
@@ -35,8 +35,12 @@ func runServe(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return usageError{fmt.Sprintf("--addr %v，现在是 %q。\n执行 hop serve -h 查看用法。", err, *addr)}
 	}
-	if u, err := url.Parse(*publicURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+	u, err := url.Parse(*publicURL)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 		return usageError{fmt.Sprintf("--public-url 要填完整的网址，如 https://hop.example.com，现在是 %q。\n执行 hop serve -h 查看用法。", *publicURL)}
+	}
+	if u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
+		return usageError{fmt.Sprintf("--public-url 只能是整个域名，后面不能带路径，如 https://hop.example.com，现在是 %q。\n执行 hop serve -h 查看用法。", *publicURL)}
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	var on serve.Listeners

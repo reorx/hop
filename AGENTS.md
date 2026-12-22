@@ -2,15 +2,15 @@
 
 一个 Go 程序，让人用 `ssh 名字.hop` 登录分散在各处的服务器。连不进去的机器用系统自带的 `ssh -N -R` 拨入，人用系统自带的 `ssh` 经 `ProxyJump` 登录，hop 按名字把两边接起来。
 
-现状：第 1 期（拨入与命令行）做完了，在一次性虚拟机里通过了验收，还没有部署到真实的服务器。下一步是第 2 期的网页。
+现状：第 1 期（拨入与命令行）和第 2 期（网页）做完了，在一次性虚拟机里通过了验收，还没有部署到真实的服务器。下一步是第 3 期的分组授权、直连和通知。
 
 ## 代码在哪
 
 - `cmd/hop` — 入口：`serve`、`init`、`backup`、`person add`、`version`。
-- `internal/ops` — 接入、确认、吊销等全部操作。`internal/cli`（`ssh hop` 的命令）和以后的网页都只调用它，不绕过它直接改库或断连接。
+- `internal/ops` — 接入、确认、吊销等全部操作。`internal/cli`（`ssh hop` 的命令）和网页都只调用它，不绕过它直接改库或断连接。`timeline.go` 从连接记录算出每台机器的在线时段。
 - `internal/hub` — 在线连接表、接线、断开，不依赖 SSH 库；`internal/sshd` — SSH 监听和认证，把连接交给 `hub`、`cli`、`ops`。
 - `internal/store` — SQLite；`internal/names` — 名字、核对码的规则；`internal/text` — 中文写法。
-- `internal/install` — 安装脚本模板和机器拨入用的 ssh 参数；`internal/httpd` — HTTP：安装脚本、健康检查。
+- `internal/install` — 安装脚本模板和机器拨入用的 ssh 参数；`internal/httpd` — HTTP：安装脚本、健康检查和网页。`gate.go` 是登录校验和全部地址，默认都要登录；`actions.go` 是网页上的操作；`views/` 是模板，`static/` 是样式、脚本和字体，都编进程序。
 - `internal/serve` — 把上面各部分组装成运行中的 hop，`hop serve` 和 `internal/e2e` 的端到端测试共用。
 - `deploy/` — systemd 服务和反向代理的配置示例。
 
@@ -27,7 +27,8 @@
 - `kb/plans/2026-12-22-hop/index.md` — 总 plan：概念、状态、安全承诺、分期、关键决策。做任何一期之前先读。
 - `kb/plans/2026-12-22-hop/dial-in-cli.md` — 第 1 期的 spec，`web-console.md` 是第 2 期，`access-direct-alerts.md` 是第 3 期。
 - `kb/plans/2026-12-22-hop/poc/` — 验证程序和实测结果，只作参考。
-- `kb/plans/2026-12-22-hop/mockups/console.html` — 第 2 期网页的可点击原型。
+- `kb/plans/2026-12-22-hop/mockups/console.html` — 网页的可点击原型，用户确认过。改界面或文案之前先看它。
+- `internal/httpd/static/app.js` 的开头 — 页面怎么自动更新，模板里的 `data-…` 属性是什么意思。改 `views/` 之前先读。
 
 ## 文档
 
@@ -40,6 +41,7 @@
 - hop 不保存任何能登录机器的密码或私钥，会话内容对它必须始终是密文。
 - 仓库以后可能公开：代码、测试数据、`kb/` 和提交信息里不写真实的服务器地址、域名、内部主机名和客户名。部署配置和上线计划放在部署方自己的仓库。
 - 拒绝 SSH 通道时附带的说明只能用 ASCII，OpenSSH 会把中文显示成乱码。
+- 网页的内容安全策略禁止内联的样式和脚本，也不从别的网站加载任何东西。页面上会变的内容都要放在带 `data-part` 的块里，否则自动更新不到。
 
 ## 约定
 
