@@ -149,7 +149,7 @@ hop 是独立项目，不依赖任何具体的业务系统，别人拿去也能�
 | 开着 SELinux 时由 systemd 启动 `ssh` | 直接执行 `/usr/bin/ssh` 被拦，经 `/usr/bin/env` 启动正常 | `vm-variants.out` |
 | 经 hop 登录后，用 `systemd-run` 延迟重启自己正在用的隧道 | 命令正常返回，重启后能再次登录 | `vm-session.out` |
 | 一个人连续登录失败，影响经 hop 登录同一台机器的其他人 | 失败 4 次后，所有人约 20 秒登录不了；sshd 这时只回一行 `Not allowed at this time` | `penalties.out` |
-| 在自己电脑上补装、删除机器上的公钥 | 在 bash、zsh 里粘贴都能执行，重复执行不重复追加，只删指定的人 | `key-commands.out` |
+| 在自己电脑上补装、删除机器上的公钥 | 在 bash、zsh 里粘贴都能执行，重复执行不重复追加，不动管理员加过限制的行，只删指定的人 | `key-commands.out` |
 
 `test.out` 里 scp 的失败和第 4、7 节的结果无效，原因是测试写法不对，以 `test2.out` 为准。
 
