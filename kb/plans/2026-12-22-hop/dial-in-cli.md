@@ -391,6 +391,7 @@ type EnrollResult struct {
 	LoginKeys             []string
 }
 func (o *Ops) Enroll(ctx context.Context, r EnrollRequest) (EnrollResult, error) // 接入码无效时是 ErrInvalidCode
+func (o *Ops) Run(ctx context.Context) error // 到期和每天的清理，由 hop serve 启动，ctx 结束时返回
 
 // internal/cli，第 3 步实现。人执行 ssh hop <命令> 时由 sshd 调用，返回退出码
 type Request struct {
