@@ -265,7 +265,7 @@ func earlier(d time.Duration) time.Duration { return d - rand.N(d/10) }
 // Probe connects to a machine that hop does not know yet, or not at this address.
 // The error is ErrUnreachable, with the reason; ErrNotListening or another ErrSSHD;
 // a *RefusedError, which may as well be something that is not an sshd; ErrHostKey;
-// or ErrNoHostKey.
+// or ErrNoHostKey. Without any hostKeys, no machine is the right one.
 func (h *Hub) Probe(ctx context.Context, address string, hostKeys []string) error {
 	key, err := h.lookAtSSHD(ctx, h.newDirectLink(address), hostKeys)
 	switch {
@@ -277,7 +277,7 @@ func (h *Hub) Probe(ctx context.Context, address string, hostKeys []string) erro
 		return fmt.Errorf("%w: %w", ErrSSHD, err)
 	case key.Fingerprint == "":
 		return ErrNoHostKey
-	case !key.Registered:
+	case !key.Registered || len(hostKeys) == 0: // a HostKeyReader has nothing to complain about then
 		return ErrHostKey
 	}
 	return nil

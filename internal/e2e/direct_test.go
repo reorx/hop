@@ -172,13 +172,19 @@ func TestMachinesThatCannotBeAdded(t *testing.T) {
 	} {
 		alice.run("hop", "set", "web-1", "--address", address, "--note", "x").want(t, 1, says)
 	}
+	// What counts is the host key from when it was added, whatever comes in here.
+	wrong := string(must(os.ReadFile(other.hostKey.file)))
+	for _, keys := range []string{"", wrong, other.hostKey.line(), "@revoked * " + other.hostKey.line(), "@cert-authority * " + other.hostKey.line()} {
+		alice.runWith(keys, "hop", "set", "web-1", "--address", other.address()).want(t, 1, "主机公钥和这台机器加入时的不一样，地址没有改")
+	}
 
 	if after := h.everything(); after != before {
 		t.Errorf("the database has changed from\n%s\nto\n%s", before, after)
 	}
-	secret := strings.Split(string(must(os.ReadFile(m.hostKey.file))), "\n")[2]
-	if h.process.logContains(secret) || strings.Contains(before, secret) {
-		t.Error("a part of the private key is in the log or the database")
+	for _, private := range []string{string(must(os.ReadFile(m.hostKey.file))), wrong} {
+		if secret := strings.Split(private, "\n")[2]; h.process.logContains(secret) || strings.Contains(before, secret) {
+			t.Error("a part of a private key is in the log or the database")
+		}
 	}
 	alice.login("web-1").wantAlive()
 }

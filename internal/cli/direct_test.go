@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"slices"
@@ -102,6 +103,34 @@ func TestGoldenSetDirect(t *testing.T) {
 		s.golden("set-direct-errors")
 		if s.snapshot() != before {
 			t.Error("a mistake has changed the database")
+		}
+	})
+}
+
+// untouched is a stdin that nobody may read.
+type untouched struct{ t *testing.T }
+
+func (u untouched) Read([]byte) (int, error) { u.t.Error("stdin was read"); return 0, io.EOF }
+
+// Unlike add, moving a machine takes no host keys: it is compared with those from
+// when it was added. So whatever is piped into it, out of habit, does not matter.
+func TestMovingTakesNoHostKeys(t *testing.T) {
+	inScene(t, func(s *scene) {
+		added := s.direct("web-1", "web-1.example.com", ops.InviteOptions{})
+		set := func(address string) (int, string) {
+			var out, errOut bytes.Buffer
+			code := s.cli.Run(s.ctx, Request{PersonID: s.alice, Line: "set web-1 --address " + address, Stdin: untouched{t}, Stdout: &out, Stderr: &errOut})
+			return code, out.String() + errOut.String()
+		}
+		if code, says := set("192.0.2.31"); code != ExitOK || !strings.Contains(says, "主机公钥和加入时一样") {
+			t.Errorf("exit code %d, %s", code, says)
+		}
+		s.live.probe = hub.ErrHostKey
+		if code, says := set("192.0.2.32"); code != ExitFailed || !strings.Contains(says, "和这台机器加入时的不一样，地址没有改") {
+			t.Errorf("exit code %d, %s", code, says)
+		}
+		if m := must(s.ops.Machine(s.ctx, s.alice, "web-1")); m.Address != "192.0.2.31:22" || !slices.Equal(m.HostKeys, added.HostKeys) {
+			t.Errorf("%+v", m)
 		}
 	})
 }
@@ -255,6 +284,8 @@ func TestPrivateHostKeysAreNotRepeated(t *testing.T) {
 			{"add web-1 web-1.example.com", key},
 			{"add web-1 web-1.example.com", keyLine(1, "") + key},
 			{"add web-1 web-1.example.com " + strings.Join(strings.Fields(key), " "), ""},
+			{"set web-1 --address " + strings.Join(strings.Fields(key), " "), ""},
+			{"set web-1 --address 192.0.2.31 --note " + strings.Join(strings.Fields(key), " "), ""},
 		} {
 			code, out, errOut := s.run(c.line, c.stdin)
 			if code == ExitOK || !strings.Contains(errOut, "私钥") {

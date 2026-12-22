@@ -701,6 +701,11 @@ func TestProbe(t *testing.T) {
 				t.Errorf("%s: %v after %s", c.name, err, time.Since(start))
 			}
 		}
+		// Without any keys to compare with, no machine is the right one.
+		w.host("192.0.2.31:22")
+		if err := w.hub.Probe(context.Background(), "192.0.2.31:22", nil); !errors.Is(err, ErrHostKey) {
+			t.Errorf("without host keys: %v", err)
+		}
 		if !errors.Is(ErrNotListening, ErrSSHD) {
 			t.Error("a port that nothing listens on is not a silent sshd")
 		}
