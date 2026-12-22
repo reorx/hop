@@ -818,13 +818,17 @@ check_keys() {
 }
 
 check_penalties() {
-  local settings address=${sshd_target%:*}
+  local settings exempt address=${sshd_target%:*}
   settings=$(sshd_settings root)
   case $(values persourcepenalties "$settings") in '' | no) return ;; esac
   address=${address#[}
   address=${address%]}
-  [[ ,$(values persourcepenaltyexemptlist "$settings" | tr -d ' '), != *",$address,"* ]] || return 0
-  hint "有人连续几次登录失败时，sshd 会暂时拒绝所有经 hop 的登录，最长 10 分钟。多人登录的机器可以在 /etc/ssh/sshd_config 里加一行 PerSourcePenaltyExemptList ${address:-127.0.0.1}，再重启 sshd。如果有别的工具把登录端口暴露到外面，就不要加"
+  address=${address:-127.0.0.1}
+  exempt=,$(values persourcepenaltyexemptlist "$settings" | tr -d ' '),
+  # When systemd listens for sshd, IPv4 addresses can look like this to it.
+  [[ $address == *:* ]] || address+=,::ffff:$address
+  [[ $exempt != *",${address%,*},"* || $exempt != *",${address#*,},"* ]] || return 0
+  hint "有人连续几次登录失败时，sshd 会暂时拒绝所有经 hop 的登录，最长 10 分钟。多人登录的机器可以在 /etc/ssh/sshd_config 里加一行 PerSourcePenaltyExemptList $address，再重启 sshd。如果有别的工具把登录端口暴露到外面，就不要加"
 }
 
 uninstall() {

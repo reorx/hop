@@ -134,6 +134,44 @@ func TestTruncatedScriptDoesNothing(t *testing.T) {
 	wait.Wait()
 }
 
+// When systemd listens for sshd, sshd may see 127.0.0.1 as ::ffff:127.0.0.1, and an
+// exempt list with only one of them does nothing. None of the systems that
+// scripts/install-linux.sh uses has an sshd that is new enough for the list.
+func TestCheckTellsHowToExemptLogins(t *testing.T) {
+	script := render("hop.example.com:17300", "https://hop.example.com")
+	function := func(name string) string {
+		t.Helper()
+		begins := strings.Index(script, "\n"+name+"() {\n")
+		if begins < 0 {
+			t.Fatalf("no function %s", name)
+		}
+		return script[begins : begins+strings.Index(script[begins:], "\n}\n")+3]
+	}
+	check := func(target, settings string) string {
+		return runBash(function("values") + function("check_penalties") + `
+hint() { echo "$1"; }
+sshd_settings() { printf '%s\n' "$given"; }
+sshd_target='` + target + `' given='` + settings + `'
+check_penalties`)
+	}
+	const on = "persourcepenalties crash:90 authfail:5 noauth:1"
+	for _, c := range []struct{ target, settings, hint string }{
+		{"127.0.0.1:22", "", ""},
+		{"127.0.0.1:22", "persourcepenalties no", ""},
+		{"127.0.0.1:22", on, "PerSourcePenaltyExemptList 127.0.0.1,::ffff:127.0.0.1，"},
+		{"127.0.0.1:22", on + "\npersourcepenaltyexemptlist 127.0.0.1", "PerSourcePenaltyExemptList 127.0.0.1,::ffff:127.0.0.1，"},
+		{"127.0.0.1:22", on + "\npersourcepenaltyexemptlist 192.0.2.7,127.0.0.1,::ffff:127.0.0.1", ""},
+		{"192.0.2.7:2222", on, "PerSourcePenaltyExemptList 192.0.2.7,::ffff:192.0.2.7，"},
+		{"[::1]:22", on, "PerSourcePenaltyExemptList ::1，"},
+		{"[::1]:22", on + "\npersourcepenaltyexemptlist ::1", ""},
+		{"", on, "PerSourcePenaltyExemptList 127.0.0.1,::ffff:127.0.0.1，"},
+	} {
+		if out := check(c.target, c.settings); c.hint == "" && out != "" || !strings.Contains(out, c.hint) {
+			t.Errorf("sshd at %q with %q: want %q, got %q", c.target, c.settings, c.hint, out)
+		}
+	}
+}
+
 func runBash(script string) string {
 	c := exec.Command("bash")
 	c.Stdin = strings.NewReader(script)
