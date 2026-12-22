@@ -1,0 +1,100 @@
+package serve
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/pem"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/reorx/hop/internal/store"
+)
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// silentListener is a listener that nobody connects to.
+type silentListener struct {
+	closed chan struct{}
+	close  func()
+}
+
+func newSilentListener() *silentListener {
+	closed := make(chan struct{})
+	return &silentListener{closed, sync.OnceFunc(func() { close(closed) })}
+}
+
+func (l *silentListener) Accept() (net.Conn, error) { <-l.closed; return nil, net.ErrClosed }
+func (l *silentListener) Close() error              { l.close(); return nil }
+func (l *silentListener) Addr() net.Addr            { return &net.TCPAddr{} }
+
+func newConfig(t *testing.T) Config {
+	t.Helper()
+	c := Config{Database: filepath.Join(t.TempDir(), "hop.db"), HostKey: filepath.Join(t.TempDir(), "host"), PublicURL: "https://hop.example.com"}
+	check(t, must(store.Create(c.Database)).Close())
+	key := must(ssh.MarshalPrivateKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), ""))
+	check(t, os.WriteFile(c.HostKey, pem.EncodeToMemory(key), 0o600))
+	return c
+}
+
+// After a crash, whatever was open ends at the last mark.
+func TestMarksThatItIsAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := must(Open(newConfig(t), newSilentListener()))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- s.Run(ctx) }()
+
+		start := time.Now()
+		m := must(s.Store.Invite(ctx, store.Invitation{Name: "vendor-a", LoginUser: "root", CodeHash: "c", CodeExpiresAt: start}, 0, start))
+		must(s.Store.StartPresence(ctx, m.ID, "192.0.2.1", start))
+		time.Sleep(3*markEvery + markEvery/2)
+		check(t, s.Store.Recover(ctx)) // what the next run would do
+		if p := must(s.Store.Presence(ctx, m.ID))[0]; p.OfflineAt == nil || !p.OfflineAt.Equal(start.Add(3*markEvery).UTC().Truncate(time.Millisecond)) {
+			t.Errorf("it began at %s and ended at %s", start, p.OfflineAt)
+		}
+		cancel()
+		check(t, <-done)
+	})
+}
+
+// systemd starts hop again, which is better than to go on without a part.
+func TestEndsIfAPartFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, l := newConfig(t), newSilentListener()
+		s := must(Open(c, l))
+		time.AfterFunc(time.Minute, l.close)
+		if err := s.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "SSH server") {
+			t.Errorf("%v", err)
+		}
+		again := must(store.Open(c.Database))
+		defer again.Close()
+		var kinds []string
+		for _, e := range must(again.Events(t.Context(), store.EventFilter{})) {
+			kinds = append(kinds, e.Kind)
+		}
+		if !slices.Equal(kinds, []string{store.EventStopped, store.EventStarted}) {
+			t.Errorf("%v", kinds)
+		}
+	})
+}

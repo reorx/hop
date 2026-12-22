@@ -13,7 +13,7 @@
 // reads or writes ~/.ssh. When a test fails, the logs of all its processes follow.
 //
 // newHopProcess runs the real program as a process of its own instead, which a
-// test can kill; Ops, Store and Hub are out of reach then.
+// test can kill. Ops, Store and Hub are out of reach then; withStore works in both.
 package e2e
 
 import (
@@ -135,6 +135,16 @@ func printLogOnFailure(t *testing.T, log string) {
 
 func (p *process) kill() { p.Process.Kill(); <-p.exited }
 
+// wantExitWithin is about programs that hop makes end.
+func (p *process) wantExitWithin(t *testing.T, limit time.Duration) {
+	t.Helper()
+	select {
+	case <-p.exited:
+	case <-time.After(limit):
+		t.Fatalf("%v has not ended within %s", p.Args, limit)
+	}
+}
+
 func (p *process) hasExited() bool {
 	select {
 	case <-p.exited:
@@ -157,11 +167,8 @@ type hopServer struct {
 	port          int
 	hostKey       keyPair
 	process       *process // only after newHopProcess
-	stop          func()   // stops the server like SIGTERM does, and waits
 
-	mu        sync.Mutex
-	hostLines []string // known_hosts of everybody
-	people    []*person
+	mu sync.Mutex // for known_hosts
 }
 
 func prepareHop(t *testing.T) *hopServer {
@@ -189,24 +196,22 @@ func (h *hopServer) startInProcess() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
-	h.stop = sync.OnceFunc(func() {
+	h.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			h.Errorf("hop: %v", err)
 		}
 	})
-	h.Cleanup(h.stop)
 }
 
-// newHopProcess runs hop init and hop serve. prepare can fill the database in between.
-func newHopProcess(t *testing.T, prepare func(h *hopServer, s *store.Store)) *hopServer {
+// newHopProcess runs hop init and hop serve.
+func newHopProcess(t *testing.T) *hopServer {
 	t.Helper()
 	h := &hopServer{T: t, dir: t.TempDir()}
 	if out, err := exec.Command(hopBinary(t), "init", "--data-dir", h.path("data")).CombinedOutput(); err != nil {
 		t.Fatalf("hop init: %v\n%s", err, out)
 	}
 	h.hostKey = keyPair{must(ssh.ParsePrivateKey(must(os.ReadFile(h.path("data/host_ed25519"))))), h.path("data/host_ed25519")}
-	h.withStore(func(s *store.Store) { prepare(h, s) })
 	h.setPort(freePort(t))
 	printLogOnFailure(t, h.path("hop.log"))
 	h.startProcess()
@@ -217,22 +222,29 @@ func (h *hopServer) startProcess() {
 	h.Helper()
 	h.process = start(h.T, h.path("hop.log"), hopBinary(h.T), "serve",
 		"--data-dir", h.path("data"), "--listen", h.address(), "--public-url", publicURL)
-	h.stop = func() { h.process.Process.Signal(syscall.SIGTERM); <-h.process.exited }
-	waitFor(h.T, "hop to listen", func() bool {
+	// It listens before it is ready, but says nothing until then.
+	waitFor(h.T, "hop to serve", func() bool {
 		if h.process.hasExited() {
 			h.Fatal("hop serve has exited")
 		}
 		c, err := net.Dial("tcp", h.address())
-		if err == nil {
-			c.Close()
+		if err != nil {
+			return false
 		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(patience))
+		_, err = c.Read(make([]byte, 1))
 		return err == nil
 	})
 }
 
-// withStore opens the database next to the running process, or without one.
+// withStore opens the database next to the process of hop, if that has one of its own.
 func (h *hopServer) withStore(use func(s *store.Store)) {
 	h.Helper()
+	if h.Server != nil {
+		use(h.Store)
+		return
+	}
 	s, err := store.Open(h.path("data/hop.db"))
 	check(h.T, err)
 	defer s.Close()
@@ -299,6 +311,7 @@ func freePort(t *testing.T) int {
 // person is somebody with a key and the ssh configuration from the README.
 type person struct {
 	h    *hopServer
+	id   int64
 	name string
 	key  keyPair
 	conf string
@@ -308,15 +321,24 @@ type person struct {
 func (h *hopServer) person(name string) *person {
 	h.Helper()
 	p := h.stranger(name)
-	must(h.Store.AddPerson(context.Background(), name, p.key.PublicKey(), name, 0, time.Now()))
+	h.withStore(func(s *store.Store) {
+		p.id = must(s.AddPerson(context.Background(), name, p.key.PublicKey(), name, 0, time.Now())).ID
+	})
 	return p
 }
 
 // stranger has everything a person has, except that hop does not know them.
 func (h *hopServer) stranger(name string) *person {
 	h.Helper()
-	p := &person{h: h, name: name, key: newKey(h.T, h.path("person-"+name)), conf: h.path("person-" + name + ".conf")}
+	p := h.userOf(name, newKey(h.T, h.path("person-"+name)))
 	appendLine(h.T, h.path("authorized_keys"), p.key.line())
+	return p
+}
+
+// userOf uses the key like a person would, whoever it belongs to.
+func (h *hopServer) userOf(name string, key keyPair) *person {
+	h.Helper()
+	p := &person{h: h, name: name, key: key, conf: h.path("person-" + name + ".conf")}
 	check(h.T, os.WriteFile(p.conf, fmt.Appendf(nil, `
 Host hop
   HostName 127.0.0.1
@@ -468,7 +490,9 @@ func (h *hopServer) machine(name string) *machine {
 func (h *hopServer) offlineMachine(name string) *machine {
 	h.Helper()
 	m := h.newMachine(name)
-	m.enroll(h.Store)
+	m.invite()
+	m.enroll()
+	m.confirm()
 	m.startSSHD()
 	return m
 }
@@ -484,13 +508,25 @@ func (h *hopServer) newMachine(name string) *machine {
 	return m
 }
 
-func (m *machine) enroll(s *store.Store) {
+func (m *machine) invite() {
 	m.h.Helper()
-	ctx, now := context.Background(), time.Now()
-	must(s.Invite(ctx, store.Invitation{Name: m.Name, LoginUser: must(user.Current()).Username, CodeHash: "code of " + m.Name, CodeExpiresAt: now.Add(time.Hour)}, 0, now))
-	row := must(s.Enroll(ctx, store.Enrollment{CodeHash: "code of " + m.Name, Key: m.key.PublicKey(), HostKeys: []ssh.PublicKey{m.hostKey.PublicKey()}}, now))
-	check(m.h.T, s.Confirm(ctx, row.ID, 0, now))
-	m.Machine = must(s.MachineByID(ctx, row.ID))
+	m.h.withStore(func(s *store.Store) {
+		m.Machine = must(s.Invite(context.Background(), store.Invitation{Name: m.Name, LoginUser: must(user.Current()).Username,
+			CodeHash: "code of " + m.Name, CodeExpiresAt: time.Now().Add(time.Hour)}, 0, time.Now()))
+	})
+}
+
+func (m *machine) enroll() {
+	m.h.Helper()
+	m.h.withStore(func(s *store.Store) {
+		m.Machine = must(s.Enroll(context.Background(), store.Enrollment{CodeHash: "code of " + m.Name,
+			Key: m.key.PublicKey(), HostKeys: []ssh.PublicKey{m.hostKey.PublicKey()}}, time.Now()))
+	})
+}
+
+func (m *machine) confirm() {
+	m.h.Helper()
+	m.h.withStore(func(s *store.Store) { check(m.h.T, s.Confirm(context.Background(), m.ID, 0, time.Now())) })
 }
 
 // startSSHD starts the machine's sshd, on the port it had before if any.
@@ -553,7 +589,34 @@ func (m *machine) dial() {
 
 func (m *machine) waitOnline() {
 	m.h.Helper()
-	waitFor(m.h.T, m.Name+" to come online", func() bool { return m.h.Hub.Status(m.ID).State != hub.StateOffline })
+	waitFor(m.h.T, m.Name+" to come online", func() bool { return m.lastPresence().ID != 0 && m.lastPresence().OfflineAt == nil })
+}
+
+// lastPresence is the zero Presence if the machine never was online.
+func (m *machine) lastPresence() (last store.Presence) {
+	m.h.withStore(func(s *store.Store) {
+		if all := must(s.Presence(context.Background(), m.ID)); len(all) > 0 {
+			last = all[len(all)-1]
+		}
+	})
+	return last
+}
+
+// sessions lists the logins to the machine, oldest first.
+func (m *machine) sessions() (all []store.Session) {
+	m.h.withStore(func(s *store.Store) { all = must(s.Sessions(context.Background(), m.ID)) })
+	return all
+}
+
+// events counts what happened, by kind.
+func (h *hopServer) events() map[string]int {
+	count := map[string]int{}
+	h.withStore(func(s *store.Store) {
+		for _, e := range must(s.Events(context.Background(), store.EventFilter{})) {
+			count[e.Kind]++
+		}
+	})
+	return count
 }
 
 func (m *machine) status() hub.Status { return m.h.Hub.Status(m.ID) }

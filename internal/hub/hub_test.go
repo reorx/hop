@@ -357,9 +357,13 @@ func TestAttachChecksAgain(t *testing.T) {
 			w.wantState(m, StateOffline)
 		}
 
-		alice := must(w.store.AddPerson(ctx, "alice", w.newKey(), "", 0, time.Now()))
+		key := w.newKey()
+		alice := must(w.store.AddPerson(ctx, "alice", key, "", 0, time.Now()))
 		check(t, w.store.RemovePerson(ctx, alice.ID, 0, time.Now()))
 		_, err := w.hub.AttachPerson(ctx, alice.ID, alice.Keys[0].Fingerprint, newLink(""))
+		wantErr(t, err, ErrNotAllowed)
+		must(w.store.AddPerson(ctx, "bob", key, "", 0, time.Now())) // the key is somebody else's now
+		_, err = w.hub.AttachPerson(ctx, alice.ID, alice.Keys[0].Fingerprint, newLink(""))
 		wantErr(t, err, ErrNotAllowed)
 	})
 }

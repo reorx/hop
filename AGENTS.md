@@ -7,6 +7,7 @@
 ## 常用命令
 
 - `make test` — 全部静态检查和测试。只测一个包：`mise exec -- go test ./internal/store`
+- `scripts/e2e-linux.sh [Lima 模板]` — 在一次性的 Linux 虚拟机里跑端到端测试，默认 `debian-12`，约半分钟
 - `make build` — 编译本机用的 `dist/hop`
 - `make -j2 dist` — 编译 Linux 用的 `dist/hop-linux-amd64`、`dist/hop-linux-arm64`，静态链接
 

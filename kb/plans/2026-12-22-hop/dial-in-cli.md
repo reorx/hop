@@ -445,7 +445,7 @@ func cli.New(o *ops.Ops) *cli.CLI
 每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，其余按顺序。
 
 - [x] **1. 骨架、名字规则、存储**：`go.mod`（`github.com/reorx/hop`）、`mise.toml`、`Makefile`、版本号注入；`names`，带属性测试；`store` 的表结构、迁移、权限、启动时补结束时间；`hop init`、`backup`、`version`；包之间的接口
-- [ ] **2. 接线**：`hub`，用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争；`sshd` 和端到端测试框架，用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝；检查 sshd；`hop serve`
+- [x] **2. 接线**：`hub`，用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争；`sshd` 和端到端测试框架，用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝；检查 sshd；`hop serve`
 - [x] **3. 操作和命令**：`ops` 和 `cli` 的全部命令，文本和 JSON 输出，命令行拆分带属性测试；到期、清理；`hop person add`
 - [ ] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载
 - [ ] **5. 交付**：`README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明、`deploy/hop.service.example`、`make dist`；照着部署说明在全新的虚拟机上从零部署一遍，逐条过验收标准
@@ -467,5 +467,5 @@ func cli.New(o *ops.Ops) *cli.CLI
 - `install.sh` 过 `shellcheck`，并测试渲染时对 shell 特殊字符的转义。
 - 端到端测试用的 sshd，版本是 9.8 以上时配置里写 `PerSourcePenalties no`，否则连着几次失败登录就会偶发失败。另有用例打开它，确认 hop 能认出暂时拒绝。
 - 移除一个人、在机器上跑修复之后，他的公钥从 `authorized_keys` 里消失；机器原有的公钥不变。
-- 端到端测试在 macOS 和 Linux 都要能跑，只使用自己的 ssh 配置（`-F`），不读写 `~/.ssh`。给 Linux 用 `go test -c` 交叉编译后传过去执行。
+- 端到端测试在 macOS 和 Linux 都要能跑，只使用自己的 ssh 配置（`-F`），不读写 `~/.ssh`。给 Linux 用 `go test -c` 交叉编译后传过去执行，`scripts/e2e-linux.sh debian-13` 会建虚拟机、跑完、确认 `~/.ssh` 没被碰过，再删掉虚拟机。
 - Linux 用本机的一次性虚拟机（Lima，`limactl`），不碰真实的服务器，用完删除。实测建一台约 1 分半，虚拟机里重启 14 秒后可用。第 4 步要过四个系统：Debian 12（一般情况）、Ubuntu 24.04（sshd 由 socket 启动）、AlmaLinux 9（开着 SELinux）、AlmaLinux 8（较老的 OpenSSH 和 systemd）。

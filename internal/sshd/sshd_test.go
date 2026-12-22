@@ -200,6 +200,23 @@ func TestMachineGoesOfflineWhenItsConnectionCloses(t *testing.T) {
 	})
 }
 
+// ssh asks for another address with -R 0.0.0.0:22:… or with GatewayPorts.
+func TestAddressOfTheForwardIsRepeatedExactly(t *testing.T) {
+	inWorld(t, func(w *world) {
+		client, _ := w.newPerson("alice")
+		for i, address := range []string{"", "0.0.0.0", "::", "127.0.0.1"} {
+			m, key := w.newMachine(fmt.Sprintf("vendor-%d", i))
+			check(t, w.redial(&dialedMachine{Machine: m, key: key, listen: address, sshd: echo}))
+			ch, err := open(client, m.Name, 22)
+			if err != nil {
+				t.Errorf("%q: %v", address, err)
+				continue
+			}
+			ch.Close()
+		}
+	})
+}
+
 func TestReachingAMachine(t *testing.T) {
 	inWorld(t, func(w *world) {
 		m := w.online("vendor-a")
@@ -554,6 +571,28 @@ func TestPlaceIsFreeAfterTheHandshake(t *testing.T) {
 			}
 			if _, _, err := w.dial("192.0.2.1", "whoever", signer); (err == nil) == (i%3 == 0) {
 				t.Fatalf("connection %d: %v", i, err)
+			}
+		}
+	})
+}
+
+// A connection that has only just come in must not keep hop from stopping.
+func TestCloseMissesNoConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for range 100 {
+			server, listener := New(Config{HostKey: newSigner()}), newMemListener()
+			ctx, cancel := context.WithCancel(context.Background())
+			served := make(chan error)
+			go func() { served <- server.Serve(ctx, listener) }()
+			for i := range 30 {
+				listener.connect(fmt.Sprintf("192.0.2.%d", i))
+			}
+			cancel()
+			check(t, <-served)
+			start := time.Now()
+			server.Close()
+			if took := time.Since(start); took != 0 {
+				t.Fatalf("Close waited %s", took)
 			}
 		}
 	})

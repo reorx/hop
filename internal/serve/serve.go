@@ -115,11 +115,11 @@ func (s *Server) Run(ctx context.Context) error {
 	for name, run := range parts {
 		go func() {
 			err := run(ctx)
-			if ctx.Err() == nil { // nobody asked it to stop
-				stopped <- fmt.Errorf("%s stopped: %w", name, errors.Join(err, errUnexpected))
+			if ctx.Err() != nil {
+				stopped <- nil
 				return
 			}
-			stopped <- nil
+			stopped <- fmt.Errorf("%s stopped although nobody asked it to: %v", name, err)
 		}()
 	}
 	slog.Info("hop is running", "version", version.Version, "address", s.Addr().String())
@@ -130,8 +130,6 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	return errors.Join(err, s.stop())
 }
-
-var errUnexpected = errors.New("unexpectedly")
 
 func (s *Server) stop() error {
 	s.Hub.Stop()

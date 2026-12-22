@@ -149,6 +149,7 @@ type dialedMachine struct {
 	key    ssh.Signer
 	client *ssh.Client
 	conn   *memConn
+	listen string // the address it asks hop to listen on
 
 	mu   sync.Mutex
 	sshd func(net.Conn) // nil if nothing listens
@@ -168,15 +169,18 @@ func (d *dialedMachine) getSSHD() func(net.Conn) {
 
 const greeting = "SSH-2.0-fake\r\n"
 
-// online connects a machine whose sshd greets and then echoes.
+// echo is an sshd that greets and then sends back what it gets.
+func echo(c net.Conn) {
+	io.WriteString(c, greeting)
+	io.Copy(c, c)
+	c.Close()
+}
+
+// online connects a machine whose sshd is echo.
 func (w *world) online(name string) *dialedMachine {
 	w.Helper()
 	m, key := w.newMachine(name)
-	d := &dialedMachine{Machine: m, key: key, sshd: func(c net.Conn) {
-		io.WriteString(c, greeting)
-		io.Copy(c, c)
-		c.Close()
-	}}
+	d := &dialedMachine{Machine: m, key: key, listen: "localhost", sshd: echo}
 	check(w.T, w.redial(d))
 	return d
 }
@@ -186,6 +190,7 @@ func (w *world) redial(d *dialedMachine) error {
 	if err != nil {
 		return err
 	}
+	listen := d.listen
 	opened := client.HandleChannelOpen("forwarded-tcpip")
 	go func() {
 		for nch := range opened {
@@ -196,7 +201,7 @@ func (w *world) redial(d *dialedMachine) error {
 				Src  uint32
 			}
 			// OpenSSH refuses unless it gets back exactly what it asked for.
-			if ssh.Unmarshal(nch.ExtraData(), &to) != nil || to.Addr != "localhost" || to.Port != 22 {
+			if ssh.Unmarshal(nch.ExtraData(), &to) != nil || to.Addr != listen || to.Port != 22 {
 				nch.Reject(ssh.Prohibited, "not requested")
 				continue
 			}
@@ -216,7 +221,7 @@ func (w *world) redial(d *dialedMachine) error {
 			go func() { io.Copy(ch, ours); ch.Close() }()
 		}
 	}()
-	if !requestForward(client, "localhost", 22) {
+	if !requestForward(client, listen, 22) {
 		client.Close()
 		return errors.New("the forward was refused")
 	}

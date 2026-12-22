@@ -88,8 +88,24 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			conn.Close()
 			continue
 		}
-		s.handlers.Go(func() { s.handle(ctx, conn, leave) })
+		s.track(conn) // before Serve can return, so that Close misses none
+		s.handlers.Go(func() {
+			defer s.untrack(conn)
+			s.handle(ctx, conn, leave)
+		})
 	}
+}
+
+func (s *Server) track(c net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conns[c] = struct{}{}
+}
+
+func (s *Server) untrack(c net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.conns, c)
 }
 
 // Close cuts all connections and waits for their handlers.
@@ -105,15 +121,6 @@ func (s *Server) Close() {
 // handle calls leave as soon as it is known who conn belongs to.
 func (s *Server) handle(ctx context.Context, conn net.Conn, leave func()) {
 	defer conn.Close()
-	s.mu.Lock()
-	s.conns[conn] = struct{}{}
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.conns, conn)
-		s.mu.Unlock()
-	}()
-
 	conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	sc, chans, reqs, err := ssh.NewServerConn(conn, s.ssh)
 	leave()
