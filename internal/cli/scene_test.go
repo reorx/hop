@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,7 @@ func keyLine(n byte, comment string) string {
 
 // fakeLive is a hub in which the test decides who is connected.
 type fakeLive struct {
+	store  *store.Store
 	mu     sync.Mutex
 	status map[int64]hub.Status
 }
@@ -94,6 +96,26 @@ func (f *fakeLive) DropPerson(int64) {}
 
 func (f *fakeLive) KeysInUse() map[string]bool { return nil }
 
+// DropNotAllowed looks at the logins that the test has set.
+func (f *fakeLive) DropNotAllowed() (dropped []hub.Dropped, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, s := range f.status {
+		s.Logins = slices.DeleteFunc(slices.Clone(s.Logins), func(l hub.Login) bool {
+			may := must(f.store.MayLogin(context.Background(), l.PersonID, id))
+			if !may {
+				dropped = append(dropped, hub.Dropped{PersonID: l.PersonID, MachineID: id})
+			}
+			return !may
+		})
+		f.status[id] = s
+	}
+	return dropped, nil
+}
+
+// asAdmin adds somebody like the people of the first two phases.
+var asAdmin = ops.AccessEdit{Role: store.RoleAdmin}
+
 // scene is a hop in a bubble of fake time, in which alice gives commands.
 type scene struct {
 	t     *testing.T
@@ -116,7 +138,7 @@ func inScene(t *testing.T, test func(s *scene)) {
 	synctest.Test(t, func(t *testing.T) {
 		db := must(store.Create(filepath.Join(t.TempDir(), "hop.db")))
 		defer db.Close()
-		s := &scene{t: t, ctx: t.Context(), store: db, live: &fakeLive{status: map[int64]hub.Status{}}}
+		s := &scene{t: t, ctx: t.Context(), store: db, live: &fakeLive{store: db, status: map[int64]hub.Status{}}}
 		s.ops = ops.New(db, s.live, "https://hop.example.com")
 		s.cli = New(s.ops)
 		s.at("2026-10-01 09:00")
@@ -138,7 +160,7 @@ func (s *scene) at(moment string) time.Time {
 
 func (s *scene) person(name string, key byte, comment string) int64 {
 	s.t.Helper()
-	return must(s.ops.AddPerson(s.ctx, s.alice, name, []byte(keyLine(key, comment)))).Person.ID
+	return must(s.ops.AddPerson(s.ctx, s.alice, name, []byte(keyLine(key, comment)), asAdmin)).Person.ID
 }
 
 func (s *scene) invite(name string, o ops.InviteOptions) string {
@@ -157,7 +179,7 @@ func (s *scene) pending(name string, o ops.InviteOptions) (check string) {
 
 func (s *scene) active(name string, o ops.InviteOptions) ops.Machine {
 	s.t.Helper()
-	return must(s.ops.Confirm(s.ctx, s.alice, name, s.pending(name, o)))
+	return must(s.ops.Confirm(s.ctx, s.alice, name, s.pending(name, o))).Machine
 }
 
 func (s *scene) connect(m ops.Machine, state hub.State, c *hub.Check, logins ...hub.Login) {
@@ -236,8 +258,13 @@ func (s *scene) everyday() {
 // run gives a command and returns what came back.
 func (s *scene) run(line, stdin string) (code int, stdout, stderr string) {
 	s.t.Helper()
+	return s.runAs(s.alice, "alice", line, stdin)
+}
+
+func (s *scene) runAs(id int64, name, line, stdin string) (code int, stdout, stderr string) {
+	s.t.Helper()
 	var out, errOut bytes.Buffer
-	code = s.cli.Run(s.ctx, Request{PersonID: s.alice, Person: "alice", Line: line, Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errOut})
+	code = s.cli.Run(s.ctx, Request{PersonID: id, Person: name, Line: line, Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errOut})
 	return code, out.String(), errOut.String()
 }
 
@@ -247,7 +274,21 @@ func (s *scene) say(line string) { s.t.Helper(); s.sayWith(line, "", "") }
 // sayWith is say with a file for stdin. shown is how that looks in a shell.
 func (s *scene) sayWith(line, shown, stdin string) {
 	s.t.Helper()
-	code, out, errOut := s.run(line, stdin)
+	s.write(line, shown)(s.run(line, stdin))
+}
+
+// sayAs is say for somebody else than alice.
+func (s *scene) sayAs(name, line string) {
+	s.t.Helper()
+	s.write(line, " # "+name)(s.runAs(must(s.store.PersonByName(s.ctx, name)).ID, name, line, ""))
+}
+
+func (s *scene) write(line, shown string) func(code int, out, errOut string) {
+	return func(code int, out, errOut string) { s.t.Helper(); s.writeDown(line, shown, code, out, errOut) }
+}
+
+func (s *scene) writeDown(line, shown string, code int, out, errOut string) {
+	s.t.Helper()
 	if s.transcript.Len() > 0 {
 		s.transcript.WriteString("\n")
 	}

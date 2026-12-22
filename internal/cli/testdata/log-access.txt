@@ -1,0 +1,18 @@
+$ ssh hop log --since 1h
+今天 14:51  dock-2  alice 生成了接入命令
+今天 14:51  dock-2  机器执行了接入命令，等你确认
+今天 15:00  ctrl-0  alice 给 dave 开放了这台机器
+今天 15:00  dock-2  alice 给 dave 开放了这台机器
+今天 15:00  ctrl-0  alice 给 carol 开放了这台机器
+今天 15:00  ctrl-0  alice 修改了资料：分组改为“码头”
+今天 15:00  ctrl-1  alice 修改了资料：去掉了分组
+今天 15:00  lab-1   alice 修改了资料：分组改为“现场”，备注改为“换了位置”
+今天 15:00  cam-1   alice 生成了接入命令
+今天 15:00  cam-1   alice 生成了接入命令
+今天 15:00  cam-1   机器执行了接入命令，等你确认
+今天 15:00  cam-1   alice 核对通过，允许接入
+今天 15:00  cam-2   alice 生成了接入命令
+今天 15:00  cam-2   alice 给 dave 开放了这台机器
+今天 15:00  cam-2   alice 吊销了这台机器
+今天 15:00  dock-2  alice 拒绝了这次接入
+今天 15:00  ctrl-0  alice 吊销了这台机器

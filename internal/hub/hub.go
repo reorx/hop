@@ -35,6 +35,7 @@ const (
 var (
 	ErrStopped          = errors.New("hop is shutting down")
 	ErrNotAllowed       = errors.New("no longer allowed to connect")
+	ErrNoAccess         = errors.New("not allowed to log in to this machine")
 	ErrAlreadyConnected = errors.New("this machine is already connected and its connection is alive")
 	ErrOffline          = errors.New("the machine is offline")
 	ErrNoAnswer         = errors.New("the machine did not answer in time")
@@ -169,6 +170,34 @@ func (h *Hub) DropSessions(machineID int64) (n int) {
 		return h.endLogins(m.conn.logins, store.ReasonKicked)
 	})
 	return n
+}
+
+// Dropped is a session that has been ended.
+type Dropped struct{ PersonID, MachineID int64 }
+
+// DropNotAllowed ends the sessions of people on machines that they may not log in
+// to any more, and returns these. Sessions of which that cannot be found out go on,
+// and the error says why.
+func (h *Hub) DropNotAllowed() (dropped []Dropped, err error) {
+	h.drop(func() (closing []io.Closer) {
+		may := map[Dropped]bool{} // a person can have several sessions on a machine
+		for p := range h.people {
+			for l := range p.logins {
+				d := Dropped{p.ID, l.conn.machine.id}
+				if _, known := may[d]; !known {
+					ok, lookUp := h.store.MayLogin(context.Background(), d.PersonID, d.MachineID)
+					err = errors.Join(err, lookUp)
+					may[d] = ok || lookUp != nil
+				}
+				if !may[d] {
+					closing = append(closing, h.endLogin(l, store.ReasonUngranted)...)
+					dropped = append(dropped, d)
+				}
+			}
+		}
+		return closing
+	})
+	return dropped, err
 }
 
 // DropPerson ends all sessions of a person, and their connections to hop.

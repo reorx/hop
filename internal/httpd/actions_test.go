@@ -131,13 +131,13 @@ func TestTheWebDoesWhatTheCommandLineDoes(t *testing.T) {
 				}
 				var r result
 				seen := last
-				for _, e := range must(h.ops.Events(h.ctx, store.EventFilter{})) {
+				for _, e := range must(h.ops.Events(h.ctx, h.alice, store.EventFilter{})) {
 					if e.ID > seen {
 						r.Events, last = append(r.Events, e), max(last, e.ID)
 					}
 				}
 				r.Machines = must(h.store.ListMachines(h.ctx, true))
-				for _, p := range must(h.ops.People(h.ctx)) {
+				for _, p := range must(h.ops.People(h.ctx, h.alice)) {
 					for _, k := range p.Keys {
 						r.People = append(r.People, p.Name+" "+k.PublicKey+" "+k.Comment)
 					}
@@ -228,7 +228,7 @@ func TestWhatDoesNotWork(t *testing.T) {
 		private := "-----BEGIN OPENSSH PRIVATE KEY-----\nc2VjcmV0c2VjcmV0\n-----END OPENSSH PRIVATE KEY-----"
 		machineKey := must(h.store.MachineByName(h.ctx, "act")).PublicKey
 
-		before := must(h.ops.Events(h.ctx, store.EventFilter{}))
+		before := must(h.ops.Events(h.ctx, h.alice, store.EventFilter{}))
 		for _, c := range []struct {
 			what   string
 			answer *httptest.ResponseRecorder
@@ -288,7 +288,7 @@ func TestWhatDoesNotWork(t *testing.T) {
 				t.Errorf("%s: %d fields are marked, but not as many explained", c.what, len(wrong))
 			}
 		}
-		if after := must(h.ops.Events(h.ctx, store.EventFilter{})); !reflect.DeepEqual(after, before) {
+		if after := must(h.ops.Events(h.ctx, h.alice, store.EventFilter{})); !reflect.DeepEqual(after, before) {
 			t.Errorf("something was recorded: %+v", after[:len(after)-len(before)])
 		}
 
@@ -360,7 +360,7 @@ func TestSetOnlyChangesWhatWasEdited(t *testing.T) {
 		if m := h.machine("m"); m.Group != "west" || m.Note != "one line" || ops.LastDay(*m.ExpiresAt) != "2027-01-31" {
 			t.Errorf("now %s, %s, %v", m.Group, m.Note, m.ExpiresAt)
 		}
-		if e := must(h.ops.Events(h.ctx, store.EventFilter{Limit: 1}))[0]; !reflect.DeepEqual(e.Detail, map[string]any{"note": "one line"}) {
+		if e := must(h.ops.Events(h.ctx, h.alice, store.EventFilter{Limit: 1}))[0]; !reflect.DeepEqual(e.Detail, map[string]any{"note": "one line"}) {
 			t.Errorf("recorded: %v", e.Detail)
 		}
 	})

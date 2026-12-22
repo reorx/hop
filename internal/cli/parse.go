@@ -12,15 +12,15 @@ import (
 // parsed is a command line taken apart, before anybody looks at the command.
 type parsed struct {
 	args  []string
-	flags map[string]string // without the dashes; "" for those without a value
+	flags map[string][]string // without the dashes, with every value; "" for those without one
 }
 
 func (p parsed) has(flag string) bool { _, ok := p.flags[flag]; return ok }
 
 // value is nil if the flag was not given.
 func (p parsed) value(flag string) *string {
-	if v, ok := p.flags[flag]; ok {
-		return &v
+	if v := p.flags[flag]; len(v) > 0 {
+		return &v[0]
 	}
 	return nil
 }
@@ -33,11 +33,12 @@ const (
 	allRest          // takes the rest of the line as it is
 )
 
-// Every flag means the same in all commands that have it, so a line can be taken
-// apart without knowing the command.
+// Every flag takes the same kind of value in all commands that have it, so a line
+// can be taken apart without knowing the command. Which flags can be repeated is up
+// to the command.
 var flagKinds = map[string]flagKind{
-	"all": alone, "json": alone, "qr": alone, "help": alone,
-	"group": oneWord, "until": oneWord, "user": oneWord, "since": oneWord,
+	"all": alone, "json": alone, "qr": alone, "help": alone, "admin": alone, "member": alone,
+	"group": oneWord, "until": oneWord, "user": oneWord, "since": oneWord, "machine": oneWord,
 	"note": allRest,
 }
 
@@ -52,7 +53,7 @@ func misuse(format string, args ...any) error { return &usageError{fmt.Sprintf(f
 // have no meaning here. After a mistake it goes on, because --json may still
 // follow, and returns the first one.
 func parse(line string) (parsed, error) {
-	p := parsed{flags: map[string]string{}}
+	p := parsed{flags: map[string][]string{}}
 	var first error
 	for {
 		line = strings.TrimLeftFunc(line, unicode.IsSpace)
@@ -100,10 +101,7 @@ func (p parsed) flag(word, rest string) (string, error) {
 	if kind == oneWord && value == "" {
 		return rest, misuse("--%s 后面要写%s", name, flagValues[name])
 	}
-	if p.has(name) && err == nil {
-		err = misuse("--%s 写了两次", name)
-	}
-	p.flags[name] = value
+	p.flags[name] = append(p.flags[name], value)
 	return rest, err
 }
 

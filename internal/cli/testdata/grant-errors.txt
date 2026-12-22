@@ -1,0 +1,46 @@
+$ ssh hop grant dave --group 学 校
+[stderr]
+多余的内容：校。每个分组前面都要写 --group，每台机器前面都要写 --machine
+查看用法：ssh hop help grant
+[exit 2]
+
+$ ssh hop grant dave --group 学效
+[stderr]
+没有叫 学效 的分组。现有的分组：学校、现场、码头
+机器的分组这样设：ssh hop set 机器 --group 组
+[exit 1]
+
+$ ssh hop grant dave --machine nobody
+[stderr]
+没有叫 nobody 的机器
+查看所有机器：ssh hop ls --all
+[exit 1]
+
+$ ssh hop grant dave --machine old-nas
+[stderr]
+old-nas 已经吊销了
+要重新接入，生成一条新的接入命令：ssh hop invite old-nas
+[exit 1]
+
+$ ssh hop grant nobody --machine lab-1
+[stderr]
+没有叫 nobody 的人
+查看所有人：ssh hop person ls
+[exit 1]
+
+$ ssh hop grant bob --machine lab-1
+[stderr]
+bob 是管理员，本来就能登录所有机器，不用开放
+[exit 1]
+
+$ ssh hop grant dave
+[stderr]
+没有写要开放什么，加上 --group 组 或 --machine 机器
+查看用法：ssh hop help grant
+[exit 2]
+
+$ ssh hop grant
+[stderr]
+缺少人名
+查看用法：ssh hop help grant
+[exit 2]

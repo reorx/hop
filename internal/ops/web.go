@@ -87,6 +87,7 @@ type WebSession struct {
 	ID       int64
 	PersonID int64
 	Person   string
+	Member   bool // and not an administrator, when this was looked up
 	Renewed  bool // the week until it ends has just begun again
 }
 
@@ -148,7 +149,14 @@ func (o *Ops) WebSession(ctx context.Context, token string, use bool) (WebSessio
 	if err != nil {
 		return WebSession{}, err
 	}
-	s := WebSession{ID: row.ID, PersonID: row.PersonID, Person: row.Person}
+	admin, err := o.IsAdmin(ctx, row.PersonID)
+	if errors.Is(err, ErrNotAllowed) { // removed just now
+		return WebSession{}, ErrNotLoggedIn
+	}
+	if err != nil {
+		return WebSession{}, err
+	}
+	s := WebSession{ID: row.ID, PersonID: row.PersonID, Person: row.Person, Member: !admin}
 	if use && now.Sub(row.LastUsedAt) >= webUseEvery {
 		s.Renewed = true
 		err = o.store.TouchWebSession(ctx, row.ID, now)

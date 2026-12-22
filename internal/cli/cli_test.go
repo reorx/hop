@@ -169,7 +169,7 @@ func TestGoldenManage(t *testing.T) {
 		s.say("kick vendor-b")
 		s.golden("kick")
 
-		a := must(s.ops.Machine(s.ctx, "vendor-a"))
+		a := must(s.ops.Machine(s.ctx, s.alice, "vendor-a"))
 		s.connect(a, hub.StateOnline, nil, hub.Login{Person: "alice"}, hub.Login{Person: "bob"})
 		s.invite("vendor-c", ops.InviteOptions{})
 		for _, name := range []string{"vendor-a", "vendor-b", "vendor-c", "ctrl-0", "ctrl-1", "ctrl-1", "nobody"} {
@@ -234,7 +234,7 @@ func TestGoldenPeopleAndKeys(t *testing.T) {
 		s.say("known-hosts")
 		s.golden("known-hosts")
 
-		a := must(s.ops.Machine(s.ctx, "vendor-a"))
+		a := must(s.ops.Machine(s.ctx, s.alice, "vendor-a"))
 		bob := s.person("bob.li", 106, "")
 		s.connect(a, hub.StateOnline, nil, hub.Login{PersonID: bob, Person: "bob.li"})
 		s.say("person rm bob.li")
@@ -371,7 +371,7 @@ func TestPrivateKeysAreNotRepeated(t *testing.T) {
 				t.Errorf("%.30q does not say what is wrong: %s", c.line, errOut)
 			}
 		}
-		if people := must(s.ops.People(s.ctx)); len(people) != 1 {
+		if people := must(s.ops.People(s.ctx, s.alice)); len(people) != 1 {
 			t.Errorf("people: %+v", people)
 		}
 	})
@@ -484,7 +484,7 @@ func TestAnyLine(t *testing.T) {
 		for i := range 4000 {
 			line := randomLine(random)
 			if i%2 == 0 { // get past the name of the command more often
-				start := []string{"ls ", "show ", "log ", "set ", "confirm ", "check ", "kick ", "refuse ", "revoke ", "invite ", "person rm ", "person add "}
+				start := []string{"ls ", "show ", "log ", "set ", "confirm ", "check ", "kick ", "refuse ", "revoke ", "invite ", "person rm ", "person add ", "person set ", "grant ", "ungrant ", "keys "}
 				name := []string{"vendor-a", "vendor-b", "ctrl-0", "nobody", "bob", "alice"}
 				line = start[random.IntN(len(start))] + name[random.IntN(len(name))] + " " + line[:len(line)*random.IntN(2)]
 			}
@@ -540,7 +540,7 @@ func TestOrderDoesNotChangeTheResult(t *testing.T) {
 			if code, _, errOut := s.run(line, ""); code != ExitOK {
 				t.Fatalf("%s: %s", line, errOut)
 			}
-			m := must(s.ops.Machine(s.ctx, "a"))
+			m := must(s.ops.Machine(s.ctx, s.alice, "a"))
 			m.ID = 0
 			if i == 0 {
 				first = m

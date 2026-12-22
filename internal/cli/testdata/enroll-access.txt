@@ -1,0 +1,25 @@
+$ ssh hop invite cam-1 --group 现场
+请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
+
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
+
+执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
+
+  ssh hop confirm cam-1 核对码
+
+名字      cam-1
+登录用户  root
+到期      一直有效
+分组      现场
+接入后能登录的人：alice、bob（管理员），carol（开放了分组 现场）。
+
+$ ssh hop confirm cam-1 7DQ3-V85H-6NXX-84M4
+核对通过，已放行 cam-1。约 10 秒后它会自动连上，之后就能登录：
+
+  ssh cam-1.hop
+
+先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
+
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+能登录 cam-1 的人：alice、bob（管理员），carol（开放了分组 现场）。

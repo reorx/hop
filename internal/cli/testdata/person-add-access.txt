@@ -1,0 +1,60 @@
+$ ssh hop person add erin --admin < erin.pub
+已加入管理员 erin：ssh-ed25519 SHA256:mMPyKWoIsWC7q+soTyAD7CkbjXnZZ1lWkenrZdxi1pk erin@home
+erin 现在能登录所有机器，也能管理 hop。
+
+机器上还要有 erin 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys erin) && for m in root@ctrl-0.hop root@ctrl-1.hop root@dock-1.hop root@dock-2.hop ubuntu@lab-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1、dock-2 现在登录不了，等能登录了再执行一次。
+以后接入的机器会自动装上，不用再执行。
+
+$ ssh hop person add frank --group 现场 --group 码头 --machine lab-1 < frank.pub
+已加入成员 frank：ssh-ed25519 SHA256:tCd+UZNpUcudb/aaXes2n1UisnByQQ6/38IGYwLhE88 frank@home
+frank 现在能以 root 登录 ctrl-0、ctrl-1、dock-1、dock-2，以 ubuntu 登录 lab-1。
+
+机器上还要有 frank 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys frank) && for m in root@ctrl-0.hop root@ctrl-1.hop root@dock-1.hop root@dock-2.hop ubuntu@lab-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1、dock-2 现在登录不了，等能登录了再执行一次。
+以后接入到 现场、码头 的机器会自动装上，不用再执行。
+
+$ ssh hop person add carol < carol2.pub
+已给 carol 加上一把公钥：ssh-ed25519 SHA256:egbpXKcmXIW/BjtlvpeC4uwOfQiCpqG2w5W9+kKXma4 carol@work
+carol 现在能以 root 登录 2 台机器：ctrl-0、ctrl-1。
+
+机器上还要有这把公钥，才能用它登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys carol) && for m in root@ctrl-0.hop root@ctrl-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1 现在登录不了，等能登录了再执行一次。
+以后接入到 现场 的机器会自动装上，不用再执行。
+
+$ ssh hop person add carol --group 码头 < carol3.pub
+[stderr]
+已经有叫 carol 的人，没有加公钥，也没有改权限
+只加公钥：ssh hop person add carol < 公钥文件.pub
+要开放：ssh hop grant carol --group 组
+[exit 1]
+
+$ ssh hop person add grace --admin --group 码头 < grace.pub
+[stderr]
+管理员能登录所有机器，不用再写 --group 和 --machine
+查看用法：ssh hop help person add
+[exit 2]
+
+$ ssh hop person add grace --group 学校 < grace.pub
+[stderr]
+没有叫 学校 的分组。现有的分组：现场、码头
+机器的分组这样设：ssh hop set 机器 --group 组
+[exit 1]

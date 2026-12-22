@@ -25,19 +25,19 @@ func TestWhoGetsIn(t *testing.T) {
 		ctx, now := context.Background(), time.Now()
 		add := func(name string) ssh.Signer {
 			key := newSigner()
-			must(w.store.AddPerson(ctx, name, key.PublicKey(), "", 0, now))
+			made(w.store.AddPerson(ctx, name, key.PublicKey(), "", anAdmin, 0, now))
 			return key
 		}
 		alice, removed := add("alice"), add("removed")
-		check(t, w.store.RemovePerson(ctx, must(w.store.PersonByName(ctx, "removed")).ID, 0, now))
+		must(w.store.RemovePerson(ctx, must(w.store.PersonByName(ctx, "removed")).ID, 0, now))
 
 		_, active := w.newMachine("active")
 		m, revoked := w.newMachine("revoked")
-		check(t, w.store.Revoke(ctx, m.ID, 0, now))
+		must(w.store.Revoke(ctx, m.ID, 0, now))
 		m, expired := w.newMachine("expired")
-		check(t, w.store.UpdateMachine(ctx, m.ID, store.MachineUpdate{ExpiresAt: &now}, 0, now))
+		must(w.store.UpdateMachine(ctx, m.ID, store.MachineUpdate{ExpiresAt: &now}, 0, now))
 		pending := newSigner()
-		must(w.store.Invite(ctx, store.Invitation{Name: "pending", LoginUser: "root", CodeHash: "p", CodeExpiresAt: now.Add(time.Hour)}, 0, now))
+		made(w.store.Invite(ctx, store.Invitation{Name: "pending", LoginUser: "root", CodeHash: "p", CodeExpiresAt: now.Add(time.Hour)}, 0, now))
 		must(w.store.Enroll(ctx, store.Enrollment{CodeHash: "p", Key: pending.PublicKey()}, now))
 
 		cert := &ssh.Certificate{Key: alice.PublicKey(), CertType: ssh.UserCert, ValidPrincipals: []string{"whoever"}, ValidBefore: ssh.CertTimeInfinity}
@@ -81,7 +81,7 @@ func TestWhoGetsIn(t *testing.T) {
 func TestManyKeysAreTried(t *testing.T) {
 	inWorld(t, func(w *world) {
 		key := newSigner()
-		must(w.store.AddPerson(context.Background(), "alice", key.PublicKey(), "", 0, time.Now()))
+		made(w.store.AddPerson(context.Background(), "alice", key.PublicKey(), "", anAdmin, 0, time.Now()))
 		var keys []ssh.Signer
 		for range 9 {
 			keys = append(keys, newSigner())
@@ -102,7 +102,7 @@ func (c cannotSign) Sign(io.Reader, []byte) (*ssh.Signature, error) {
 func TestOfferingAKeyIsNotUsingIt(t *testing.T) {
 	inWorld(t, func(w *world) {
 		ctx, key := context.Background(), newSigner()
-		must(w.store.AddPerson(ctx, "alice", key.PublicKey(), "", 0, time.Now()))
+		made(w.store.AddPerson(ctx, "alice", key.PublicKey(), "", anAdmin, 0, time.Now()))
 		lastUsed := func() *time.Time { return must(w.store.PersonByName(ctx, "alice")).Keys[0].LastUsedAt }
 
 		if _, _, err := w.dial("192.0.2.1", "whoever", cannotSign{key.PublicKey()}); err == nil {
@@ -245,13 +245,13 @@ func TestReasonsForNotReachingAMachine(t *testing.T) {
 		ctx, now := context.Background(), time.Now()
 		client, _ := w.newPerson("alice")
 
-		must(w.store.Invite(ctx, store.Invitation{Name: "invited", LoginUser: "root", CodeHash: "i", CodeExpiresAt: now.Add(time.Hour)}, 0, now))
-		must(w.store.Invite(ctx, store.Invitation{Name: "pending", LoginUser: "root", CodeHash: "p", CodeExpiresAt: now.Add(time.Hour)}, 0, now))
+		made(w.store.Invite(ctx, store.Invitation{Name: "invited", LoginUser: "root", CodeHash: "i", CodeExpiresAt: now.Add(time.Hour)}, 0, now))
+		made(w.store.Invite(ctx, store.Invitation{Name: "pending", LoginUser: "root", CodeHash: "p", CodeExpiresAt: now.Add(time.Hour)}, 0, now))
 		must(w.store.Enroll(ctx, store.Enrollment{CodeHash: "p", Key: newSigner().PublicKey()}, now))
 		revoked, _ := w.newMachine("revoked")
-		check(t, w.store.Revoke(ctx, revoked.ID, 0, now))
+		must(w.store.Revoke(ctx, revoked.ID, 0, now))
 		expired, _ := w.newMachine("expired")
-		check(t, w.store.UpdateMachine(ctx, expired.ID, store.MachineUpdate{ExpiresAt: &now}, 0, now))
+		must(w.store.UpdateMachine(ctx, expired.ID, store.MachineUpdate{ExpiresAt: &now}, 0, now))
 		w.newMachine("never")
 		confirmed := now.Local().Format("2006-01-02 15:04")
 		gone := w.online("gone")
@@ -473,7 +473,7 @@ func TestRemovedPersonIsDisconnected(t *testing.T) {
 		a, b := must(open(alice, "vendor-a", 22)), must(open(bob, "vendor-a", 22))
 		ctx := context.Background()
 		id := must(w.store.PersonByName(ctx, "alice")).ID
-		check(t, w.store.RemovePerson(ctx, id, 0, time.Now()))
+		must(w.store.RemovePerson(ctx, id, 0, time.Now()))
 		start := time.Now()
 		w.hub.DropPerson(id)
 		io.ReadAll(a)
@@ -564,7 +564,7 @@ func TestSourcesAreNetworksInIPv6(t *testing.T) {
 func TestPlaceIsFreeAfterTheHandshake(t *testing.T) {
 	inWorld(t, func(w *world) {
 		key := newSigner()
-		must(w.store.AddPerson(context.Background(), "alice", key.PublicKey(), "", 0, time.Now()))
+		made(w.store.AddPerson(context.Background(), "alice", key.PublicKey(), "", anAdmin, 0, time.Now()))
 		for i := range 30 {
 			signer := key
 			if i%3 == 0 {

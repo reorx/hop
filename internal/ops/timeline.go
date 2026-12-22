@@ -30,7 +30,10 @@ const (
 // Timeline tells what each machine did from one time to another, which is now or
 // earlier. The segments of a machine follow each other without gaps, and two in
 // a row are never in the same state.
-func (o *Ops) Timeline(ctx context.Context, machineIDs []int64, from, to time.Time) (map[int64][]Segment, error) {
+func (o *Ops) Timeline(ctx context.Context, by int64, machineIDs []int64, from, to time.Time) (map[int64][]Segment, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return nil, err
+	}
 	histories, err := o.store.Histories(ctx, machineIDs, from)
 	if err != nil {
 		return nil, err

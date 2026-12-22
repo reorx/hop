@@ -38,25 +38,29 @@ func newSite(c Config) (*site, error) {
 }
 
 // page answers a request of somebody who is logged in. Every page and every
-// action gets the person from here.
-type page func(w http.ResponseWriter, r *http.Request, who ops.WebSession)
+// action gets the person from here. Unless it is marked for members, only
+// administrators can use it.
+type page struct {
+	answer func(w http.ResponseWriter, r *http.Request, who ops.WebSession)
+	member bool
+}
 
 // pages are the addresses behind the gate. What does not need a login is in
 // handler.
 func (s *site) pages() map[string]page {
 	return map[string]page{
-		"GET /{$}":                s.home,
-		"GET /m/{name}":           s.machine,
-		"GET /new":                s.newMachine,
-		"GET /people":             s.people,
-		"GET /people/new":         s.newPerson,
-		"GET /log":                s.log,
-		"POST /new":               s.invite,
-		"POST /m/{name}/{action}": s.act,
-		"POST /people/add":        s.addPerson,
-		"POST /people/remove":     s.removePerson,
-		"POST /logout":            s.logOut,
-		"/":                       s.notFound,
+		"GET /{$}":                {answer: s.home, member: true},
+		"GET /m/{name}":           {answer: s.machine, member: true},
+		"GET /new":                {answer: s.newMachine},
+		"GET /people":             {answer: s.people},
+		"GET /people/new":         {answer: s.newPerson},
+		"GET /log":                {answer: s.log},
+		"POST /new":               {answer: s.invite},
+		"POST /m/{name}/{action}": {answer: s.act, member: true}, // each action says who can use it
+		"POST /people/add":        {answer: s.addPerson},
+		"POST /people/remove":     {answer: s.removePerson},
+		"POST /logout":            {answer: s.logOut, member: true},
+		"/":                       {answer: s.notFound, member: true},
 	}
 }
 
@@ -76,17 +80,7 @@ func (s *site) handler() http.Handler {
 	open.Handle("GET /login", guarded(http.HandlerFunc(s.loginPage)))
 	open.Handle("POST /login", guarded(s.sameOrigin(http.HandlerFunc(s.logIn))))
 
-	inside := http.NewServeMux()
-	for pattern, answer := range s.pages() {
-		inside.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			who := r.Context().Value(whoKey{}).(ops.WebSession)
-			if r.Method == http.MethodPost { // is finished and recorded even if the browser goes away
-				r = r.WithContext(context.WithoutCancel(r.Context()))
-			}
-			answer(w, r, who)
-		})
-	}
-	behind := guarded(s.sameOrigin(s.requireLogin(inside)))
+	behind := guarded(s.sameOrigin(s.requireLogin(s.inside(s.pages()))))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := open.Handler(r); pattern != "" {
 			open.ServeHTTP(w, r)
@@ -94,6 +88,25 @@ func (s *site) handler() http.Handler {
 		}
 		behind.ServeHTTP(w, r)
 	})
+}
+
+// inside serves pages to those who are logged in.
+func (s *site) inside(pages map[string]page) http.Handler {
+	mux := http.NewServeMux()
+	for pattern, p := range pages {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			who := r.Context().Value(whoKey{}).(ops.WebSession)
+			if who.Member && !p.member {
+				s.forbidden(w, r, who)
+				return
+			}
+			if r.Method == http.MethodPost { // is finished and recorded even if the browser goes away
+				r = r.WithContext(context.WithoutCancel(r.Context()))
+			}
+			p.answer(w, r, who)
+		})
+	}
+	return mux
 }
 
 // guarded sets what every answer of the pages has in common.

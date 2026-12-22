@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +128,132 @@ func TestVMFromInviteToUninstall(t *testing.T) {
 	}
 }
 
+// The keys on a machine are those of the people who may log in to it: when it
+// enrolls, after a repair, and after running the commands that hop shows, word for
+// word, on this computer.
+func TestVMKeysFollowAccess(t *testing.T) {
+	w := newVMWorld(t)
+	owner := newKey(t, w.path("theirs")).line() + " their own key"
+	w.mustRoot("mkdir -p -m 700 /root/.ssh; (umask 077; touch /root/.ssh/authorized_keys); cp -p /root/.ssh/authorized_keys /tmp/keys; echo '" + owner + "' >/root/.ssh/authorized_keys")
+	t.Cleanup(func() { w.mustRoot("cat /tmp/keys >/root/.ssh/authorized_keys; rm /tmp/keys") })
+	want := func(when string, people ...string) {
+		t.Helper()
+		lines := strings.Split(strings.TrimSpace(w.mustRoot("grep -v '^$' /root/.ssh/authorized_keys")), "\n")
+		var got []string
+		for _, line := range lines[1:] {
+			got = append(got, line[strings.LastIndex(line, " hop:")+len(" hop:"):])
+		}
+		slices.Sort(got)
+		if lines[0] != owner || !slices.Equal(got, people) {
+			t.Errorf("%s: %q, want the key of the machine's owner and %q", when, lines, people)
+		}
+	}
+	alice := w.alice
+	hop := func(line string) string {
+		t.Helper()
+		return alice.run("hop", line).want(t, 0, "").stdout
+	}
+
+	// Before it enrolls, its group is there already.
+	invite := w.inviteCommand("vendor-b", "--group", "site")
+	hop("invite vendor-z --group other")
+	carol, dave, erin := alice.adds("carol", "--group", "site"), alice.adds("dave"), alice.adds("erin", "--admin")
+	code := w.enroll(invite)
+	want("enrolled", "alice", "carol", "erin")
+	hop("confirm vendor-b " + code)
+	w.waitReachable("vendor-b")
+	for line := range strings.Lines(alice.run("hop", "known-hosts").stdout) {
+		w.knowHost(strings.TrimSpace(line))
+	}
+	const login = "root@vendor-b.hop"
+	carol.run(login, "id -un").want(t, 0, "root")
+	erin.run(login, "id -un").want(t, 0, "root")
+	dave.run(login, "true").wantRefused(t, "dave", "vendor-b"+noAccess)
+
+	pid := w.pid()
+	hop("ungrant carol --group site")
+	want("before the repair", "alice", "carol", "erin")
+	r := w.root(w.script())
+	contains(t, "repairing", r, "从用户 root 的登录公钥里删掉了：carol")
+	want("repaired", "alice", "erin")
+	if r := w.root(w.script()); r.code != 0 || r.stdout != "没有需要修复的，什么都没改。\n" || w.pid() != pid {
+		t.Errorf("repairing again: %+v", r)
+	}
+
+	// What hop says to run is run by the shells of people, each twice.
+	paste := func(line string, commands int) {
+		t.Helper()
+		out := hop(line)
+		found := keyCommand.FindAllString(out, -1)
+		if len(found) != commands {
+			t.Fatalf("%s: %d commands, want %d\n%s", line, len(found), commands, out)
+		}
+		for i, command := range found {
+			for _, shell := range []string{"bash", "zsh"} {
+				said := runProgramFor(t, vmPatience, "", "env", "PATH="+w.sshFor(alice)+":"+os.Getenv("PATH"), shell, "-c", command)
+				if done := said.stdout == login+" 已装好\n" || said.stdout == login+" 已删除\n"; !done || said.stderr != "" {
+					t.Errorf("%s: command %d in %s: %+v", line, i, shell, said)
+				}
+			}
+		}
+	}
+	paste("grant dave --machine vendor-b", 1)
+	want("granted a machine", "alice", "dave", "erin")
+	dave.run(login, "id -un").want(t, 0, "root")
+
+	// kb/docs/deploy.md tells how to let a key in through hop only.
+	w.mustRoot(`sed -i 's/^\(ssh-ed25519 .* hop:dave\)$/from="127.0.0.1" \1/' /root/.ssh/authorized_keys; grep -q '^from="127.0.0.1" .* hop:dave$' /root/.ssh/authorized_keys`)
+	dave.run(login, "id -un").want(t, 0, "root")
+	paste("grant dave --machine vendor-b", 1)
+	w.mustRoot(w.script())
+	if got := strings.TrimSpace(w.mustRoot("grep -c ' hop:dave$' /root/.ssh/authorized_keys; grep -c '^from=' /root/.ssh/authorized_keys")); got != "1\n1" {
+		t.Errorf("the restricted key: %q", got)
+	}
+	frank, heidi := w.stranger("frank"), w.stranger("heidi")
+	add := func(p *person, options string) {
+		t.Helper()
+		// Like hop, but with the key that ssh would read from the file.
+		out := alice.runWith(p.key.line(), "hop", "person add "+p.name+" "+options).want(t, 0, "已加入").stdout
+		for _, command := range keyCommand.FindAllString(out, -1) {
+			runProgramFor(t, vmPatience, "", "env", "PATH="+w.sshFor(alice)+":"+os.Getenv("PATH"), "sh", "-c", command).want(t, 0, "已装好")
+		}
+	}
+	add(frank, "--group site")
+	add(heidi, "--group other")
+	want("added with a group", "alice", "dave", "erin", "frank")
+	frank.run(login, "id -un").want(t, 0, "root")
+
+	paste("set vendor-b --group other", 2)
+	want("in another group", "alice", "dave", "erin", "heidi")
+	heidi.run(login, "id -un").want(t, 0, "root")
+	frank.run(login, "true").wantRefused(t, "frank", "vendor-b"+noAccess)
+	paste("person set erin --member", 1)
+	want("made a member", "alice", "dave", "heidi")
+	paste("person set erin --admin", 1)
+	want("made an administrator", "alice", "dave", "erin", "heidi")
+	paste("ungrant dave --all", 1)
+	want("taken away", "alice", "erin", "heidi")
+	paste("person rm heidi", 1)
+	want("removed", "alice", "erin")
+	if r := w.root(w.script()); r.code != 0 || r.stdout != "没有需要修复的，什么都没改。\n" || w.pid() != pid {
+		t.Errorf("there is something to repair after all this: %+v", r)
+	}
+}
+
+// keyCommand is a command in the output of hop that is meant to be run on one's
+// own computer.
+var keyCommand = regexp.MustCompile(`(?m)^  (pub=.*|for m in .*)\n(    .*\n)+  done$`)
+
+// sshFor is a directory with an ssh that has the configuration of p, which people
+// have in their home.
+func (w *vmWorld) sshFor(p *person) string {
+	w.Helper()
+	dir := w.path("bin-" + p.name)
+	check(w.T, os.MkdirAll(dir, 0o700))
+	check(w.T, os.WriteFile(dir+"/ssh", fmt.Appendf(nil, "#!/bin/sh\nexec /usr/bin/ssh -F '%s' \"$@\"\n", p.conf), 0o700))
+	return dir
+}
+
 func (w *vmWorld) wantFilesToTravel(to string) {
 	w.Helper()
 	content := make([]byte, 3<<20)
@@ -220,7 +348,7 @@ func TestVMFailuresLeaveNothing(t *testing.T) {
 	invitation := func(name, user string, expires time.Time) string {
 		code := names.NewInviteCode()
 		w.withStore(func(s *store.Store) {
-			must(s.Invite(ctx, store.Invitation{Name: name, LoginUser: user, CodeHash: must(names.HashInviteCode(code)), CodeExpiresAt: expires}, 0, time.Now()))
+			made(s.Invite(ctx, store.Invitation{Name: name, LoginUser: user, CodeHash: must(names.HashInviteCode(code)), CodeExpiresAt: expires}, 0, time.Now()))
 		})
 		return code
 	}

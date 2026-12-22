@@ -83,7 +83,7 @@ func TestWebLinkWorksOnceForFiveMinutes(t *testing.T) {
 
 func TestOnlyTheLatestWebLinksWork(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
-		bob := must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")))).Person.ID
+		bob := must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")), asAdmin)).Person.ID
 		bobs := w.link(bob)
 		var codes []string
 		for range 7 {
@@ -132,7 +132,7 @@ func TestWebSessionEndsAfterAWeekWithoutUse(t *testing.T) {
 
 func TestLoggingOut(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
-		bob := must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")))).Person.ID
+		bob := must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")), asAdmin)).Person.ID
 		laptop, phone, desktop, bobs := w.logIn(w.alice), w.logIn(w.alice), w.logIn(w.alice), w.logIn(bob)
 		end := func(token string, all bool) {
 			t.Helper()
@@ -151,7 +151,7 @@ func TestLoggingOut(t *testing.T) {
 func TestRemovingAPersonEndsTheirWebAccess(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
 		add := func() int64 {
-			return must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")))).Person.ID
+			return must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")), asAdmin)).Person.ID
 		}
 		bob := add()
 		token, unused, alices := w.logIn(bob), w.link(bob), w.logIn(w.alice)

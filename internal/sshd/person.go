@@ -48,7 +48,7 @@ func (s *Server) connect(ctx context.Context, p *hub.PersonConn, c ssh.NewChanne
 		reject(c, ssh.ConnectionFailed, "malformed request")
 		return
 	}
-	m, err := s.lookUp(ctx, to.Host)
+	m, err := s.lookUp(ctx, p.ID, to.Host)
 	if err == nil && to.Port != sshPort {
 		err = notReachable("only port 22 is available, use ssh -L for other ports")
 	}
@@ -66,7 +66,7 @@ func (s *Server) connect(ctx context.Context, p *hub.PersonConn, c ssh.NewChanne
 		})
 	}
 	if err != nil && !errors.Is(err, errPersonLeft) {
-		reject(c, ssh.ConnectionFailed, s.explain(ctx, m, err))
+		reject(c, ssh.ConnectionFailed, s.explain(ctx, p.ID, m, err))
 	}
 }
 
@@ -78,19 +78,31 @@ type notReachable string
 
 func (r notReachable) Error() string { return string(r) }
 
-func (s *Server) lookUp(ctx context.Context, host string) (store.Machine, error) {
+// lookUp finds a machine for a person. It comes before every other check, so that
+// a member gets the same answer about a machine that is not there and one that is
+// not for them, whatever state it is in and whichever port they ask for.
+func (s *Server) lookUp(ctx context.Context, personID int64, host string) (store.Machine, error) {
 	name, err := names.ParseHost(host)
 	if err != nil {
 		if name = printable(host); name == "" || len(name) != len(host) || len(name) > 100 {
 			name = "that"
 		}
-		return store.Machine{}, notReachable(name + " is not a known machine")
+		return store.Machine{}, s.unknown(ctx, personID, name)
 	}
-	m, err := s.Store.MachineByName(ctx, name)
+	m, err := s.Store.MachineFor(ctx, personID, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return m, notReachable(name + " is not a known machine")
+		return m, s.unknown(ctx, personID, name)
 	}
 	return m, err
+}
+
+// unknown tells an administrator that a machine does not exist. A member does not
+// get to know whether it does.
+func (s *Server) unknown(ctx context.Context, personID int64, name string) error {
+	if err := s.Store.RequireAdmin(ctx, personID); err != nil {
+		return notReachable(name + " is not a known machine, or you have no access to it")
+	}
+	return notReachable(name + " is not a known machine")
 }
 
 func (s *Server) whyNotActive(m store.Machine) error {
@@ -106,8 +118,14 @@ func (s *Server) whyNotActive(m store.Machine) error {
 }
 
 // explain turns an error into what ssh shows to the person. ssh garbles anything
-// but ASCII there, so these are in English.
-func (s *Server) explain(ctx context.Context, m store.Machine, err error) string {
+// but ASCII there, so these are in English. Whoever lost access to the machine in
+// the meantime does not get to know more about it than anybody else.
+func (s *Server) explain(ctx context.Context, personID int64, m store.Machine, err error) string {
+	if m.ID != 0 && !errors.Is(err, hub.ErrNotAllowed) && !errors.Is(err, hub.ErrStopped) {
+		if _, lost := s.lookUp(ctx, personID, m.Name); lost != nil {
+			err = lost
+		}
+	}
 	var reason notReachable
 	var refused *hub.RefusedError
 	switch {
@@ -123,6 +141,8 @@ func (s *Server) explain(ctx context.Context, m store.Machine, err error) string
 		return s.explainOffline(ctx, m)
 	case errors.Is(err, hub.ErrStopped):
 		return "hop is restarting, try again in a moment"
+	case errors.Is(err, hub.ErrNoAccess): // but it has just been granted again
+		return "try again in a moment"
 	case errors.Is(err, hub.ErrNotAllowed):
 		return "you are no longer allowed to use hop"
 	}

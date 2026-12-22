@@ -23,7 +23,7 @@ tags:
 ssh-keygen -t ed25519
 ```
 
-把 `~/.ssh/id_ed25519.pub` 发给管理 hop 的人，请他加上你。只发 `.pub` 结尾的文件，另一个是私钥，不要给任何人。同时向他要 **hop 的主机密钥指纹**，形如 `SHA256:…`，第 3 步要用。
+把 `~/.ssh/id_ed25519.pub` 发给 hop 的管理员，请他加上你，并给你开放要用的机器。只发 `.pub` 结尾的文件，另一个是私钥，不要给任何人。同时向他要 **hop 的主机密钥指纹**，形如 `SHA256:…`，第 3 步要用。
 
 ### 2. 写好 ssh 配置
 
@@ -59,9 +59,12 @@ ED25519 key fingerprint is SHA256:Hb6t5ic9gLkAE7zGzzLysIxNbroZ8K8yWfgUkZNbyEE.
 Are you sure you want to continue connecting (yes/no/[fingerprint])?
 ```
 
-**把第 1 步拿到的指纹粘贴进去，按回车**，ssh 会替你比对，一样才继续。不一样就停下，告诉管理 hop 的人：你连到的可能不是真的 hop。
+**把第 1 步拿到的指纹粘贴进去，按回车**，ssh 会替你比对，一样才继续。不一样就停下，告诉管理员：你连到的可能不是真的 hop。
 
-通过之后会列出所有机器，说明你已经能用 hop 了。显示 `Permission denied (publickey)`，是你的公钥还没有加上。
+通过之后会列出你能登录的机器，说明你已经能用 hop 了。
+
+- 显示“还没有开放给你的机器”：你已经加入了，请管理员给你开放。
+- 显示 `Permission denied (publickey)`：你的公钥还没有加上。
 
 ### 4. 取回机器的主机密钥
 
@@ -69,7 +72,7 @@ Are you sure you want to continue connecting (yes/no/[fingerprint])?
 ssh hop known-hosts > ~/.ssh/known_hosts.hop
 ```
 
-机器接入时，管理的人已经核对过它的身份，hop 记下了它的主机密钥。取回来之后，第一次登录任何一台机器都不用再逐个确认。以后有新机器接入，再执行一次。
+机器接入时，管理员已经核对过它的身份，hop 记下了它的主机密钥。取回来之后，第一次登录这些机器都不用再逐个确认。里面只有你能登录的机器，以后又开放了别的，再执行一次。
 
 ### 5. 登录
 
@@ -81,7 +84,7 @@ ssh vendor-a.hop
 
 `ssh hop ls` 里“登录用户”不是 root 的机器，要写上用户名，例如 `ssh ubuntu@vendor-a.hop`。
 
-提示 `Permission denied`，而别的机器能登录，说明这台机器上还没有你的公钥：它在你加入之前就接入了。请管理 hop 的人执行 `ssh hop person add` 时给出的补装命令，或者请对方在机器上重新执行一次安装脚本。
+提示 `Permission denied`，而别的机器能登录，说明这台机器上还没有你的公钥：它在开放给你之前就接入了。请管理员补装，命令在 `ssh hop grant` 的输出里，也在网页上这台机器的页面里；或者请能操作机器的人重新执行一次安装脚本。
 
 ### 6. 打开网页
 
@@ -106,7 +109,7 @@ ssh hop web
 @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 ```
 
-先问清楚机器是不是重装过。确实重装过，由管理 hop 的人重新接入它：
+先问清楚机器是不是重装过。确实重装过，由管理员重新接入它：
 
 ```sh
 ssh hop show vendor-a
@@ -114,9 +117,9 @@ ssh hop revoke vendor-a
 ssh hop invite vendor-a
 ```
 
-第一条显示它原来的登录用户、到期日、分组和备注，设过的要在 `invite` 时重新写上，写法见 `ssh hop help invite`。然后请对方在机器上执行得到的命令，再按提示核对、放行。
+第一条显示它原来的登录用户、到期日、分组和备注，设过的要在 `invite` 时重新写上，写法见 `ssh hop help invite`。然后请对方在机器上执行得到的命令，再按提示核对、放行。按分组开放给成员的不用管；单独开放过这一台的，`revoke` 的输出里写着是谁，要用 `ssh hop grant` 再开放一次。
 
-重新接入之后，**每个人**都更新一次自己电脑上的记录：
+重新接入之后，**每个能登录它的人**都更新一次自己电脑上的记录：
 
 ```sh
 ssh hop known-hosts > ~/.ssh/known_hosts.hop
@@ -129,7 +132,7 @@ ssh-keygen -R vendor-a.hop
 
 ## 换电脑，或者再加一台电脑
 
-在新电脑上从第 1 步做起，生成新的密钥，不要复制旧的私钥。把新的公钥发给管理 hop 的人，请他用同一个名字再加一次，两把会同时有效。旧电脑丢了或不再使用，也告诉他：现在只能先移除你，再把还在用的公钥加回来。
+在新电脑上从第 1 步做起，生成新的密钥，不要复制旧的私钥。把新的公钥发给管理员，请他用同一个名字再加一次，两把会同时有效。旧电脑丢了或不再使用，也告诉他：现在只能先移除你，再把还在用的公钥加回来，原来开放给你的机器也要重新开放。
 
 ## 登录不上时
 
@@ -139,7 +142,8 @@ ssh-keygen -R vendor-a.hop
 | `vendor-a is connected but its sshd is not responding` | 机器在线，它的登录服务停了，要请能接触到机器的人启动 sshd |
 | `vendor-a's sshd refused the connection: …` | 短时间内登录失败太多次，机器暂时拒绝所有登录，最长等 10 分钟 |
 | `vendor-a is waiting for confirmation` | 对方执行了接入命令，还没有核对放行 |
-| `vendor-x is not a known machine` | 名字写错了，或者没有接入。用 `ssh hop ls` 查看 |
+| `vendor-x is not a known machine, or you have no access to it` | 名字写错了，或者没有开放给你。用 `ssh hop ls` 查看你能登录的机器，里面没有就请管理员开放 |
+| `vendor-x is not a known machine` | 你是管理员，这台机器没有接入，或者名字写错了 |
 
 `ssh hop show vendor-a` 会说明原因和下一步怎么做。
 

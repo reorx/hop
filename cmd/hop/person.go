@@ -16,12 +16,13 @@ import (
 )
 
 func init() {
-	register(command{name: "person", summary: "加第一个能登录的人：hop person add 名字 --key-file 文件", run: runPerson})
+	register(command{name: "person", summary: "加一个管理员：hop person add 名字 --key-file 文件", run: runPerson})
 }
 
-const personAbout = `加一个能登录的人，或者给已有的人加一把公钥。hop 正在运行时也能执行。
+const personAbout = `加一个管理员，或者给已有的人加一把公钥。hop 正在运行时也能执行。
 部署时用它加第一个人，之后就能在自己的电脑上用 ssh hop person 管理。
-加进来的人能登录和管理所有机器，只加完全信任的人。`
+管理员能登录所有机器，也能接入、吊销机器和增减人员，只加完全信任的人。
+给已有的人加公钥时，原来是成员的仍然是成员。`
 
 // runPerson only has add. The rest is for ssh hop, where it is known who asks.
 func runPerson(ctx context.Context, args []string, out io.Writer) error {
@@ -66,7 +67,11 @@ func addPerson(ctx context.Context, dir dataDir, name, keyFile string) (ops.Adde
 		return ops.AddedPerson{}, err
 	}
 	defer s.Close()
-	return ops.New(s, elsewhere{}, "").AddPerson(ctx, 0, name, key)
+	edit := ops.AccessEdit{Role: store.RoleAdmin}
+	if _, err := s.PersonByName(ctx, name); err == nil { // only gets another key
+		edit = ops.AccessEdit{}
+	}
+	return ops.New(s, elsewhere{}, "").AddPerson(ctx, 0, name, key, edit)
 }
 
 // elsewhere stands in for the hub, which is in the process of hop serve. Whether a

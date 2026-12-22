@@ -136,7 +136,7 @@ func TestReopenKeepsData(t *testing.T) {
 	// The name has characters that mean something in a SQLite URI.
 	path := filepath.Join(t.TempDir(), "a b?mode=ro#%41&c.db")
 	s := must(Create(path))
-	m := must(s.Invite(t.Context(), invite("vendor-a"), 0, t0))
+	m := made(s.Invite(t.Context(), invite("vendor-a"), 0, t0))
 	check(t, s.Close())
 	s = must(Open(path))
 	defer s.Close()
@@ -209,11 +209,11 @@ func TestBackup(t *testing.T) {
 	s := must(Create(src))
 	defer s.Close()
 	m := activeMachine(t, s, "vendor-a", 1)
-	must(s.AddPerson(t.Context(), "alice", testKey(t, 2), "laptop", 0, t0))
+	made(s.AddPerson(t.Context(), "alice", testKey(t, 2), "laptop", anAdmin, 0, t0))
 
 	check(t, Backup(t.Context(), src, dst))
 	// Written after the backup, so it must not show up in it.
-	must(s.Invite(t.Context(), invite("vendor-b"), 0, t0))
+	made(s.Invite(t.Context(), invite("vendor-b"), 0, t0))
 
 	if mode := must(os.Stat(dst)).Mode().Perm(); mode != 0o600 {
 		t.Errorf("backup has mode %o", mode)
@@ -287,7 +287,7 @@ func TestSecondProcessWaitsForTheWriteLock(t *testing.T) {
 	tx := must(a.db.BeginTx(t.Context(), nil))
 	done := make(chan error)
 	go func() {
-		_, err := b.AddPerson(context.Background(), "alice", testKey(t, 1), "", 0, t0)
+		_, _, err := b.AddPerson(context.Background(), "alice", testKey(t, 1), "", anAdmin, 0, t0)
 		done <- err
 	}()
 	select {
@@ -305,9 +305,9 @@ func TestStoreWorksOnAFakeClock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := must(Create(path))
 		defer s.Close()
-		m := must(s.Invite(t.Context(), invite("vendor-a"), 0, time.Now()))
+		m := made(s.Invite(t.Context(), invite("vendor-a"), 0, time.Now()))
 		time.Sleep(48 * time.Hour)
-		check(t, s.Revoke(t.Context(), m.ID, 0, time.Now()))
+		check(t, noChange(s.Revoke(t.Context(), m.ID, 0, time.Now())))
 		m = must(s.MachineByID(t.Context(), m.ID))
 		if got := m.RevokedAt.Sub(m.CreatedAt); got != 48*time.Hour {
 			t.Fatalf("revoked %s after the invitation", got)

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -79,9 +80,9 @@ func static(w http.ResponseWriter, r *http.Request) {
 // frame is what is around the content of every page.
 type frame struct {
 	Title   string
-	Address string // what the browser should show; empty leaves it as it is
-	Person  string // empty on the login page
-	Section string // of the navigation: machines, people or log
+	Address string         // what the browser should show; empty leaves it as it is
+	Who     ops.WebSession // nobody on the login page
+	Section string         // of the navigation: machines, people or log
 
 	Clock  string // when this was the case, such as 14:58
 	Zone   string // the time zone of all times, such as UTC+8
@@ -135,8 +136,13 @@ func zoneName(seconds int) string {
 	return name
 }
 
-// fail is for what should not happen. The cause is only for the log.
+// fail is for what should not happen. The cause is only for the log. It can happen
+// that somebody stops being an administrator while hop is answering them.
 func (s *site) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if who, ok := r.Context().Value(whoKey{}).(ops.WebSession); ok && errors.Is(err, ops.ErrNotAllowed) {
+		s.forbidden(w, r, who)
+		return
+	}
 	if r.Context().Err() == nil {
 		slog.Error("cannot answer a web request", "method", r.Method, "path", r.URL.Path, "error", err)
 	}
@@ -144,5 +150,15 @@ func (s *site) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *site) notFound(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	s.show(w, r, http.StatusNotFound, "missing", frame{Title: "没有这个页面", Person: who.Person}, "没有这个页面")
+	s.show(w, r, http.StatusNotFound, "missing", frame{Title: "没有这个页面", Who: who}, "没有这个页面")
+}
+
+// forbidden is for members who ask for what only administrators can do.
+func (s *site) forbidden(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
+	who.Member = true // perhaps only since a moment ago
+	title := "这个页面只有管理员能打开"
+	if r.Method == http.MethodPost {
+		title = "没有执行，这个操作只有管理员能用"
+	}
+	s.show(w, r, http.StatusForbidden, "forbidden", frame{Title: title, Who: who}, title)
 }

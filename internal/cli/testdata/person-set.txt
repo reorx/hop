@@ -1,0 +1,74 @@
+$ ssh hop person set carol --admin
+已把 carol 改成管理员。carol 现在能登录所有机器，也能管理 hop。
+
+机器上还要有 carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys carol) && for m in root@ctrl-0.hop root@ctrl-1.hop root@dock-1.hop root@dock-2.hop ubuntu@lab-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1、dock-2 现在登录不了，等能登录了再执行一次。
+以后接入的机器会自动装上，不用再执行。
+
+$ ssh hop person set carol --admin
+没有改动，carol 本来就是管理员。carol 现在能登录所有机器，也能管理 hop。
+
+机器上还要有 carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys carol) && for m in root@ctrl-0.hop root@ctrl-1.hop root@dock-1.hop root@dock-2.hop ubuntu@lab-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1、dock-2 现在登录不了，等能登录了再执行一次。
+以后接入的机器会自动装上，不用再执行。
+
+$ ssh hop person set carol --member --group 码头 --machine ctrl-0
+已把 carol 改成成员。carol 现在能以 root 登录 3 台机器：ctrl-0、dock-1、dock-2。
+carol 不能再登录 ctrl-1、lab-1。
+
+机器上还要有 carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys carol) && for m in root@ctrl-0.hop root@dock-1.hop root@dock-2.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+机器上还留着 carol 的公钥，在能直接访问到机器的网络里，仍然可以用它登录。
+在你自己的电脑上执行下面的命令，从这些机器的 authorized_keys 里删掉注释为 hop:carol 的行：
+
+  for m in root@ctrl-1.hop ubuntu@lab-1.hop; do
+    ssh -n $m 'sed -i.hop "/ hop:carol\$/d" ~/.ssh/authorized_keys && rm ~/.ssh/authorized_keys.hop' && echo "$m 已删除" || echo "$m 没删掉"
+  done
+
+ctrl-1、dock-2 现在登录不了，等能登录了，把上面两条命令再执行一次。
+以后接入到 码头 的机器会自动装上公钥。
+
+$ ssh hop person set carol --member
+没有改动，carol 本来就是成员。carol 现在能以 root 登录 3 台机器：ctrl-0、dock-1、dock-2。
+
+机器上还要有 carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys carol) && for m in root@ctrl-0.hop root@dock-1.hop root@dock-2.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+dock-2 现在登录不了，等能登录了再执行一次。
+
+$ ssh hop person set bob --member
+已把 bob 改成成员。bob 现在什么都登录不了。
+bob 不能再登录 ctrl-0、ctrl-1、dock-1、dock-2、lab-1。
+开放分组或单台机器：
+  ssh hop grant bob --group 组
+  ssh hop grant bob --machine 机器
+
+机器上还留着 bob 的公钥，在能直接访问到机器的网络里，仍然可以用它登录。
+在你自己的电脑上执行下面的命令，从这些机器的 authorized_keys 里删掉注释为 hop:bob 的行：
+
+  for m in root@ctrl-0.hop root@ctrl-1.hop root@dock-1.hop root@dock-2.hop ubuntu@lab-1.hop; do
+    ssh -n $m 'sed -i.hop "/ hop:bob\$/d" ~/.ssh/authorized_keys && rm ~/.ssh/authorized_keys.hop' && echo "$m 已删除" || echo "$m 没删掉"
+  done
+
+ctrl-1、dock-2 现在登录不了，等能登录了再执行一次。

@@ -42,7 +42,7 @@ func runInit(_ context.Context, args []string, out io.Writer) error {
 主机密钥指纹：%s
 
 接下来：
-1. 加第一个能登录的人：hop person add 名字 --key-file 公钥文件%s
+1. 加第一个管理员：hop person add 名字 --key-file 公钥文件%s
 2. 备份，并把备份存到别的机器上：hop backup 目录%s
    主机密钥丢了又没有备份，所有机器都要重新接入。
 `, dir, ssh.FingerprintSHA256(hostKey), option, option)

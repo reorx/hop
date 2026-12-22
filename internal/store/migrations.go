@@ -104,4 +104,53 @@ CREATE INDEX events_started ON events(at) WHERE kind = 'started';
 CREATE INDEX events_stopped ON events(at) WHERE kind = 'stopped';
 CREATE INDEX presence_server_stop ON presence(offline_at) WHERE reason = 'server_stop';
 `,
+	`
+-- Whoever is there may do everything so far, and keeps that. People who were
+-- removed and come back are new.
+ALTER TABLE people ADD COLUMN role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member'));
+UPDATE people SET role = 'admin' WHERE removed_at IS NULL;
+
+CREATE TABLE grants (
+	id         INTEGER PRIMARY KEY,
+	person_id  INTEGER NOT NULL REFERENCES people(id),
+	group_name TEXT CHECK (group_name <> ''),
+	machine_id INTEGER REFERENCES machines(id),
+	created_at TEXT NOT NULL,
+	CHECK ((group_name IS NULL) <> (machine_id IS NULL))
+) STRICT;
+CREATE UNIQUE INDEX grants_group ON grants(person_id, group_name) WHERE group_name IS NOT NULL;
+CREATE UNIQUE INDEX grants_machine ON grants(machine_id, person_id) WHERE machine_id IS NOT NULL;
+
+-- Who may log in where, and why. This is the only place that has the rules.
+CREATE VIEW access AS
+SELECT p.id AS person_id, m.id AS machine_id, 'admin' AS via
+FROM people p CROSS JOIN machines m
+WHERE p.role = 'admin' AND p.removed_at IS NULL
+UNION ALL
+SELECT g.person_id, m.id, 'group'
+FROM grants g JOIN people p ON p.id = g.person_id JOIN machines m ON m.group_name = g.group_name
+WHERE p.role = 'member' AND p.removed_at IS NULL AND m.status <> 'revoked'
+UNION ALL
+SELECT g.person_id, m.id, 'machine'
+FROM grants g JOIN people p ON p.id = g.person_id JOIN machines m ON m.id = g.machine_id
+WHERE p.role = 'member' AND p.removed_at IS NULL AND m.status <> 'revoked';
+
+-- direct: hop connects to the machine at address, host:port, instead of the
+-- machine dialing in. alert_after is in seconds: NULL is the default, 0 is never.
+ALTER TABLE machines ADD COLUMN mode TEXT NOT NULL DEFAULT 'dial' CHECK (mode IN ('dial', 'direct'));
+ALTER TABLE machines ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE machines ADD COLUMN alert_after INTEGER CHECK (alert_after >= 0);
+
+CREATE TABLE alerts (
+	id          INTEGER PRIMARY KEY,
+	machine_id  INTEGER NOT NULL REFERENCES machines(id),
+	kind        TEXT NOT NULL,
+	detail      TEXT NOT NULL DEFAULT '{}',
+	started_at  TEXT NOT NULL,
+	sent_at     TEXT,
+	ended_at    TEXT,
+	end_sent_at TEXT
+) STRICT;
+CREATE INDEX alerts_machine ON alerts(machine_id, kind, started_at);
+`,
 }

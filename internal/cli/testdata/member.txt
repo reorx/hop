@@ -1,0 +1,125 @@
+$ ssh hop   # carol
+名字       状态             时间                你的登录  到期
+ctrl-0     可以登录         今天 09:00 起       2         -
+ctrl-1     离线             今天 13:41 起       -         2027-03-31
+
+用法：ssh hop 命令 [参数]
+
+查看
+  ls                        列出你能登录的机器
+  show 名字                 一台机器的详情
+  known-hosts               输出你能登录的机器的主机密钥
+  check 名字                立刻检查一次登录服务
+
+其他
+  web [--qr]                取得登录网页的链接
+  help [命令]               显示用法
+  version                   显示 hop 的版本号
+
+登录机器：ssh 名字.hop
+查看一个命令的用法：ssh hop help 命令
+ls、show、web 加上 --json 就输出 JSON，给程序用。
+
+$ ssh hop ls  # carol
+名字       状态             时间                你的登录  到期
+ctrl-0     可以登录         今天 09:00 起       2         -
+ctrl-1     离线             今天 13:41 起       -         2027-03-31
+
+$ ssh hop ls --json  # carol
+{
+  "machines": [
+    {
+      "name": "ctrl-0",
+      "status": "online",
+      "since": "2026-12-22T01:00:00Z",
+      "group": "现场",
+      "mode": "dial",
+      "user": "root",
+      "sshd": {
+        "ok": true,
+        "host_key_ok": true,
+        "checked_at": "2026-12-22T01:00:00Z"
+      },
+      "sessions": [
+        {
+          "person": "carol",
+          "started_at": "2026-12-22T01:00:00Z"
+        },
+        {
+          "person": "carol",
+          "started_at": "2026-12-22T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "ctrl-1",
+      "status": "offline",
+      "since": "2026-12-22T05:41:00Z",
+      "group": "现场",
+      "mode": "dial",
+      "user": "root",
+      "expires_at": "2027-03-31T16:00:00Z",
+      "sessions": []
+    }
+  ]
+}
+
+$ ssh hop show ctrl-0  # carol
+ctrl-0
+
+状态      可以登录，今天 09:00 起
+登录命令  ssh ctrl-0.hop
+正在登录  carol，今天 09:00 起
+          carol，今天 09:00 起
+上次检查  今天 09:00
+分组      现场
+登录用户  root
+
+$ ssh hop show ctrl-1  # carol
+ctrl-1
+
+状态      离线，今天 13:41 起
+分组      现场
+到期      2027-03-31 结束时自动吊销
+登录用户  root
+
+可能是关机或断网，恢复后会自动连上。一直没恢复，就告诉管理员。
+
+$ ssh hop show ctrl-0 --json  # carol
+{
+  "machine": {
+    "name": "ctrl-0",
+    "status": "online",
+    "since": "2026-12-22T01:00:00Z",
+    "group": "现场",
+    "mode": "dial",
+    "user": "root",
+    "sshd": {
+      "ok": true,
+      "host_key_ok": true,
+      "checked_at": "2026-12-22T01:00:00Z"
+    },
+    "sessions": [
+      {
+        "person": "carol",
+        "started_at": "2026-12-22T01:00:00Z"
+      },
+      {
+        "person": "carol",
+        "started_at": "2026-12-22T01:00:00Z"
+      }
+    ]
+  }
+}
+
+$ ssh hop check ctrl-0  # carol
+ctrl-0 可以登录，登录服务正常。
+
+$ ssh hop check ctrl-1  # carol
+ctrl-1 没有连上来，没法检查：离线，今天 13:41 起。
+
+可能是关机或断网，恢复后会自动连上。一直没恢复，就告诉管理员。
+
+$ ssh hop known-hosts  # carol
+ctrl-0.hop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGjLIPLsc4fLktpVfuuu/4T1u6Z3zu1j+dDeg88X+9cX
+ctrl-1.hop ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBr0WsxEqyomT34UQHEIIJEqZV18xvsUbI9/rXwQNytp

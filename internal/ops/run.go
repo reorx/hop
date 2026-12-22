@@ -14,8 +14,8 @@ const (
 	cleanupEvery = 24 * time.Hour
 )
 
-// Run revokes machines when they expire and cleans up once a day, until ctx
-// ends. A failing database is logged and tried again: expiry must not stop.
+// Run revokes machines when they expire, makes sure that nobody is logged in who
+// may not be, and cleans up once a day, until ctx ends. A failing database is logged and tried again: expiry must not stop.
 func (o *Ops) Run(ctx context.Context) error {
 	var cleaned time.Time
 	for ctx.Err() == nil {
@@ -47,6 +47,11 @@ func (o *Ops) expire(ctx context.Context) (time.Duration, error) {
 	}
 	for _, m := range due {
 		o.live.DropMachine(m.ID, store.ReasonRevoked)
+	}
+	// Whoever changes access does this right away. If the database failed at that
+	// very moment, this makes up for it.
+	if _, err := o.live.DropNotAllowed(); err != nil {
+		return retryWait, err
 	}
 	next, err := o.store.NextExpiry(ctx)
 	if err != nil {

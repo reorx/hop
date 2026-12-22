@@ -11,7 +11,7 @@ import (
 func TestPresenceAndSessions(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	m := activeMachine(t, s, "vendor-a", 1)
-	alice := must(s.AddPerson(ctx, "alice", testKey(t, 2), "", 0, t0))
+	alice := made(s.AddPerson(ctx, "alice", testKey(t, 2), "", anAdmin, 0, t0))
 	before := eventKinds(t, s)
 
 	online := must(s.StartPresence(ctx, m.ID, "192.0.2.10", t0))
@@ -71,7 +71,7 @@ func TestEvents(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	a := activeMachine(t, s, "vendor-a", 1)
 	b := activeMachine(t, s, "vendor-b", 2)
-	alice := must(s.AddPerson(ctx, "alice", testKey(t, 3), "", 0, t0))
+	alice := made(s.AddPerson(ctx, "alice", testKey(t, 3), "", anAdmin, 0, t0))
 	base := t0.Add(24 * time.Hour)
 	check(t, s.AddEvent(ctx, NewEvent{At: base, Kind: EventStarted, Detail: map[string]any{"version": "v1"}}))
 	check(t, s.AddEvent(ctx, NewEvent{At: base.Add(time.Second), Kind: EventSSHDDown, MachineID: a.ID}))
@@ -105,10 +105,10 @@ func TestEvents(t *testing.T) {
 	}
 
 	// The history of a name goes on after the machine is replaced.
-	check(t, s.Revoke(ctx, a.ID, alice.ID, base.Add(time.Hour)))
+	check(t, noChange(s.Revoke(ctx, a.ID, alice.ID, base.Add(time.Hour))))
 	again := invite("vendor-a")
 	again.CodeHash = "second"
-	must(s.Invite(ctx, again, alice.ID, base.Add(2*time.Hour)))
+	made(s.Invite(ctx, again, alice.ID, base.Add(2*time.Hour)))
 	if got, want := kinds(EventFilter{Machine: "vendor-a", Limit: 3}), []string{EventInvited, EventRevoked, EventSSHDUp}; !slices.Equal(got, want) {
 		t.Errorf("after replacing vendor-a: %v, want %v", got, want)
 	}
@@ -120,7 +120,7 @@ func TestEvents(t *testing.T) {
 func TestRecoverEndsWhatTheLastRunLeftOpen(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	a, b := activeMachine(t, s, "a", 1), activeMachine(t, s, "b", 2)
-	alice := must(s.AddPerson(ctx, "alice", testKey(t, 3), "", 0, t0))
+	alice := made(s.AddPerson(ctx, "alice", testKey(t, 3), "", anAdmin, 0, t0))
 	base := t0.Add(time.Hour)
 
 	done := must(s.StartPresence(ctx, a.ID, "", base))
@@ -176,7 +176,7 @@ func TestRecoverWithoutAMark(t *testing.T) {
 func TestCleanupDeletesOnlyWhatIsOlderThanAYear(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	m := activeMachine(t, s, "a", 1)
-	alice := must(s.AddPerson(ctx, "alice", testKey(t, 2), "", 0, t0))
+	alice := made(s.AddPerson(ctx, "alice", testKey(t, 2), "", anAdmin, 0, t0))
 	now := t0.AddDate(2, 0, 0)
 	limit := now.AddDate(-1, 0, 0)
 
@@ -194,8 +194,19 @@ func TestCleanupDeletesOnlyWhatIsOlderThanAYear(t *testing.T) {
 			check(t, s.EndPresence(ctx, p, ReasonClosed, r.end))
 			check(t, s.EndSession(ctx, l, SessionEnd{At: r.end, Reason: ReasonClosed}))
 		}
+		var ended *time.Time
+		if !r.end.IsZero() {
+			ended = &r.end
+		}
+		_, err := s.db.Exec("INSERT INTO alerts (machine_id, kind, started_at, ended_at) VALUES (?, 'offline', ?, ?)", m.ID, formatTime(r.start), formatTimePtr(ended))
+		check(t, err)
 	}
 	check(t, s.Cleanup(ctx, now))
+	var alerts int
+	check(t, s.db.QueryRow("SELECT COUNT(*) FROM alerts").Scan(&alerts))
+	if alerts != 3 {
+		t.Errorf("%d alerts are left, want 3", alerts)
+	}
 
 	presence, sessions := must(s.Presence(ctx, m.ID)), must(s.Sessions(ctx, m.ID))
 	if len(presence) != 3 || len(sessions) != 3 {

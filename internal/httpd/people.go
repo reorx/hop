@@ -19,27 +19,46 @@ import (
 
 // crew is the page of all people.
 type crew struct {
-	State  string // changes with who is there and what is asked
-	People []member
-	Added  *added
-	// Removed is somebody who has just been removed, and Remove the command that
-	// takes the keys off the machines.
-	Removed, Remove string
-	Problem         string
-	Enrolled        int    // machines that keys can be installed on
-	Install         string // the command that installs everybody's keys
-	Unreachable     string // machines that it will not reach now
+	State   string // changes with who is there and what is asked
+	People  []member
+	Result  *result // of what has just been done
+	Problem string
 }
 
-type added struct {
-	Name    string
-	New     bool // and not one more key for somebody
-	Address string
+// result tells what has been done, and what is left to do. A page that shows one
+// is the answer to the form itself: hop does not keep it.
+type result struct {
+	Title   string
+	Say     []string
+	Grant   string // somebody who cannot log in to anything yet
+	Address string // of these pages, to send to somebody new
+	Keys    keysLeft
+}
+
+// keysLeft is what is left to do about public keys on the machines, which hop
+// cannot change by itself.
+type keysLeft struct {
+	Install, Need string // the command, and why
+	Remove, Of    string // the command, and whose keys are still there
+	Unreachable   string // machines that they will not reach now
+}
+
+func keysAfter(c ops.AccessChange, gained, lost []string) keysLeft {
+	return keysLeft{Install: c.Install, Need: "机器上有了 " + strings.Join(gained, "、") + " 的公钥才能登录。",
+		Remove: c.Remove, Of: strings.Join(lost, "、"), Unreachable: strings.Join(c.Unreachable, "、")}
+}
+
+func dropped(c ops.AccessChange) string {
+	if len(c.Dropped) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d 个正在进行的登录已经断开。", len(c.Dropped))
 }
 
 type member struct {
 	ID        int64
 	Name      string
+	Role      string
 	Me        bool
 	Since     string
 	Keys      []memberKey
@@ -71,51 +90,30 @@ func (s *site) showPeople(w http.ResponseWriter, r *http.Request, who ops.WebSes
 		s.fail(w, r, err)
 		return
 	}
-	q, here := r.URL.Query(), "/people"
+	here := "/people"
 	for _, m := range c.People {
-		if m.Name == q.Get("added") {
-			c.Added = &added{Name: m.Name, New: q.Get("new") != "", Address: s.origin}
-		}
-		if m.Name == q.Get("removed") { // they are back
-			q.Del("removed")
-		}
 		if m.Asking {
 			here = m.AskRemove
 		}
 	}
-	if name := q.Get("removed"); names.CheckPerson(name) == nil {
-		machines, err := s.Ops.Enrolled(r.Context())
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		c.Removed = name
-		if len(machines) > 0 {
-			c.Remove = ops.RemoveKeysCommand(name, machines)
-		}
-	}
 	change(c)
-	s.show(w, r, code, "people", frame{Title: "人员", Address: here, Person: who.Person, Section: "people"}, c)
+	s.show(w, r, code, "people", frame{Title: "人员", Address: here, Who: who, Section: "people"}, c)
+}
+
+func (s *site) showResult(w http.ResponseWriter, r *http.Request, who ops.WebSession, done *result) {
+	s.showPeople(w, r, who, http.StatusOK, func(c *crew) { c.Result = done })
 }
 
 func (s *site) crew(ctx context.Context, who ops.WebSession, asking string) (*crew, error) {
 	now := time.Now()
-	people, err := s.Ops.People(ctx)
+	people, err := s.Ops.People(ctx, who.PersonID)
 	if err != nil {
 		return nil, err
 	}
-	machines, err := s.Ops.Enrolled(ctx)
-	if err != nil {
-		return nil, err
-	}
-	c := &crew{Enrolled: len(machines)}
-	if len(machines) > 0 {
-		c.Install = ops.InstallKeysCommand(machines)
-		c.Unreachable = unreachable(machines)
-	}
+	c := &crew{}
 	inUse := s.Ops.KeysInUse()
 	for _, p := range people {
-		m := member{ID: p.ID, Name: p.Name, Me: p.ID == who.PersonID, Since: p.CreatedAt.In(time.Local).Format(time.DateOnly),
+		m := member{ID: p.ID, Name: p.Name, Role: text.Role(p.Role), Me: p.ID == who.PersonID, Since: p.CreatedAt.In(time.Local).Format(time.DateOnly),
 			KeyFor: address("/people/new", "key_for", p.Name), AskRemove: address("/people", "remove", p.Name)}
 		m.Asking = p.Name == asking && !m.Me
 		for _, k := range p.Keys {
@@ -132,16 +130,6 @@ func (s *site) crew(ctx context.Context, who ops.WebSession, asking string) (*cr
 		c.State += fmt.Sprintf("%d:%d ", p.ID, len(p.Keys))
 	}
 	return c, nil
-}
-
-func unreachable(machines []ops.Machine) string {
-	var out []string
-	for _, m := range machines {
-		if m.State != ops.StateOnline {
-			out = append(out, m.Name)
-		}
-	}
-	return strings.Join(out, "、")
 }
 
 // keyType is the kind of a key as people know it, such as ED25519 or RSA 4096.
@@ -180,7 +168,7 @@ type personForm struct {
 func (s *site) newPerson(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 	form := personForm{KeyFor: r.URL.Query().Get("key_for")}
 	if form.KeyFor != "" {
-		known, err := s.known(r.Context(), form.KeyFor)
+		known, err := s.known(r.Context(), who, form.KeyFor)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -193,8 +181,8 @@ func (s *site) newPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 	s.showPersonForm(w, r, who, http.StatusOK, form)
 }
 
-func (s *site) known(ctx context.Context, person string) (bool, error) {
-	people, err := s.Ops.People(ctx)
+func (s *site) known(ctx context.Context, by ops.WebSession, person string) (bool, error) {
+	people, err := s.Ops.People(ctx, by.PersonID)
 	for _, p := range people {
 		if p.Name == person {
 			return true, nil
@@ -217,5 +205,5 @@ func (s *site) showPersonForm(w http.ResponseWriter, r *http.Request, who ops.We
 	if form.KeyFor != "" {
 		title, path = "加公钥", address("/people/new", "key_for", form.KeyFor)
 	}
-	s.show(w, r, code, "person", frame{Title: title, Address: path, Person: who.Person, Section: "people"}, form)
+	s.show(w, r, code, "person", frame{Title: title, Address: path, Who: who, Section: "people"}, form)
 }

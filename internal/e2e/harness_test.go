@@ -66,6 +66,12 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// anAdmin is what tests add people as when it is not about access.
+var anAdmin = store.AccessEdit{Role: store.RoleAdmin}
+
+// made is must for what also tells how the change affected who may log in where.
+func made[T any](v T, _ store.AccessChange, err error) T { return must(v, err) }
+
 // waitFor polls until ok, and fails the test if that takes too long.
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
@@ -333,12 +339,12 @@ type person struct {
 	conf string
 }
 
-// person adds somebody to hop. Machines let them in, whenever those are made.
+// person adds an administrator to hop. Machines let them in, whenever those are made.
 func (h *hopServer) person(name string) *person {
 	h.Helper()
 	p := h.stranger(name)
 	h.withStore(func(s *store.Store) {
-		p.id = must(s.AddPerson(context.Background(), name, p.key.PublicKey(), name, 0, time.Now())).ID
+		p.id = made(s.AddPerson(context.Background(), name, p.key.PublicKey(), name, anAdmin, 0, time.Now())).ID
 	})
 	return p
 }
@@ -532,7 +538,7 @@ func (h *hopServer) newMachine(name string) *machine {
 func (m *machine) invite() {
 	m.h.Helper()
 	m.h.withStore(func(s *store.Store) {
-		m.Machine = must(s.Invite(context.Background(), store.Invitation{Name: m.Name, LoginUser: must(user.Current()).Username,
+		m.Machine = made(s.Invite(context.Background(), store.Invitation{Name: m.Name, LoginUser: must(user.Current()).Username,
 			CodeHash: "code of " + m.Name, CodeExpiresAt: time.Now().Add(time.Hour)}, 0, time.Now()))
 	})
 }
@@ -547,7 +553,7 @@ func (m *machine) enroll() {
 
 func (m *machine) confirm() {
 	m.h.Helper()
-	m.h.withStore(func(s *store.Store) { check(m.h.T, s.Confirm(context.Background(), m.ID, 0, time.Now())) })
+	m.h.withStore(func(s *store.Store) { must(s.Confirm(context.Background(), m.ID, 0, time.Now())) })
 }
 
 // startSSHD starts the machine's sshd, on the port it had before if any.
@@ -645,3 +651,4 @@ func (m *machine) status() hub.Status { return m.h.Hub.Status(m.ID) }
 // freeze stops the machine's ssh without closing anything, like a network that
 // has gone away: hop gets no answer and no end either.
 func (m *machine) freeze() { m.dialer.Process.Signal(syscall.SIGSTOP) }
+func (m *machine) thaw()   { m.dialer.Process.Signal(syscall.SIGCONT) }

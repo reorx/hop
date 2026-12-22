@@ -3,6 +3,7 @@ package ops
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/reorx/hop/internal/store"
 )
@@ -12,11 +13,15 @@ import (
 var (
 	// ErrInvalidCode is any invite code that does not work, for whatever reason.
 	ErrInvalidCode = store.ErrInvalidCode
+	// ErrNotAllowed is a member doing what only administrators may do, or somebody
+	// who has been removed doing anything.
+	ErrNotAllowed = store.ErrNotAllowed
 	// ErrHostKeys is a machine reporting host keys that cannot be used.
 	ErrHostKeys = errors.New("the machine must report between 1 and 16 host keys, one per line, without options")
 
 	ErrCodeMismatch = errors.New("核对码对不上，没有放行")
 	ErrRemoveSelf   = errors.New("不能移除自己")
+	ErrDemoteSelf   = errors.New("不能把自己改成成员")
 )
 
 // Fields of an InputError.
@@ -28,6 +33,7 @@ const (
 	FieldUser  = "user"
 	FieldCode  = "code" // the check code
 	FieldKey   = "key"  // a person's public key
+	FieldRole  = "role"
 )
 
 // InputError is a value that cannot be right whatever hop knows about machines
@@ -57,10 +63,11 @@ type certificateError struct{}
 func (certificateError) Error() string { return "这是 SSH 证书，hop 只收普通的公钥" }
 func (certificateError) Unwrap() error { return store.ErrCertificate }
 
-// NotFoundError is a name that nobody has. Exactly one field is set.
+// NotFoundError is a name that nobody has. Either Machine or Person is set.
 type NotFoundError struct {
 	Machine string
 	Person  string
+	Member  bool // a member asked, who does not get to know whether the machine exists
 }
 
 func (e *NotFoundError) Unwrap() error { return store.ErrNotFound }
@@ -69,7 +76,81 @@ func (e *NotFoundError) Error() string {
 	if e.Person != "" {
 		return "没有叫 " + e.Person + " 的人"
 	}
+	if e.Member {
+		return "没有叫 " + e.Machine + " 的机器，或者没有开放给你"
+	}
 	return "没有叫 " + e.Machine + " 的机器"
+}
+
+// NoGroupError is a group in which there is no machine.
+type NoGroupError struct {
+	Group  string
+	Groups []string // that there are
+}
+
+func (e *NoGroupError) Error() string {
+	if len(e.Groups) == 0 {
+		return "没有叫 " + e.Group + " 的分组，现在还没有机器设了分组"
+	}
+	return "没有叫 " + e.Group + " 的分组。现有的分组：" + strings.Join(e.Groups, "、")
+}
+
+// NotGrantedError is taking away what was not granted. Without a group and a
+// machine, that is because nothing was. Person is as they are now.
+type NotGrantedError struct {
+	Person   store.Person
+	Group    string
+	Machine  string
+	ViaGroup string // why they may log in to Machine all the same, or ""
+}
+
+func (e *NotGrantedError) Error() string {
+	name := e.Person.Name
+	var now []string
+	for _, g := range e.Person.Groups {
+		now = append(now, "分组 "+g)
+	}
+	now = append(now, e.Person.Machines...)
+	state := "现在什么都没有开放给 " + name
+	if len(now) > 0 {
+		state = "现在开放给 " + name + " 的有：" + strings.Join(now, "、")
+	}
+	switch {
+	case e.ViaGroup != "":
+		return e.Machine + " 没有单独开放给 " + name + "，什么都没改。" + name + " 能登录它，是因为开放了分组 " + e.ViaGroup
+	case e.Machine != "":
+		return e.Machine + " 没有开放给 " + name + "，什么都没改。" + state
+	case e.Group != "":
+		return "分组 " + e.Group + " 没有开放给 " + name + "，什么都没改。" + state
+	}
+	return state + "，没有要收回的"
+}
+
+// AdminError is granting something to an administrator or taking it away. Person
+// is empty if they are only becoming one.
+type AdminError struct {
+	Person string
+	Drop   bool
+}
+
+func (e *AdminError) Error() string {
+	if e.Drop {
+		return e.Person + " 是管理员，能登录所有机器，不能只收回一部分"
+	}
+	return e.Person + " 是管理员，本来就能登录所有机器，不用开放"
+}
+
+// MemberError is making somebody a member who is one, together with a change of
+// what is granted to them: it is not clear whether that should replace the rest.
+type MemberError struct{ Person string }
+
+func (e *MemberError) Error() string { return e.Person + " 本来就是成员，什么都没改" }
+
+// PersonExistsError is adding somebody with a role or grants who is there already.
+type PersonExistsError struct{ Person string }
+
+func (e *PersonExistsError) Error() string {
+	return "已经有叫 " + e.Person + " 的人，没有加公钥，也没有改权限"
 }
 
 // KeyInUseError is a public key that is already registered.
@@ -93,6 +174,7 @@ const (
 	ActionKick    = "kick"
 	ActionCheck   = "check"
 	ActionRevoke  = "revoke"
+	ActionKeys    = "keys" // asking for the keys of those who may log in
 )
 
 // StatusError is an action that does not fit the status of the machine, which is

@@ -350,9 +350,9 @@ func TestAttachChecksAgain(t *testing.T) {
 	inWorld(t, func(w *world) {
 		ctx := context.Background()
 		revoked, expired := w.newMachine("revoked"), w.newMachine("expired")
-		check(t, w.store.Revoke(ctx, revoked.ID, 0, time.Now()))
+		must(w.store.Revoke(ctx, revoked.ID, 0, time.Now()))
 		until := time.Now().Add(time.Hour)
-		check(t, w.store.UpdateMachine(ctx, expired.ID, store.MachineUpdate{ExpiresAt: &until}, 0, time.Now()))
+		must(w.store.UpdateMachine(ctx, expired.ID, store.MachineUpdate{ExpiresAt: &until}, 0, time.Now()))
 		time.Sleep(time.Hour)
 		for _, m := range []store.Machine{revoked, expired} {
 			wantErr(t, w.attach(m, newLink("192.0.2.10")), ErrNotAllowed)
@@ -360,11 +360,11 @@ func TestAttachChecksAgain(t *testing.T) {
 		}
 
 		key := w.newKey()
-		alice := must(w.store.AddPerson(ctx, "alice", key, "", 0, time.Now()))
-		check(t, w.store.RemovePerson(ctx, alice.ID, 0, time.Now()))
+		alice := made(w.store.AddPerson(ctx, "alice", key, "", anAdmin, 0, time.Now()))
+		must(w.store.RemovePerson(ctx, alice.ID, 0, time.Now()))
 		_, err := w.hub.AttachPerson(ctx, alice.ID, alice.Keys[0].Fingerprint, newLink(""))
 		wantErr(t, err, ErrNotAllowed)
-		must(w.store.AddPerson(ctx, "bob", key, "", 0, time.Now())) // the key is somebody else's now
+		made(w.store.AddPerson(ctx, "bob", key, "", anAdmin, 0, time.Now())) // the key is somebody else's now
 		_, err = w.hub.AttachPerson(ctx, alice.ID, alice.Keys[0].Fingerprint, newLink(""))
 		wantErr(t, err, ErrNotAllowed)
 	})
@@ -381,8 +381,8 @@ func TestKeysInUse(t *testing.T) {
 			}
 		}
 		wants("nobody is connected")
-		alice := must(w.store.AddPerson(context.Background(), "alice", w.newKey(), "", 0, time.Now()))
-		bob := must(w.store.AddPerson(context.Background(), "bob", w.newKey(), "", 0, time.Now()))
+		alice := made(w.store.AddPerson(context.Background(), "alice", w.newKey(), "", anAdmin, 0, time.Now()))
+		bob := made(w.store.AddPerson(context.Background(), "bob", w.newKey(), "", anAdmin, 0, time.Now()))
 		_, first := w.connect(alice)
 		_, second := w.connect(alice)
 		w.connect(bob)
@@ -405,7 +405,7 @@ func TestRevokedWhileWaiting(t *testing.T) {
 		result := make(chan error)
 		go func() { result <- w.attach(m, second) }()
 		time.Sleep(3 * time.Second)
-		check(t, w.store.Revoke(context.Background(), m.ID, 0, time.Now()))
+		must(w.store.Revoke(context.Background(), m.ID, 0, time.Now()))
 		w.hub.DropMachine(m.ID, store.ReasonRevoked)
 		wantErr(t, <-result, ErrNotAllowed)
 		w.wantState(m, StateOffline)

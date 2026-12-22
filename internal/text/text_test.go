@@ -98,12 +98,17 @@ func TestEvent(t *testing.T) {
 		{store.EventRefused, "alice", nil, "alice 拒绝了这次接入"},
 		{store.EventUpdated, "alice", map[string]any{"group": "东区", "expires_at": "2027-03-31T16:00:00Z", "note": "3 楼"}, "alice 修改了资料：分组改为“东区”，到期改为 2027-03-31，备注改为“3 楼”"},
 		{store.EventUpdated, "alice", map[string]any{"group": "", "expires_at": nil, "note": ""}, "alice 修改了资料：去掉了分组，到期改为一直有效，去掉了备注"},
+		{store.EventUpdated, "alice", map[string]any{"address": "web-1.example.com:22", "alert_after": 43200.0}, "alice 修改了资料：地址改为 web-1.example.com:22，改为断开 12 小时后通知"},
+		{store.EventUpdated, "alice", map[string]any{"alert_after": 0.0}, "alice 修改了资料：改为断开后不通知"},
+		{store.EventUpdated, "alice", map[string]any{"alert_after": nil}, "alice 修改了资料：断开多久才通知改回默认"},
+		{store.EventAdded, "alice", map[string]any{"address": "web-1.example.com:22", "user": "root"}, "alice 加入了这台机器，由 hop 直接连接 web-1.example.com:22"},
 		{store.EventRevoked, "alice", nil, "alice 吊销了这台机器"},
 		{store.EventExpired, "", nil, "到期，自动吊销"},
 		{store.EventOnline, "", map[string]any{"ip": "192.0.2.1"}, "连上 hop，来自 192.0.2.1"},
 		{store.EventOffline, "", map[string]any{"reason": "closed"}, "断开"},
 		{store.EventOffline, "", map[string]any{"reason": "revoked"}, "断开"},
 		{store.EventOffline, "", map[string]any{"reason": "timeout"}, "断开，机器没有回应"},
+		{store.EventOffline, "", map[string]any{"reason": "unreachable"}, "断开，hop 连不上它"},
 		{store.EventOffline, "", map[string]any{"reason": "replaced"}, "断开，机器重新连了一次"},
 		{store.EventOffline, "", map[string]any{"reason": "server_stop"}, "断开，hop 停止运行"},
 		{store.EventSSHDDown, "", nil, "登录服务没响应"},
@@ -115,10 +120,19 @@ func TestEvent(t *testing.T) {
 		{store.EventLogout, "alice", map[string]any{"started_at": "2026-12-22T05:48:00.000Z"}, "alice 结束登录，用时 1 小时 12 分"},
 		{store.EventLogout, "alice", map[string]any{"started_at": "2026-12-22T06:59:30.000Z"}, "alice 结束登录，用时不到 1 分钟"},
 		{store.EventLogout, "alice", nil, "alice 结束登录"},
+		{store.EventLogout, "bob", map[string]any{"reason": "ungranted", "started_at": "2026-12-22T06:59:30.000Z"}, "bob 结束登录，用时不到 1 分钟，因为不再允许登录"},
 		{store.EventKicked, "alice", map[string]any{"count": 2.0}, "alice 断开了 2 个登录"},
 		{store.EventWebLogin, "alice", map[string]any{"ip": "192.0.2.1"}, "alice 登录了网页"},
 		{store.EventPersonAdded, "alice", map[string]any{"name": "bob"}, "alice 加入了 bob"},
 		{store.EventPersonAdded, "", map[string]any{"name": "bob"}, "在服务器上加入了 bob"},
+		{store.EventPersonAdded, "alice", map[string]any{"name": "bob", "role": "member"}, "alice 加入了成员 bob"},
+		{store.EventPersonAdded, "", map[string]any{"name": "bob", "role": "admin"}, "在服务器上加入了管理员 bob"},
+		{store.EventRoleChanged, "alice", map[string]any{"name": "bob", "role": "member"}, "alice 把 bob 改成了成员"},
+		{store.EventRoleChanged, "alice", map[string]any{"name": "bob", "role": "admin"}, "alice 把 bob 改成了管理员"},
+		{store.EventGranted, "alice", map[string]any{"name": "bob", "group": "东区"}, "alice 给 bob 开放了分组 东区"},
+		{store.EventGranted, "alice", map[string]any{"name": "bob", "machine": "ctrl-1"}, "alice 给 bob 开放了这台机器"},
+		{store.EventUngranted, "alice", map[string]any{"name": "bob", "group": "东区"}, "alice 不再给 bob 开放分组 东区"},
+		{store.EventUngranted, "alice", map[string]any{"name": "bob", "machine": "ctrl-1"}, "alice 不再给 bob 开放这台机器"},
 		{store.EventPersonKeyAdded, "alice", map[string]any{"name": "bob"}, "alice 给 bob 加了一把公钥"},
 		{store.EventPersonKeyAdded, "", map[string]any{"name": "bob"}, "在服务器上给 bob 加了一把公钥"},
 		{store.EventPersonRemoved, "alice", map[string]any{"name": "bob"}, "alice 移除了 bob"},
@@ -139,6 +153,7 @@ func TestEveryKindHasASentence(t *testing.T) {
 		store.EventRevoked, store.EventExpired, store.EventOnline, store.EventOffline, store.EventSSHDDown, store.EventSSHDUp,
 		store.EventHostKeyChanged, store.EventKeyReused, store.EventLogin, store.EventLogout, store.EventKicked, store.EventWebLogin,
 		store.EventPersonAdded, store.EventPersonKeyAdded, store.EventPersonRemoved, store.EventStarted, store.EventStopped,
+		store.EventAdded, store.EventRoleChanged, store.EventGranted, store.EventUngranted,
 	} {
 		if got := Event(store.Event{Kind: kind}); strings.Contains(got, "_") || got == kind {
 			t.Errorf("%s: %q", kind, got)
@@ -148,7 +163,8 @@ func TestEveryKindHasASentence(t *testing.T) {
 
 func TestChangesMatchTheRecordedEvent(t *testing.T) {
 	group, note, at := "东区", "x", time.Date(2027, 4, 1, 0, 0, 0, 0, time.Local)
-	for _, u := range []store.MachineUpdate{{}, {Group: &group}, {Group: &group, Note: &note, ExpiresAt: &at}, {ExpiresAt: new(time.Time{})}} {
+	for _, u := range []store.MachineUpdate{{}, {Group: &group}, {Group: &group, Note: &note, ExpiresAt: &at}, {ExpiresAt: new(time.Time{})},
+		{Address: new("192.0.2.1:22"), AlertAfter: new(time.Hour)}, {AlertAfter: new(time.Duration(0)), Note: &note}, {AlertAfter: new(-time.Second)}} {
 		detail := map[string]any{}
 		if u.Group != nil {
 			detail["group"] = *u.Group
@@ -160,6 +176,15 @@ func TestChangesMatchTheRecordedEvent(t *testing.T) {
 			detail["expires_at"] = nil
 			if !u.ExpiresAt.IsZero() {
 				detail["expires_at"] = u.ExpiresAt.UTC().Format(time.RFC3339)
+			}
+		}
+		if u.Address != nil {
+			detail["address"] = *u.Address
+		}
+		if u.AlertAfter != nil {
+			detail["alert_after"] = nil
+			if *u.AlertAfter >= 0 {
+				detail["alert_after"] = u.AlertAfter.Seconds()
 			}
 		}
 		if got := Event(store.Event{Kind: store.EventUpdated, Person: "a", Detail: detail}); got != "a 修改了资料："+Changes(u) {

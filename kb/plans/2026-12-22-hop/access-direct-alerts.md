@@ -211,7 +211,7 @@ ssh root@web-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-1
 - **`access`**（视图）：`person_id`、`machine_id`、`via`（`admin` / `group` / `machine`）。没被移除的管理员对所有机器；成员对没吊销的机器里分组名相同的、单独开放的。同一个人可以凭几种理由登录同一台，各占一行。
 - **`machines`** 加 `mode`（`dial` / `direct`，默认 `dial`）、`address`（`主机:端口`，只有直连的有）、`alert_after`（秒；空是用默认值，0 是不通知）。
   - 直连的机器加入时就是 `active`，`enrolled_at`、`confirmed_at` 都是加入的时间，没有 `public_key` 和 `fingerprint`。
-- **`alerts`**：`id`、`machine_id`、`kind`、`detail`、`started_at`、`sent_at`、`ended_at`、`end_sent_at`。发出去才写 `sent_at`。保留一年。
+- **`alerts`**：`id`、`machine_id`、`kind`、`detail`、`started_at`、`sent_at`、`ended_at`、`end_sent_at`。发出去才写 `sent_at`。保留一年，从 `ended_at` 算起：没结束的不能删，所以看事件的通知也要写 `ended_at`，否则一直留着。
 
 `presence` 的 `reason` 加 `unreachable`（直连的机器连不上了），`sessions` 的 `reason` 加 `ungranted`（不再允许登录）。
 
@@ -310,10 +310,12 @@ func (o *Ops) PreviewGroup(ctx context.Context, by int64, machine, group string)
 
 // AccessChange 是一次操作让谁多了、少了哪些机器。命令行和网页都用它显示结果。
 // AddPerson、RemovePerson、Invite、Confirm、Update、Refuse、Revoke 和加入直连机器的结果里也带着它。
-// 吊销或拒绝之后，Lost 里 Via 是 machine 的就是单独开放过的人；这时经 hop 已经连不上，没有 Remove
+// 吊销或拒绝之后经 hop 已经连不上，没有 Remove。单独开放过的人在 EndedMachine.Granted 里：
+// 他同时凭分组也能登录时，Lost 里的 Via 是 group，从 Lost 里看不出来
 type AccessChange struct {
 	Now          []PersonMachine // 做完以后：改一个人的，是他能登录的所有机器；改一台机器的，是能登录它的所有人
 	Gained, Lost []PersonMachine
+	Same         bool            // 他本来就是这样，这次什么都没有变，显示时要说清楚
 	Still        []PersonMachine // 这次收回了，但凭别的理由仍然能登录
 	Dropped      []PersonMachine // 断开的登录，一个登录一项；预览时是会断开的
 	Install      string          // 要在自己电脑上执行的命令，不需要时和预览时是空的
@@ -324,13 +326,14 @@ type AccessChange struct {
 // PersonMachine 是一个人能登录一台机器。凭几种理由都能登录时只有一项，Via 按 admin、group、machine 取第一个
 type PersonMachine struct {
 	Person, Machine, Via string
+	Group                string // 这台机器的分组。说明“凭哪个分组”时要用
 	User                 string // 登录用户
 	Enrolled             bool   // false 是还没接入，接入后才能登录
 }
 
 // internal/hub，ops.Live 跟着增加
 var ErrNoAccess error                             // 他不能登录这台机器。ErrNotAllowed 已经用来表示人被移除了
-func (h *Hub) DropNotAllowed() ([]Dropped, error) // 断开 access 里已经没有的登录，返回断开的是谁、在哪台上
+func (h *Hub) DropNotAllowed() ([]Dropped, error) // 断开 access 里已经没有的登录，返回断开的是谁、在哪台上。查不出来的不断开，返回错误
 type Dropped struct{ PersonID, MachineID int64 }
 func (h *Hub) Watch(machineID int64) // 直连：开始检查，地址从数据库读；换了地址再调用一次
 // Probe 在加入和换地址之前连一次。连不上、sshd 没响应、被拒绝、主机公钥对不上，各是一种错误
@@ -379,12 +382,14 @@ webhook 收到的就是 `Message` 的 JSON。
 **授权**
 - `access` 是唯一的规则。`Machines`、`MayLogin`、`enrollResult`、`keys --machine`、`DropNotAllowed` 都查它，不在 Go 里再写一遍。试过这种写法：和直接照规则写的实现随机比对一致，500 台机器、50 个人时整个查一遍不到 1 毫秒。
 - 是哪一种人、能登录哪些，每次用到时现查，不记在连接或网页的登录状态里。一个 SSH 连接可以开好几天，改成成员之后，他在旧连接上的下一条命令就要被拒绝。
-- 成员的列表里只有已经放行的机器。等机器执行命令、等待确认、已吊销的不列给他，这些状态他也处理不了。
+- 成员的列表里只有已经放行的机器。等机器执行命令、等待确认、已吊销的不列给他，这些状态他也处理不了。接入时间也不给他：它和主机名、系统一样，是接入时登记的。
+- `ops.IsAdmin` 是命令行和网页判断“是不是管理员”的唯一入口，每条命令、每个请求问一次。`ops.WebSession` 里的 `Member` 是当次请求现查的，只用来决定页面上显示什么。
+- `ssh hop keys 人`、`keys --machine 机器` 和 `show` 的“谁能登录”，在 `ops` 里是 `KeysOf`、`KeysFor`、`WhoMayLogin`，都要管理员。
 - 给成员的说明不提他做不了的事。`show`、`check` 现在的说明（`cli` 的 `advice`）里有 `invite`、`revoke` 和体检命令，给成员的另写一份：一直没恢复就告诉管理员，主机密钥变了就先不要登录、请管理员确认。这几句和网页共用，放在 `internal/text`。没有这台机器、没有开放给他，命令行和网页里也是同一句：`没有叫 vendor-x 的机器，或者没有开放给你`。
 - `store` 的写操作在事务开头确认 `by`。两个管理员同时把对方改成成员或移除，后到的那个会被拒绝，不会一个管理员都不剩。
 - `cli` 的命令表和 `httpd` 的路由表，每一项标明成员能不能用，没标的就是不能。网页返回 403。
 - `sshd.lookUp` 里就查权限，在端口和状态之前。成员没有权限时，不管机器存不存在、是离线还是已吊销、端口对不对，看到的都是同一句。管理员看到的仍是原来的 `is not a known machine`。`hub.startLogin` 在锁内再查一次 `MayLogin`，不行就是 `ErrNoAccess`，也是这一句。
-- `AccessChange` 用同一个办法得出：在写入的事务里，改动前后各查一次 `access`，差别就是多了谁、少了谁。`grant`、`ungrant`、改角色、换分组、移除人、加人都走它，然后调用 `DropNotAllowed`。
+- `AccessChange` 用同一个办法得出：在写入的事务里，改动前后各查一次 `access`，差别就是多了谁、少了谁。`grant`、`ungrant`、改角色、换分组、移除人、加人都走它，然后调用 `DropNotAllowed`。`ops.Run` 每次醒来也调用一次：改完权限那一刻数据库出错，该断的没有断开，不能就这样一直留着。
 - `EditAccess` 在一个事务里先改角色，再开放，再收回，最后只调用一次 `DropNotAllowed`。只为真正变了的几项写事件。
   - 改成管理员时不能同时开放或收回。管理员改成成员时从什么都没有开始，加上这次开放的。已经是成员的，`person set --member` 带着 `--group`、`--machine` 就拒绝，提示用 `grant`。
   - 收回没有开放过的会报错，说明他现在凭什么能登录，什么都不改。写错了字却以为已经收回，比多看一条报错危险得多。
@@ -441,7 +446,7 @@ webhook 收到的就是 `Message` 的 JSON。
 
 每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，所以两步都要改的 `set` 命令全部放在第 2 步，两步都要用的数据库字段全部放在第 1 步。
 
-- [ ] **1. 授权**：迁移（三个部分的表和列都在这一次加完，`store.Machine` 和 `MachineUpdate` 也一起加上读写它们的字段）；`access` 和权限判断；`EditAccess` 和两个预览函数；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
+- [x] **1. 授权**：迁移（三个部分的表和列都在这一次加完，`store.Machine` 和 `MachineUpdate` 也一起加上读写它们的字段）；`access` 和权限判断；`EditAccess` 和两个预览函数；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
 - [ ] **2. 直连**：`hub/direct.go`、`add`、状态和记录；`set --address`、`set --alert-after`
 - [ ] **3. 通知**：`internal/notify`、启动参数、`notify test`、发不出去时的提示
 - [ ] **4. 网页**：按第 3 期的原型

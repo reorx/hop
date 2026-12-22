@@ -1,11 +1,13 @@
 $ ssh hop set vendor-a --group 东区 --until 2027-06-30 --note 换了联系人：bob
 已修改 vendor-a：分组改为“东区”，到期改为 2027-06-30，备注改为“换了联系人：bob”。
+现在能登录 vendor-a 的人：alice、bob（管理员）。
 
 $ ssh hop set vendor-a --group 东区
 没有改动，vendor-a 原来就是这样。
 
 $ ssh hop set vendor-a --group - --until never --note
 已修改 vendor-a：去掉了分组，到期改为一直有效，去掉了备注。
+现在能登录 vendor-a 的人：alice、bob（管理员）。
 
 $ ssh hop set vendor-a
 [stderr]

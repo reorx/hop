@@ -1,25 +1,20 @@
 $ ssh hop person add 王工 < key.pub
-已加入 王工：ssh-ed25519 SHA256:IdfTEGh05yGDQLof4pjOPWfNNFnFZ/jjOZpCTEJVd3o
-以后接入的机器会自动带上这把公钥。
-
-已经接入的 4 台机器上还没有它，王工 用这把公钥登录不了这几台。
-在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
-
-  pub=$(ssh hop keys) && for m in root@ctrl-0.hop root@ctrl-1.hop root@vendor-a.hop root@vendor-b.hop; do
-    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
-  done
-
-ctrl-0、ctrl-1、vendor-b 现在登录不了，等能登录了再执行一次。
+已加入成员 王工：ssh-ed25519 SHA256:IdfTEGh05yGDQLof4pjOPWfNNFnFZ/jjOZpCTEJVd3o
+王工 现在什么都登录不了。
+开放分组或单台机器：
+  ssh hop grant 王工 --group 组
+  ssh hop grant 王工 --machine 机器
 
 $ ssh hop person add bob < bob2.pub
 已给 bob 加上一把公钥：ssh-ed25519 SHA256:rkoU62AuVeitRwi/fpmOD79iTkZPIoAYN/7d0Pn42t4 bob@home
-以后接入的机器会自动带上这把公钥。
+bob 现在能登录所有机器，也能管理 hop。
 
-已经接入的 4 台机器上还没有它，bob 用这把公钥登录不了这几台。
+机器上还要有这把公钥，才能用它登录。
 在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
 
-  pub=$(ssh hop keys) && for m in root@ctrl-0.hop root@ctrl-1.hop root@vendor-a.hop root@vendor-b.hop; do
+  pub=$(ssh hop keys bob) && for m in root@ctrl-0.hop root@ctrl-1.hop root@vendor-a.hop root@vendor-b.hop; do
     echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
   done
 
 ctrl-0、ctrl-1、vendor-b 现在登录不了，等能登录了再执行一次。
+以后接入的机器会自动装上，不用再执行。

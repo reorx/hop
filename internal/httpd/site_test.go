@@ -35,6 +35,15 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// anAdmin is what tests add people as when it is not about access.
+var anAdmin = store.AccessEdit{Role: store.RoleAdmin}
+
+// asAdmin is the same for ops.
+var asAdmin = ops.AccessEdit{Role: store.RoleAdmin}
+
+// made is must for what also tells how the change affected who may log in where.
+func made[T any](v T, _ store.AccessChange, err error) T { return must(v, err) }
+
 func check(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -58,6 +67,7 @@ type fakeLive struct {
 	status   map[int64]hub.Status
 	keys     map[string]bool
 	checking func() // is called while a check is going on
+	dropped  []hub.Dropped
 }
 
 func (f *fakeLive) KeysInUse() map[string]bool { return f.keys }
@@ -106,6 +116,8 @@ func (f *fakeLive) DropSessions(id int64) int {
 
 func (f *fakeLive) DropPerson(int64) {}
 
+func (f *fakeLive) DropNotAllowed() ([]hub.Dropped, error) { return f.dropped, nil }
+
 // hop is a hop in a bubble of fake time, with its web pages.
 type hop struct {
 	*testing.T
@@ -153,7 +165,15 @@ func (h *hop) at(moment string) {
 
 func (h *hop) person(name string, key byte, comment string) int64 {
 	h.Helper()
-	return must(h.ops.AddPerson(h.ctx, h.alice, name, []byte(keyLine(key, comment)))).Person.ID
+	return must(h.ops.AddPerson(h.ctx, h.alice, name, []byte(keyLine(key, comment)), h.newcomer(name))).Person.ID
+}
+
+// newcomer is what to add somebody with: an administrator, if they are not there yet.
+func (h *hop) newcomer(name string) ops.AccessEdit {
+	if _, err := h.store.PersonByName(h.ctx, name); err == nil {
+		return ops.AccessEdit{}
+	}
+	return asAdmin
 }
 
 func (h *hop) invite(name string, o ops.InviteOptions) string {
@@ -177,7 +197,7 @@ func (h *hop) pending(name string, o ops.InviteOptions) (check string) {
 
 func (h *hop) active(name string, o ops.InviteOptions) ops.Machine {
 	h.Helper()
-	return must(h.ops.Confirm(h.ctx, h.alice, name, h.pending(name, o)))
+	return must(h.ops.Confirm(h.ctx, h.alice, name, h.pending(name, o))).Machine
 }
 
 func (h *hop) connect(m ops.Machine, state hub.State, c *hub.Check, logins ...hub.Login) {
@@ -207,7 +227,7 @@ func settingsOf(group, until, note string) ops.InviteOptions {
 
 func (h *hop) machine(name string) ops.Machine {
 	h.Helper()
-	return must(h.ops.Machine(h.ctx, name))
+	return must(h.ops.Machine(h.ctx, h.alice, name))
 }
 
 // browser keeps the cookies that hop sets, as a browser would.

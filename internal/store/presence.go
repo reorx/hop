@@ -11,8 +11,10 @@ const (
 	ReasonClosed         = "closed"
 	ReasonTimeout        = "timeout"         // presence only
 	ReasonReplaced       = "replaced"        // presence only
+	ReasonUnreachable    = "unreachable"     // presence only, of a machine that hop connects to
 	ReasonKicked         = "kicked"          // sessions only
 	ReasonPersonRemoved  = "person_removed"  // sessions only
+	ReasonUngranted      = "ungranted"       // sessions only
 	ReasonMachineOffline = "machine_offline" // sessions only
 	ReasonRevoked        = "revoked"
 	ReasonServerStop     = "server_stop"

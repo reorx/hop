@@ -1,4 +1,4 @@
-{{define "log"}}<div class="page"><h1>记录</h1><p>谁在什么时候登录了哪台机器、多久，以及机器的接入和上下线。登录后输入的内容 hop 看不到，也没有记录。保留一年。</p>
+{{define "log"}}<div class="page"><h1>记录</h1><p>谁在什么时候登录了哪台机器、多久，以及机器的接入和上下线、权限的变化。登录后输入的内容 hop 看不到，也没有记录。保留一年。</p>
 <form class="filters" method="get" action="/log" data-filter><label>时间<select name="since">{{template "options" .Since}}</select></label>
 <label>机器<select name="machine">{{template "options" .Machines}}</select></label>
 <label>事情<select name="kind">{{template "options" .Kinds}}</select></label><noscript><div class="acts"><button>筛选</button></div></noscript></form>

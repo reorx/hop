@@ -1,0 +1,137 @@
+$ ssh hop person ls
+名字   公钥类型     指纹                                                上次使用  注释
+alice  ssh-ed25519  SHA256:Vx+u7dB67YDyNjfsUXqCWuzQLpxrf/u+NXLI5pMS2x4  还没用过  alice@laptop
+bob    ssh-ed25519  SHA256:Nh8i+fRGZUECpS1YUH4GSEh/EGwkVOiMhj1YdLo3fJo  还没用过  bob@work
+carol  ssh-ed25519  SHA256:Hb6t5ic9gLkAE7zGzzLysIxNbroZ8K8yWfgUkZNbyEE  还没用过  carol@home
+carol  ssh-ed25519  SHA256:egbpXKcmXIW/BjtlvpeC4uwOfQiCpqG2w5W9+kKXma4  还没用过  carol@work
+dave   ssh-ed25519  SHA256:IdfTEGh05yGDQLof4pjOPWfNNFnFZ/jjOZpCTEJVd3o  还没用过  dave@home
+erin   ssh-ed25519  SHA256:mMPyKWoIsWC7q+soTyAD7CkbjXnZZ1lWkenrZdxi1pk  还没用过  erin@home
+frank  ssh-ed25519  SHA256:tCd+UZNpUcudb/aaXes2n1UisnByQQ6/38IGYwLhE88  还没用过  frank@home
+王工   ssh-ed25519  SHA256:rkoU62AuVeitRwi/fpmOD79iTkZPIoAYN/7d0Pn42t4  还没用过  王工@home
+
+能登录哪些机器
+alice  管理员  所有机器
+bob    管理员  所有机器
+carol  成员    分组 现场：ctrl-0、ctrl-1
+dave   成员    单独开放：lab-1
+erin   管理员  所有机器
+frank  成员    分组 现场：ctrl-0、ctrl-1
+               分组 码头：cam-1（还没接入）、dock-1、dock-2
+               单独开放：lab-1
+王工   成员    还没有开放任何机器
+
+$ ssh hop person ls --json
+{
+  "people": [
+    {
+      "name": "alice",
+      "role": "admin",
+      "created_at": "2026-10-01T01:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:Vx+u7dB67YDyNjfsUXqCWuzQLpxrf/u+NXLI5pMS2x4",
+          "type": "ssh-ed25519",
+          "comment": "alice@laptop",
+          "created_at": "2026-10-01T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "bob",
+      "role": "admin",
+      "created_at": "2026-12-22T01:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:Nh8i+fRGZUECpS1YUH4GSEh/EGwkVOiMhj1YdLo3fJo",
+          "type": "ssh-ed25519",
+          "comment": "bob@work",
+          "created_at": "2026-12-22T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "carol",
+      "role": "member",
+      "groups": [
+        "现场"
+      ],
+      "created_at": "2026-12-22T01:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:Hb6t5ic9gLkAE7zGzzLysIxNbroZ8K8yWfgUkZNbyEE",
+          "type": "ssh-ed25519",
+          "comment": "carol@home",
+          "created_at": "2026-12-22T01:00:00Z"
+        },
+        {
+          "fingerprint": "SHA256:egbpXKcmXIW/BjtlvpeC4uwOfQiCpqG2w5W9+kKXma4",
+          "type": "ssh-ed25519",
+          "comment": "carol@work",
+          "created_at": "2026-12-22T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "dave",
+      "role": "member",
+      "machines": [
+        "lab-1"
+      ],
+      "created_at": "2026-12-22T01:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:IdfTEGh05yGDQLof4pjOPWfNNFnFZ/jjOZpCTEJVd3o",
+          "type": "ssh-ed25519",
+          "comment": "dave@home",
+          "created_at": "2026-12-22T01:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "erin",
+      "role": "admin",
+      "created_at": "2026-12-22T07:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:mMPyKWoIsWC7q+soTyAD7CkbjXnZZ1lWkenrZdxi1pk",
+          "type": "ssh-ed25519",
+          "comment": "erin@home",
+          "created_at": "2026-12-22T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "frank",
+      "role": "member",
+      "groups": [
+        "现场",
+        "码头"
+      ],
+      "machines": [
+        "lab-1"
+      ],
+      "created_at": "2026-12-22T07:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:tCd+UZNpUcudb/aaXes2n1UisnByQQ6/38IGYwLhE88",
+          "type": "ssh-ed25519",
+          "comment": "frank@home",
+          "created_at": "2026-12-22T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "王工",
+      "role": "member",
+      "created_at": "2026-12-22T01:00:00Z",
+      "keys": [
+        {
+          "fingerprint": "SHA256:rkoU62AuVeitRwi/fpmOD79iTkZPIoAYN/7d0Pn42t4",
+          "type": "ssh-ed25519",
+          "comment": "王工@home",
+          "created_at": "2026-12-22T01:00:00Z"
+        }
+      ]
+    }
+  ]
+}

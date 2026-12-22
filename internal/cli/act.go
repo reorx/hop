@@ -44,7 +44,7 @@ func (c *CLI) invite(ctx context.Context, in call) (result, error) {
 	if invitation.Replaced {
 		fmt.Fprintf(&b, "之前给 %s 的接入命令已经作废。没写的选项沿用上次的。\n", m.Name)
 	}
-	b.WriteString(summary(m))
+	b.WriteString(summary(m) + whoMayLogIn(m, invitation.Access.Now))
 	return result{text: b.String()}, nil
 }
 
@@ -63,11 +63,20 @@ func summary(m ops.Machine) string {
 	return text.Table(rows, nil)
 }
 
+// whoMayLogIn is a line about everybody who may log in to a machine.
+func whoMayLogIn(m ops.Machine, now []ops.PersonMachine) string {
+	begin := "现在能登录 " + m.Name + " 的人："
+	if m.State == ops.StateInvited {
+		begin = "接入后能登录的人："
+	}
+	return begin + strings.Join(text.WhoMayLogIn(now), "，") + "。\n"
+}
+
 func (c *CLI) confirm(ctx context.Context, in call) (result, error) {
 	name := in.args[0]
 	m, err := c.ops.Confirm(ctx, in.PersonID, name, strings.Join(in.args[1:], " "))
 	if errors.Is(err, ops.ErrCodeMismatch) {
-		if m, findErr := c.ops.Machine(ctx, name); findErr == nil {
+		if m, findErr := c.ops.Machine(ctx, in.PersonID, name); findErr == nil {
 			name = m.Name
 		}
 		return result{}, &mismatchError{name, err}
@@ -82,7 +91,9 @@ func (c *CLI) confirm(ctx context.Context, in call) (result, error) {
 先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
 
   ssh hop known-hosts > ~/.ssh/known_hosts.hop
-`, m.Name, m.LoginCommand())}, nil
+
+能登录 %s 的人：%s。
+`, m.Name, m.LoginCommand(), m.Name, strings.Join(text.WhoMayLogIn(m.Access.Now), "，"))}, nil
 }
 
 func (c *CLI) refuse(ctx context.Context, in call) (result, error) {
@@ -90,7 +101,15 @@ func (c *CLI) refuse(ctx context.Context, in call) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	return result{text: fmt.Sprintf("已拒绝 %s，这台机器的密钥永久作废。\n要接入正确的机器，重新生成一条接入命令：ssh hop invite %s\n", m.Name, m.Name)}, nil
+	return result{text: fmt.Sprintf("已拒绝 %s，这台机器的密钥永久作废。\n要接入正确的机器，重新生成一条接入命令：ssh hop invite %s\n", m.Name, m.Name) + grantsGone(m)}, nil
+}
+
+// grantsGone is a line about what else ended with a machine, or "".
+func grantsGone(m ops.EndedMachine) string {
+	if len(m.Granted) == 0 {
+		return ""
+	}
+	return text.GrantsGone(m.Granted) + "\n"
 }
 
 func (c *CLI) set(ctx context.Context, in call) (result, error) {
@@ -104,7 +123,11 @@ func (c *CLI) set(ctx context.Context, in call) (result, error) {
 	if changed == (store.MachineUpdate{}) {
 		return result{text: "没有改动，" + m.Name + " 原来就是这样。\n"}, nil
 	}
-	return result{text: "已修改 " + m.Name + "：" + text.Changes(changed) + "。\n"}, nil
+	t := "已修改 " + m.Name + "：" + text.Changes(changed) + "。\n"
+	if changed.Group != nil {
+		t += whoMayLogIn(m.Machine, m.Access.Now) + lossText(m.Access) + keysText(m.Access, needKeys(text.People(m.Access.Gained)), text.People(m.Access.Lost))
+	}
+	return result{text: t}, nil
 }
 
 func (c *CLI) kick(ctx context.Context, in call) (result, error) {
@@ -112,7 +135,7 @@ func (c *CLI) kick(ctx context.Context, in call) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	m, err := c.ops.Machine(ctx, in.args[0])
+	m, err := c.ops.Machine(ctx, in.PersonID, in.args[0])
 	if err != nil {
 		return result{}, err
 	}
@@ -128,7 +151,7 @@ func (c *CLI) revoke(ctx context.Context, in call) (result, error) {
 		return result{}, err
 	}
 	if was.State == ops.StateInvited {
-		return result{text: fmt.Sprintf("已作废 %s 的接入命令。\n", was.Name)}, nil
+		return result{text: fmt.Sprintf("已作废 %s 的接入命令。\n", was.Name) + grantsGone(was)}, nil
 	}
 	effect := "它的密钥永久作废"
 	switch {
@@ -137,11 +160,11 @@ func (c *CLI) revoke(ctx context.Context, in call) (result, error) {
 	case was.Active() && was.State != ops.StateOffline:
 		effect = "机器已断开，" + effect
 	}
-	return result{text: fmt.Sprintf("已吊销 %s：%s。\n要重新接入，生成一条新的接入命令：ssh hop invite %s\n", was.Name, effect, was.Name)}, nil
+	return result{text: fmt.Sprintf("已吊销 %s：%s。\n要重新接入，生成一条新的接入命令：ssh hop invite %s\n", was.Name, effect, was.Name) + grantsGone(was)}, nil
 }
 
 func (c *CLI) check(ctx context.Context, in call) (result, error) {
-	m, err := c.ops.Check(ctx, in.args[0])
+	m, err := c.ops.Check(ctx, in.PersonID, in.args[0])
 	if err != nil {
 		return result{}, err
 	}
@@ -155,8 +178,8 @@ func (c *CLI) check(ctx context.Context, in call) (result, error) {
 	default:
 		t = m.Name + " " + text.State(m, now) + "。\n"
 	}
-	if advice := c.advice(m, now); advice != "" {
-		t += "\n" + advice + "\n"
+	if in.member {
+		return result{text: t + paragraph(text.AdviceForMembers(m))}, nil
 	}
-	return result{text: t}, nil
+	return result{text: t + paragraph(c.advice(m, now))}, nil
 }

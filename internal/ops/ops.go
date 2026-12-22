@@ -2,8 +2,10 @@
 // the web pages both go through it.
 //
 // Names of machines are taken as people type them, in any case and with or
-// without .hop. by is the ID of the person who asks, 0 for the server itself.
-// Mistakes and refusals come back as the errors in errors.go.
+// without .hop. by is the ID of the person who asks, 0 for the server itself, who
+// may do and see everything. Members see the machines that they may log in to, and
+// about these only what concerns them. Everything else is ErrNotAllowed for them,
+// and a machine that is not for them looks like one that does not exist. Mistakes and refusals come back as the errors in errors.go.
 package ops
 
 import (
@@ -20,6 +22,7 @@ type Live interface {
 	Check(ctx context.Context, machineID int64) (hub.Status, error)
 	DropMachine(machineID int64, reason string)
 	DropSessions(machineID int64) int
+	DropNotAllowed() ([]hub.Dropped, error)
 	DropPerson(personID int64)
 	KeysInUse() map[string]bool
 }
@@ -42,6 +45,9 @@ func New(s *store.Store, live Live, publicURL string) *Ops {
 }
 
 // Events returns the newest first.
-func (o *Ops) Events(ctx context.Context, f store.EventFilter) ([]store.Event, error) {
+func (o *Ops) Events(ctx context.Context, by int64, f store.EventFilter) ([]store.Event, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return nil, err
+	}
 	return o.store.Events(ctx, f)
 }

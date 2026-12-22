@@ -17,12 +17,12 @@ import (
 // overview is ls with the help below it.
 func (c *CLI) overview(ctx context.Context, in call) (result, error) {
 	out, err := c.list(ctx, in)
-	out.text += "\n" + helpText()
+	out.text += "\n" + helpText(in.member)
 	return out, err
 }
 
 func (c *CLI) list(ctx context.Context, in call) (result, error) {
-	machines, err := c.ops.Machines(ctx, true)
+	machines, err := c.ops.Machines(ctx, in.PersonID, true)
 	if err != nil {
 		return result{}, err
 	}
@@ -34,8 +34,12 @@ func (c *CLI) list(ctx context.Context, in call) (result, error) {
 	for _, m := range shown {
 		list = append(list, machineToJSON(m))
 	}
-	out := result{json: map[string]any{"machines": list}, text: machineTable(shown, time.Now())}
-	if len(shown) == 0 {
+	out := result{json: map[string]any{"machines": list}, text: machineTable(shown, time.Now(), in.member)}
+	switch {
+	case len(shown) == 0 && in.member:
+		title, about := text.NothingGranted(in.Person)
+		out.text = title + "。\n" + about + "开放之后，执行 ssh hop ls 就能看到。\n"
+	case len(shown) == 0:
 		out.text = noMachines(len(machines))
 	}
 	return out, nil
@@ -58,8 +62,11 @@ const none = "-"
 // tableWidths keep the columns in place while the states change.
 var tableWidths = []int{9, 15, 18}
 
-func machineTable(machines []ops.Machine, now time.Time) string {
+func machineTable(machines []ops.Machine, now time.Time, member bool) string {
 	rows := [][]string{{"名字", "状态", "时间", "登录中", "到期"}}
+	if member {
+		rows[0][3] = "你的登录" // they are not told about others
+	}
 	otherUsers := slices.ContainsFunc(machines, func(m ops.Machine) bool { return m.LoginUser != "root" })
 	if otherUsers {
 		rows[0] = append(rows[0], "登录用户")
@@ -92,27 +99,40 @@ func machineTable(machines []ops.Machine, now time.Time) string {
 const recentEvents = 10
 
 func (c *CLI) show(ctx context.Context, in call) (result, error) {
-	m, err := c.ops.Machine(ctx, in.args[0])
+	m, err := c.ops.Machine(ctx, in.PersonID, in.args[0])
 	if err != nil {
 		return result{}, err
 	}
-	events, err := c.ops.Events(ctx, store.EventFilter{MachineID: m.ID, Limit: recentEvents})
+	now := time.Now()
+	if in.member {
+		t := m.Name + "\n\n" + text.Table(details(m, nil, now), nil) + paragraph(text.AdviceForMembers(m))
+		return result{text: t, json: jsonShow{Machine: machineToJSON(m)}}, nil
+	}
+	access, err := c.ops.WhoMayLogin(ctx, in.PersonID, m.ID)
+	if err != nil {
+		return result{}, err
+	}
+	events, err := c.ops.Events(ctx, in.PersonID, store.EventFilter{MachineID: m.ID, Limit: recentEvents})
 	if err != nil {
 		return result{}, err
 	}
 	slices.Reverse(events)
-	now := time.Now()
-	t := m.Name + "\n\n" + text.Table(details(m, now), nil)
-	if advice := c.advice(m, now); advice != "" {
-		t += "\n" + advice + "\n"
-	}
+	t := m.Name + "\n\n" + text.Table(details(m, access, now), nil) + paragraph(c.advice(m, now))
 	if len(events) > 0 {
 		t += "\n最近的记录\n" + eventTable(events, now, false)
 	}
-	return result{text: t, json: jsonShow{machineToJSON(m), eventsToJSON(events)}}, nil
+	return result{text: t, json: jsonShow{machineToJSON(m), accessToJSON(access), eventsToJSON(events)}}, nil
 }
 
-func details(m ops.Machine, now time.Time) [][]string {
+// paragraph is t below what comes before it, or "" if it is empty.
+func paragraph(t string) string {
+	if t == "" {
+		return ""
+	}
+	return "\n" + t + "\n"
+}
+
+func details(m ops.Machine, access []ops.PersonMachine, now time.Time) [][]string {
 	var rows [][]string
 	add := func(name, value string) {
 		if value = ops.OneLine(value); strings.TrimSpace(value) != "" {
@@ -127,17 +147,22 @@ func details(m ops.Machine, now time.Time) [][]string {
 	if m.State == ops.StateOnline && !m.HostKeyChanged() {
 		add("登录命令", m.LoginCommand())
 	}
-	for i, l := range m.Logins {
-		name := "正在登录"
-		if i > 0 {
-			name = " " // the same line goes on
+	list := func(name string, lines []string) {
+		for _, line := range lines {
+			rows = append(rows, []string{name, line})
+			name = " " // the same one goes on
 		}
-		rows = append(rows, []string{name, l.Person + "，" + text.When(l.StartedAt, now) + " 起"})
 	}
+	var logins []string
+	for _, l := range m.Logins {
+		logins = append(logins, l.Person+"，"+text.When(l.StartedAt, now)+" 起")
+	}
+	list("正在登录", logins)
 	if m.Check != nil {
 		add("上次检查", text.When(m.Check.At, now))
 	}
 	add("分组", m.Group)
+	list("谁能登录", text.WhoMayLogIn(access))
 	if m.ExpiresAt != nil && m.State != ops.StateRevoked {
 		add("到期", ops.LastDay(*m.ExpiresAt)+" 结束时自动吊销")
 	}
@@ -207,13 +232,13 @@ func (c *CLI) log(ctx context.Context, in call) (result, error) {
 	}
 	filter, about := store.EventFilter{Since: from}, ""
 	if len(in.args) > 0 {
-		m, err := c.ops.Machine(ctx, in.args[0])
+		m, err := c.ops.Machine(ctx, in.PersonID, in.args[0])
 		if err != nil {
 			return result{}, err
 		}
 		filter.Machine, about = m.Name, " "+m.Name
 	}
-	events, err := c.ops.Events(ctx, filter)
+	events, err := c.ops.Events(ctx, in.PersonID, filter)
 	if err != nil {
 		return result{}, err
 	}
@@ -264,10 +289,14 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 	return now.Add(-time.Duration(n) * unit), nil
 }
 
-func (c *CLI) knownHosts(ctx context.Context, _ call) (result, error) {
-	lines, err := c.ops.KnownHosts(ctx)
+func (c *CLI) knownHosts(ctx context.Context, in call) (result, error) {
+	lines, err := c.ops.KnownHosts(ctx, in.PersonID)
 	if err != nil {
 		return result{}, err
+	}
+	if len(lines) == 0 && in.member {
+		title, about := text.NothingGranted(in.Person)
+		return result{note: title + "，所以没有主机密钥。\n" + about + "\n"}, nil
 	}
 	if len(lines) == 0 {
 		return result{note: "还没有放行的机器，所以没有主机密钥。\n"}, nil

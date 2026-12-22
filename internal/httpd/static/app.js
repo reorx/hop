@@ -210,7 +210,7 @@
       if (answer.status === 200) location.reload(); // logged in from another tab
       return;
     }
-    if ([200, 304, 401, 404].includes(answer.status)) {
+    if ([200, 304, 401, 403, 404].includes(answer.status)) {
       failures = 0;
       regain();
       take(answer);

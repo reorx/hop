@@ -2,6 +2,7 @@ $ ssh hop show invited
 invited
 
 状态      等机器执行命令，今天 15:00 生成
+谁能登录  alice（管理员）
 登录用户  ubuntu
 
 接入命令在明天 15:00 前有效。命令找不到了就重新生成，旧的会作废：
@@ -14,6 +15,7 @@ $ ssh hop show too-late
 too-late
 
 状态      接入命令已过期，昨天 14:00 生成
+谁能登录  alice（管理员）
 登录用户  root
 
 24 小时内没有机器执行接入命令。重新生成一条：
@@ -26,6 +28,7 @@ $ ssh hop show never
 never
 
 状态      已放行，等它连上来，今天 15:00 放行
+谁能登录  alice（管理员）
 登录用户  root
 系统      Debian 12，x86_64
 主机名    edge-node-01
@@ -44,6 +47,7 @@ $ ssh hop show connecting
 connecting
 
 状态      刚连上，正在检查，今天 15:00 起
+谁能登录  alice（管理员）
 登录用户  ubuntu
 系统      Debian 12，x86_64
 主机名    edge-node-02
@@ -61,6 +65,7 @@ other-key
 
 状态      可以登录，今天 15:00 起
 上次检查  今天 15:00
+谁能登录  alice（管理员）
 登录用户  root
 系统      Debian 12，x86_64
 主机名    edge-node-03
@@ -83,6 +88,7 @@ turned-away
 
 状态      暂时拒绝登录，今天 15:00 起
 上次检查  今天 15:00
+谁能登录  alice（管理员）
 登录用户  root
 系统      Debian 12，x86_64
 主机名    edge-node-04

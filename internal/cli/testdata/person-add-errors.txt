@@ -58,6 +58,6 @@ $ ssh hop person add
 
 $ ssh hop person
 [stderr]
-person 后面要写 ls、add 或 rm
+person 后面要写 ls、add、set 或 rm
 查看用法：ssh hop help
 [exit 2]

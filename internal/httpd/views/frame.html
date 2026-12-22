@@ -10,12 +10,13 @@
 </head>
 <body>
 <div id="app" data-address="{{.Address}}" data-clock="{{.Clock}}" data-offset="{{.Offset}}">
-{{- if .Person}}
+{{- if .Who.Person}}
 <div class="top"><a class="logo" href="/">hop</a><nav aria-label="主导航">
 <a href="/"{{if eq .Section "machines"}} aria-current="page"{{end}}>机器</a>
+{{- if not .Who.Member}}
 <a href="/people"{{if eq .Section "people"}} aria-current="page"{{end}}>人员</a>
-<a href="/log"{{if eq .Section "log"}} aria-current="page"{{end}}>记录</a></nav>
-<details class="me"><summary>{{.Person}}</summary><form method="post" action="/logout"><button>退出登录</button><button name="all" value="1">退出所有浏览器</button></form></details></div>
+<a href="/log"{{if eq .Section "log"}} aria-current="page"{{end}}>记录</a>{{end}}</nav>
+<details class="me"><summary>{{.Who.Person}}</summary><form method="post" action="/logout"><button>退出登录</button><button name="all" value="1">退出所有浏览器</button></form></details></div>
 <p class="zone" hidden>页面上的时间是 {{.Zone}}，和你的电脑不同。</p>
 {{- end}}
 <div id="page">{{.Body}}</div>
@@ -26,5 +27,7 @@
 {{end}}
 
 {{define "command"}}{{if .Where}}<div class="run"><b>{{.Where}}</b>{{end}}<div class="cmd{{if .Big}} big{{end}}"><code>{{.Line}}</code><button type="button" data-copy>复制</button></div>{{if .Where}}</div>{{end}}{{end}}
+
+{{define "forbidden"}}<div class="page"><h1>{{.}}</h1><p>你是成员，能登录开放给你的机器。</p><div class="acts"><a class="btn pri" href="/">看我能登录的机器</a></div></div>{{end}}
 
 {{define "missing"}}<div class="page"><h1>{{.}}</h1><div class="acts"><a class="btn" href="/">查看全部机器</a></div></div>{{end}}

@@ -42,14 +42,14 @@ func TestPersonAdd(t *testing.T) {
 	mustHop(t, "init", "--data-dir", dir)
 	first, _, firstFile := keyPair(t, "alice@laptop")
 	out := mustHop(t, "person", "add", "alice", "--key-file", firstFile, "--data-dir", dir)
-	if !strings.Contains(out, "alice") || !strings.Contains(out, ssh.FingerprintSHA256(first)) {
+	if !strings.Contains(out, "已加入管理员 alice") || !strings.Contains(out, ssh.FingerprintSHA256(first)) {
 		t.Errorf("the output does not say who was added with which key:\n%s", out)
 	}
 	_, _, secondFile := keyPair(t, "")
 	mustHop(t, "person", "add", "--data-dir", dir, "--key-file", secondFile, "alice")
 
 	people := peopleIn(t, dir)
-	if len(people) != 1 || people[0].Name != "alice" || len(people[0].Keys) != 2 || people[0].Keys[0].Comment != "alice@laptop" {
+	if len(people) != 1 || people[0].Name != "alice" || people[0].Role != store.RoleAdmin || len(people[0].Keys) != 2 || people[0].Keys[0].Comment != "alice@laptop" {
 		t.Errorf("people: %+v", people)
 	}
 	s := must(store.Open(filepath.Join(dir, "hop.db")))
@@ -58,6 +58,24 @@ func TestPersonAdd(t *testing.T) {
 		if e.Person != "" || e.Detail["name"] != "alice" {
 			t.Errorf("event %+v", e)
 		}
+	}
+}
+
+// Another key does not make a member an administrator, also not here.
+func TestPersonAddLeavesMembersAlone(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hop")
+	mustHop(t, "init", "--data-dir", dir)
+	key, _, _ := keyPair(t, "bob")
+	s := must(store.Open(filepath.Join(dir, "hop.db")))
+	made(s.AddPerson(t.Context(), "bob", key, "", store.AccessEdit{}, 0, time.Now()))
+	check(t, s.Close())
+	_, _, file := keyPair(t, "bob@new")
+	out := mustHop(t, "person", "add", "bob", "--key-file", file, "--data-dir", dir)
+	if !strings.Contains(out, "已给 bob 加上一把公钥") {
+		t.Errorf("%s", out)
+	}
+	if people := peopleIn(t, dir); len(people) != 1 || people[0].Role != store.RoleMember || len(people[0].Keys) != 2 {
+		t.Errorf("people: %+v", people)
 	}
 }
 
@@ -115,7 +133,7 @@ func TestPersonAddWithMachines(t *testing.T) {
 	enrollMachine(t, dir, machineKey)
 	s := must(store.Open(filepath.Join(dir, "hop.db")))
 	m := must(s.MachineByName(t.Context(), "vendor-a"))
-	check(t, s.Confirm(t.Context(), m.ID, 0, time.Now()))
+	must(s.Confirm(t.Context(), m.ID, 0, time.Now()))
 	check(t, s.Close())
 	_, _, file := keyPair(t, "alice@new")
 	out := mustHop(t, "person", "add", "alice", "--key-file", file, "--data-dir", dir)
@@ -130,7 +148,7 @@ func enrollMachine(t *testing.T, dir string, key ssh.PublicKey) {
 	defer s.Close()
 	code := names.NewInviteCode()
 	in := store.Invitation{Name: "vendor-a", LoginUser: "root", CodeHash: must(names.HashInviteCode(code)), CodeExpiresAt: time.Now().Add(time.Hour)}
-	must(s.Invite(t.Context(), in, 0, time.Now()))
+	made(s.Invite(t.Context(), in, 0, time.Now()))
 	must(s.Enroll(t.Context(), store.Enrollment{CodeHash: in.CodeHash, Key: key}, time.Now()))
 }
 

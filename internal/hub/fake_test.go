@@ -34,6 +34,12 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// anAdmin is what tests add people as when it is not about access.
+var anAdmin = store.AccessEdit{Role: store.RoleAdmin}
+
+// made is must for what also tells how the change affected who may log in where.
+func made[T any](v T, _ store.AccessChange, err error) T { return must(v, err) }
+
 func wantErr(t *testing.T, err, want error) {
 	t.Helper()
 	if !errors.Is(err, want) {
@@ -197,9 +203,9 @@ func (w *world) newKey() ssh.PublicKey {
 func (w *world) newMachine(name string) store.Machine {
 	w.Helper()
 	ctx, now := context.Background(), time.Now()
-	must(w.store.Invite(ctx, store.Invitation{Name: name, LoginUser: "root", CodeHash: name, CodeExpiresAt: now.Add(time.Hour)}, 0, now))
+	made(w.store.Invite(ctx, store.Invitation{Name: name, LoginUser: "root", CodeHash: name, CodeExpiresAt: now.Add(time.Hour)}, 0, now))
 	m := must(w.store.Enroll(ctx, store.Enrollment{CodeHash: name, Key: w.newKey(), HostKeys: []ssh.PublicKey{w.newKey()}}, now))
-	check(w.T, w.store.Confirm(ctx, m.ID, 0, now))
+	must(w.store.Confirm(ctx, m.ID, 0, now))
 	return must(w.store.MachineByID(ctx, m.ID))
 }
 
@@ -223,7 +229,7 @@ func (w *world) online(name, ip string) (store.Machine, *fakeLink) {
 
 func (w *world) newPerson(name string) (*PersonConn, *fakeLink) {
 	w.Helper()
-	return w.connect(must(w.store.AddPerson(context.Background(), name, w.newKey(), "", 0, time.Now())))
+	return w.connect(made(w.store.AddPerson(context.Background(), name, w.newKey(), "", anAdmin, 0, time.Now())))
 }
 
 func (w *world) connect(p store.Person) (*PersonConn, *fakeLink) {

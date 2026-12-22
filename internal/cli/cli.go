@@ -48,10 +48,17 @@ type result struct {
 
 // Run executes the command and returns its exit code.
 func (c *CLI) Run(ctx context.Context, r Request) int {
-	p, cmd, err := understand(r.Line)
+	admin, err := c.ops.IsAdmin(ctx, r.PersonID)
+	p, cmd, mistake := understand(r.Line, !admin)
+	if err == nil {
+		err = mistake
+	}
 	var out result
 	if err == nil {
-		out, err = cmd.run(c, ctx, call{Request: r, parsed: p})
+		out, err = cmd.run(c, ctx, call{Request: r, parsed: p, member: !admin})
+		if _, removed := c.ops.IsAdmin(ctx, r.PersonID); errors.Is(err, ops.ErrNotAllowed) && removed == nil {
+			err = &notAllowedError{cmd.name} // an administrator until a moment ago
+		}
 	}
 	if err != nil {
 		return fail(ctx, r, p, cmd, err)
@@ -69,11 +76,12 @@ func (c *CLI) Run(ctx context.Context, r Request) int {
 type call struct {
 	Request
 	parsed
+	member bool // or else an administrator. For words only: ops decides what is allowed
 }
 
-// understand finds the command of a line and checks its arguments. Nothing of
-// the line may be shown if it contains a private key.
-func understand(line string) (p parsed, cmd *command, err error) {
+// understand finds the command of a line and checks its arguments, unless it is
+// not for a member. Nothing of the line may be shown if it contains a private key.
+func understand(line string, member bool) (p parsed, cmd *command, err error) {
 	p, err = parse(line)
 	if ops.HasPrivateKey([]byte(line)) {
 		return p, nil, misuse("命令里带着私钥。hop 没有保存它，但它可能留在了你电脑的命令历史里。私钥不要给任何人")
@@ -82,9 +90,12 @@ func understand(line string) (p parsed, cmd *command, err error) {
 		if err == nil && p.has("help") {
 			return p, helpFor(""), nil
 		}
+		if err == nil {
+			err = overview.repeats(p)
+		}
 		return p, overview, err
 	}
-	cmd, rest, findErr := find(p.args)
+	cmd, rest, findErr := findFor(member, p.args)
 	switch {
 	case findErr != nil:
 		return p, nil, findErr
@@ -139,9 +150,10 @@ func writeJSON(w io.Writer, v any) {
 
 // Codes of errors in JSON.
 const (
-	codeUsage    = "usage"
-	codeNotFound = "not_found"
-	codeInternal = "internal"
+	codeUsage      = "usage"
+	codeNotFound   = "not_found"
+	codeNotAllowed = "not_allowed"
+	codeInternal   = "internal"
 )
 
 type failure struct {
@@ -154,17 +166,27 @@ type failure struct {
 // explain puts an error into words and says what helps.
 func explain(err error) failure {
 	var (
-		usage    *usageError
-		input    *ops.InputError
-		notFound *ops.NotFoundError
-		status   *ops.StatusError
-		inUse    *ops.KeyInUseError
-		mismatch *mismatchError
+		usage      *usageError
+		notAllowed *notAllowedError
+		input      *ops.InputError
+		notFound   *ops.NotFoundError
+		status     *ops.StatusError
+		inUse      *ops.KeyInUseError
+		mismatch   *mismatchError
+		noGroup    *ops.NoGroupError
+		notGranted *ops.NotGrantedError
+		admin      *ops.AdminError
+		member     *ops.MemberError
+		exists     *ops.PersonExistsError
 	)
 	message := ops.OneLine(err.Error()) // it may repeat what the user wrote
 	switch {
 	case errors.As(err, &usage):
 		return failure{codeUsage, ExitUsage, message, ""}
+	case errors.As(err, &notAllowed):
+		return failure{codeNotAllowed, ExitFailed, message, ""}
+	case errors.Is(err, ops.ErrNotAllowed):
+		return failure{codeNotAllowed, ExitFailed, "你已经被移除，不能再使用 hop", "要继续使用，请联系管理员"}
 	case errors.As(err, &input) && input.Field == ops.FieldKey:
 		return failure{"", ExitFailed, message, "把公钥文件传进来：ssh hop person add 名字 < 公钥文件.pub"}
 	case errors.As(err, &input) && input.Field == ops.FieldCode:
@@ -173,13 +195,25 @@ func explain(err error) failure {
 		return failure{codeUsage, ExitUsage, message, ""}
 	case errors.As(err, &notFound) && notFound.Person != "":
 		return failure{codeNotFound, ExitFailed, message, "查看所有人：ssh hop person ls"}
+	case errors.As(err, &notFound) && notFound.Member:
+		return failure{codeNotFound, ExitFailed, message, "查看你能登录的机器：ssh hop ls"}
 	case errors.As(err, &notFound):
 		return failure{codeNotFound, ExitFailed, message, "查看所有机器：ssh hop ls --all"}
 	case errors.As(err, &status):
 		return failure{"", ExitFailed, message, statusHint(status)}
 	case errors.As(err, &mismatch):
 		return failure{"", ExitFailed, message, "请对方重新看一遍机器屏幕。还是对不上，说明这不是要接入的机器，不要放行，拒绝它：ssh hop refuse " + mismatch.machine}
-	case errors.As(err, &inUse), errors.Is(err, ops.ErrRemoveSelf):
+	case errors.As(err, &noGroup):
+		return failure{"", ExitFailed, message, "机器的分组这样设：ssh hop set 机器 --group 组"}
+	case errors.As(err, &notGranted) && notGranted.ViaGroup != "":
+		return failure{"", ExitFailed, message, "要收回整个分组：ssh hop ungrant " + notGranted.Person.Name + " --group " + notGranted.ViaGroup}
+	case errors.As(err, &admin) && admin.Drop:
+		return failure{"", ExitFailed, message, "先改成成员：ssh hop person set " + admin.Person + " --member"}
+	case errors.As(err, &member):
+		return failure{"", ExitFailed, message, fmt.Sprintf("要开放：ssh hop grant %s --group 组\n要收回：ssh hop ungrant %s --group 组", member.Person, member.Person)}
+	case errors.As(err, &exists):
+		return failure{"", ExitFailed, message, fmt.Sprintf("只加公钥：ssh hop person add %s < 公钥文件.pub\n要开放：ssh hop grant %s --group 组", exists.Person, exists.Person)}
+	case errors.As(err, &inUse), errors.As(err, &notGranted), errors.As(err, &admin), errors.Is(err, ops.ErrRemoveSelf), errors.Is(err, ops.ErrDemoteSelf):
 		return failure{"", ExitFailed, message, ""}
 	}
 	return failure{codeInternal, ExitFailed, "hop 内部出错，操作可能没有完成。原因记在服务器上 hop 的日志里", ""}

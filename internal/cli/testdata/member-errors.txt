@@ -1,0 +1,55 @@
+$ ssh hop invite vendor-c --group 现场  # carol
+[stderr]
+invite 只有管理员能用。你能用的命令：ls、show、known-hosts、check、web、help、version
+[exit 1]
+
+$ ssh hop person  # carol
+[stderr]
+person 只有管理员能用。你能用的命令：ls、show、known-hosts、check、web、help、version
+[exit 1]
+
+$ ssh hop log --json  # carol
+{
+  "error": {
+    "code": "not_allowed",
+    "message": "log 只有管理员能用。你能用的命令：ls、show、known-hosts、check、web、help、version"
+  }
+}
+[stderr]
+log 只有管理员能用。你能用的命令：ls、show、known-hosts、check、web、help、version
+[exit 1]
+
+$ ssh hop help revoke  # carol
+[stderr]
+revoke 只有管理员能用。你能用的命令：ls、show、known-hosts、check、web、help、version
+[exit 1]
+
+$ ssh hop ls --all  # carol
+[stderr]
+ls 没有 --all 这个选项
+查看用法：ssh hop help ls
+[exit 2]
+
+$ ssh hop nonsense  # carol
+[stderr]
+没有 nonsense 这个命令
+查看用法：ssh hop help
+[exit 2]
+
+$ ssh hop show dock-1  # carol
+[stderr]
+没有叫 dock-1 的机器，或者没有开放给你
+查看你能登录的机器：ssh hop ls
+[exit 1]
+
+$ ssh hop show nobody --json  # carol
+{
+  "error": {
+    "code": "not_found",
+    "message": "没有叫 nobody 的机器，或者没有开放给你"
+  }
+}
+[stderr]
+没有叫 nobody 的机器，或者没有开放给你
+查看你能登录的机器：ssh hop ls
+[exit 1]

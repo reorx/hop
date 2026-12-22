@@ -1,0 +1,30 @@
+$ ssh hop   # 王工
+还没有开放给你的机器。
+你已经加入 hop，名字是 王工。请管理员给你开放要用的机器。开放之后，执行 ssh hop ls 就能看到。
+
+用法：ssh hop 命令 [参数]
+
+查看
+  ls                        列出你能登录的机器
+  show 名字                 一台机器的详情
+  known-hosts               输出你能登录的机器的主机密钥
+  check 名字                立刻检查一次登录服务
+
+其他
+  web [--qr]                取得登录网页的链接
+  help [命令]               显示用法
+  version                   显示 hop 的版本号
+
+登录机器：ssh 名字.hop
+查看一个命令的用法：ssh hop help 命令
+ls、show、web 加上 --json 就输出 JSON，给程序用。
+
+$ ssh hop ls --json  # 王工
+{
+  "machines": []
+}
+
+$ ssh hop known-hosts  # 王工
+[stderr]
+还没有开放给你的机器，所以没有主机密钥。
+你已经加入 hop，名字是 王工。请管理员给你开放要用的机器。

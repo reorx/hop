@@ -1,0 +1,13 @@
+$ ssh hop revoke cam-2
+已作废 cam-2 的接入命令。
+单独开放给 dave 的授权也去掉了，用同一个名字重新接入后要再开放。
+
+$ ssh hop refuse dock-2
+已拒绝 dock-2，这台机器的密钥永久作废。
+要接入正确的机器，重新生成一条接入命令：ssh hop invite dock-2
+单独开放给 dave 的授权也去掉了，用同一个名字重新接入后要再开放。
+
+$ ssh hop revoke ctrl-0
+已吊销 ctrl-0：机器和 3 个正在进行的登录都已断开，它的密钥永久作废。
+要重新接入，生成一条新的接入命令：ssh hop invite ctrl-0
+单独开放给 carol、dave 的授权也去掉了，用同一个名字重新接入后要再开放。

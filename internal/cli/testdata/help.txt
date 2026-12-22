@@ -19,11 +19,18 @@ $ ssh hop help
   revoke 名字               吊销机器
 
 管理人
-  person ls                 列出所有人和他们的公钥
-  person add 名字 < 公钥文件.pub
+  person ls                 列出所有人、他们的公钥、能登录哪些机器
+  person add 名字 [--admin] [--group 组]… [--machine 机器]… < 公钥文件.pub
                             加人，或给已有的人加一把公钥
+  person set 名字 --admin 或 --member [--group 组]… [--machine 机器]…
+                            改成管理员或成员
   person rm 名字            移除人
-  keys                      输出所有人的公钥，用来补装到已接入的机器上
+  grant 人名 [--group 组]… [--machine 机器]…
+                            给成员开放分组或单台机器
+  ungrant 人名 [--group 组]… [--machine 机器]… 或 --all
+                            收回开放给成员的分组或机器
+  keys [人名] 或 --machine 机器
+                            输出公钥，用来补装到已接入的机器上
 
 其他
   web [--qr]                取得登录网页的链接
@@ -49,7 +56,7 @@ $ ssh hop help ls
 $ ssh hop help show
 用法：ssh hop show 名字 [--json]
 
-显示一台机器的状态、系统、来源地址、谁在登录和最近的记录。登录不了时，说明可能的原因和怎么办。
+显示一台机器的状态、系统、来源地址、谁能登录、谁在登录和最近的记录。登录不了时，说明可能的原因和怎么办。
 
 选项：
   --json           输出 JSON，给程序用
@@ -121,28 +128,73 @@ $ ssh hop help revoke
 $ ssh hop help person ls
 用法：ssh hop person ls [--json]
 
-列出所有人和他们的公钥。这里的每个人都能登录和管理所有机器，只加完全信任的人。
+列出所有人和他们的公钥，以及每个人是管理员还是成员、能登录哪些机器。
+管理员能登录所有机器，也能接入、吊销机器和增减人员。成员只能登录开放给他的机器，也只看得到这些。
 
 选项：
   --json           输出 JSON，给程序用
 
 $ ssh hop help person add
-用法：ssh hop person add 名字 < 公钥文件.pub
+用法：ssh hop person add 名字 [--admin] [--group 组]… [--machine 机器]… < 公钥文件.pub
 
 加人，公钥从标准输入读：
-  ssh hop person add alice < alice.pub
-名字已经存在，就给这个人再加一把公钥。
-加进来的人能登录和管理所有机器，只加完全信任的人。
+  ssh hop person add alice --group 供应商 < alice.pub
+加进来的是成员，能登录这里写的分组和机器。都不写就什么都登录不了，以后用 ssh hop grant 开放。
+名字已经存在，就给这个人再加一把公钥，这时不能写别的选项。
+管理员能登录所有机器，也能接入、吊销机器和增减人员。成员只能登录开放给他的机器，也只看得到这些。
+
+选项：
+  --admin          管理员：能登录所有机器，也能接入、吊销机器和增减人员
+  --group 组       开放这个分组的所有机器，包括以后接入的，可以写多次
+  --machine 机器   单独开放这一台，可以写多次
+
+$ ssh hop help person set
+用法：ssh hop person set 名字 --admin 或 --member [--group 组]… [--machine 机器]…
+
+把一个人改成管理员或成员。改成成员时可以同时开放分组和机器，没有写的都不能再登录，正在进行的登录立刻断开。不能把自己改成成员。
+管理员能登录所有机器，也能接入、吊销机器和增减人员。成员只能登录开放给他的机器，也只看得到这些。
+
+选项：
+  --admin          管理员：能登录所有机器，也能接入、吊销机器和增减人员
+  --member         成员：只能登录开放给他的机器，也只看得到这些
+  --group 组       开放这个分组的所有机器，包括以后接入的，可以写多次
+  --machine 机器   单独开放这一台，可以写多次
 
 $ ssh hop help person rm
 用法：ssh hop person rm 名字
 
 立刻断开这个人的所有登录，作废他的公钥。不能移除自己。
 
-$ ssh hop help keys
-用法：ssh hop keys
+$ ssh hop help grant
+用法：ssh hop grant 人名 [--group 组]… [--machine 机器]…
 
-输出所有人的公钥，每行一把，可以直接写进机器的 authorized_keys。
+给成员开放分组或单台机器：
+  ssh hop grant alice --group 供应商 --machine ctrl-1
+已经开放过的可以再执行一次，会再给出补装公钥的命令。
+
+选项：
+  --group 组       开放这个分组的所有机器，包括以后接入的，可以写多次
+  --machine 机器   单独开放这一台，可以写多次
+
+$ ssh hop help ungrant
+用法：ssh hop ungrant 人名 [--group 组]… [--machine 机器]… 或 --all
+
+收回开放给成员的分组或单台机器。不能再登录的机器上，正在进行的登录立刻断开，其他的不受影响。
+
+选项：
+  --group 组       收回开放给他的这个分组，可以写多次
+  --machine 机器   收回单独开放给他的这一台，可以写多次
+  --all            全部收回
+
+$ ssh hop help keys
+用法：ssh hop keys [人名] 或 --machine 机器
+
+输出公钥，每行一把，可以直接写进机器的 authorized_keys。不写人名就输出所有人的。
+和对方发来的公钥文件核对指纹：
+  ssh hop keys alice | ssh-keygen -lf -
+
+选项：
+  --machine 机器   能登录这台机器的所有人的公钥
 
 $ ssh hop help web
 用法：ssh hop web [--qr] [--json]

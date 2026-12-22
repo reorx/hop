@@ -43,9 +43,10 @@ func lastSeen(start string) string {
 	return "MAX(" + start + ", COALESCE((SELECT value FROM meta WHERE key = 'last_alive'), " + start + "))"
 }
 
-// Cleanup deletes web sessions that have run out and history older than a year. What is still going on stays,
-// however long ago it began, and so does the latest presence of each machine: it
-// tells since when the machine is offline, and that it has been online at all.
+// Cleanup deletes web sessions that have run out and history older than a year,
+// alerts included. What is still going on stays, however long ago it began, and so
+// does the latest presence of each machine: it tells since when the machine is
+// offline, and that it has been online at all.
 func (s *Store) Cleanup(ctx context.Context, now time.Time) error {
 	limit := formatTime(now.AddDate(-1, 0, 0))
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -56,6 +57,7 @@ func (s *Store) Cleanup(ctx context.Context, now time.Time) error {
 			"DELETE FROM presence WHERE offline_at < ? AND id NOT IN (SELECT MAX(id) FROM presence GROUP BY machine_id)",
 			"DELETE FROM sessions WHERE ended_at < ?",
 			"DELETE FROM events WHERE at < ?",
+			"DELETE FROM alerts WHERE ended_at < ?",
 		} {
 			if _, err := tx.ExecContext(ctx, statement, limit); err != nil {
 				return err

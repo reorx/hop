@@ -15,9 +15,10 @@ const (
 	EventCodeMismatch = "code_mismatch" //
 	EventConfirmed    = "confirmed"     // *
 	EventRefused      = "refused"       // *
-	EventUpdated      = "updated"       // * the changed ones of group, note, expires_at (null when removed)
+	EventUpdated      = "updated"       // * the changed ones of group, note, address, expires_at (null when removed), alert_after (seconds, null for the default)
 	EventRevoked      = "revoked"       // *
 	EventExpired      = "expired"       // *
+	EventAdded        = "added"         // address, user; group and expires_at if set. A machine that hop connects to
 
 	EventOnline         = "online"           // * ip
 	EventOffline        = "offline"          // * reason
@@ -32,9 +33,12 @@ const (
 
 	EventWebLogin = "web_login" // * ip
 
-	EventPersonAdded    = "person_added"     // * name, fingerprint
+	EventPersonAdded    = "person_added"     // * name, fingerprint, role
 	EventPersonKeyAdded = "person_key_added" // * name, fingerprint
 	EventPersonRemoved  = "person_removed"   // * name
+	EventRoleChanged    = "role_changed"     // * name, role
+	EventGranted        = "granted"          // * name, and group or machine
+	EventUngranted      = "ungranted"        // * name, and group or machine
 
 	EventStarted = "started" // version
 	EventStopped = "stopped" //

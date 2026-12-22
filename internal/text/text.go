@@ -126,6 +126,8 @@ func Event(e store.Event) string {
 		return who + "拒绝了这次接入"
 	case store.EventUpdated:
 		return who + "修改了资料：" + Changes(updateIn(e.Detail))
+	case store.EventAdded:
+		return who + "加入了这台机器，由 hop 直接连接 " + detail(e, "address")
 	case store.EventRevoked:
 		return who + "吊销了这台机器"
 	case store.EventExpired:
@@ -148,21 +150,34 @@ func Event(e store.Event) string {
 	case store.EventLogin:
 		return who + "开始登录"
 	case store.EventLogout:
+		why := ""
+		if detail(e, "reason") == store.ReasonUngranted {
+			why = "，因为不再允许登录"
+		}
 		started, err := time.Parse(time.RFC3339, detail(e, "started_at"))
 		if err != nil {
-			return who + "结束登录"
+			return who + "结束登录" + why
 		}
-		return who + SpanAfter("结束登录，用时", e.At.Sub(started))
+		return who + SpanAfter("结束登录，用时", e.At.Sub(started)) + why
 	case store.EventKicked:
 		return fmt.Sprintf("%s断开了 %v 个登录", who, e.Detail["count"])
 	case store.EventWebLogin:
 		return who + "登录了网页"
 	case store.EventPersonAdded:
+		if role := detail(e, "role"); role != "" { // before there were roles, it is missing
+			return who + "加入了" + Role(role) + " " + name
+		}
 		return who + "加入了 " + name
 	case store.EventPersonKeyAdded:
 		return who + "给 " + name + " 加了一把公钥"
 	case store.EventPersonRemoved:
 		return who + "移除了 " + name
+	case store.EventRoleChanged:
+		return who + "把 " + name + " 改成了" + Role(detail(e, "role"))
+	case store.EventGranted:
+		return who + "给 " + name + " 开放了" + granted(e)
+	case store.EventUngranted:
+		return who + "不再给 " + name + " 开放" + granted(e)
 	case store.EventStarted:
 		return "hop 开始运行，版本 " + detail(e, "version")
 	case store.EventStopped:
@@ -174,9 +189,18 @@ func Event(e store.Event) string {
 // offlineReasons leaves out the ones that need no words: the event before says
 // why, or nobody knows more than that the connection ended.
 var offlineReasons = map[string]string{
-	store.ReasonTimeout:    "，机器没有回应",
-	store.ReasonReplaced:   "，机器重新连了一次",
-	store.ReasonServerStop: "，hop 停止运行",
+	store.ReasonTimeout:     "，机器没有回应",
+	store.ReasonUnreachable: "，hop 连不上它",
+	store.ReasonReplaced:    "，机器重新连了一次",
+	store.ReasonServerStop:  "，hop 停止运行",
+}
+
+// granted is what a grant is about. A machine is not named, like everywhere here.
+func granted(e store.Event) string {
+	if group := detail(e, "group"); group != "" {
+		return "分组 " + group
+	}
+	return "这台机器"
 }
 
 func detail(e store.Event, key string) string {
@@ -196,6 +220,16 @@ func updateIn(detail map[string]any) (u store.MachineUpdate) {
 		s, _ := v.(string) // null if it was removed
 		at, _ := time.Parse(time.RFC3339, s)
 		u.ExpiresAt = &at
+	}
+	if s, ok := detail["address"].(string); ok {
+		u.Address = &s
+	}
+	if v, ok := detail["alert_after"]; ok {
+		after := time.Duration(-1) // null for the default
+		if seconds, ok := v.(float64); ok {
+			after = time.Duration(seconds) * time.Second
+		}
+		u.AlertAfter = &after
 	}
 	return u
 }
@@ -218,6 +252,19 @@ func Changes(u store.MachineUpdate) string {
 			changes = append(changes, "到期改为一直有效")
 		} else {
 			changes = append(changes, "到期改为 "+ops.LastDay(*at))
+		}
+	}
+	if u.Address != nil {
+		changes = append(changes, "地址改为 "+*u.Address)
+	}
+	if after := u.AlertAfter; after != nil {
+		switch {
+		case *after < 0:
+			changes = append(changes, "断开多久才通知改回默认")
+		case *after == 0:
+			changes = append(changes, "改为断开后不通知")
+		default:
+			changes = append(changes, "改为"+SpanAfter("断开", *after)+"后通知")
 		}
 	}
 	quoted("备注", u.Note)

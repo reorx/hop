@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,9 @@ func wantErr(t *testing.T, err, want error) {
 		t.Fatalf("got error %v, want %v", err, want)
 	}
 }
+
+// asAdmin is what tests add people as when it is not about access.
+var asAdmin = AccessEdit{Role: store.RoleAdmin}
 
 func testKey(n byte) ssh.PublicKey {
 	seed := make([]byte, ed25519.SeedSize)
@@ -115,6 +119,23 @@ func (f *fakeLive) DropPerson(id int64) {
 	f.drop("person %d", id)
 }
 
+// DropNotAllowed asks the real store, like the real hub.
+func (f *fakeLive) DropNotAllowed() (dropped []hub.Dropped, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, s := range f.status {
+		s.Logins = slices.DeleteFunc(slices.Clone(s.Logins), func(l hub.Login) bool {
+			may := must(f.store.MayLogin(context.Background(), l.PersonID, id))
+			if !may {
+				dropped = append(dropped, hub.Dropped{PersonID: l.PersonID, MachineID: id})
+			}
+			return !may
+		})
+		f.status[id] = s
+	}
+	return dropped, nil
+}
+
 func (f *fakeLive) KeysInUse() map[string]bool { return nil }
 
 func (f *fakeLive) set(id int64, s hub.Status) {
@@ -153,7 +174,7 @@ func inWorld(t *testing.T, start time.Time, test func(w *world)) {
 		defer cancel()
 		live := &fakeLive{t: t, store: s, status: map[int64]hub.Status{}}
 		w := &world{T: t, ctx: ctx, store: s, live: live, ops: New(s, live, "https://hop.example.com/")}
-		w.alice = must(w.ops.AddPerson(ctx, 0, "alice", []byte(keyLine(100, "alice@laptop")))).Person.ID
+		w.alice = must(w.ops.AddPerson(ctx, 0, "alice", []byte(keyLine(100, "alice@laptop")), asAdmin)).Person.ID
 		test(w)
 	})
 }
@@ -185,7 +206,7 @@ func (w *world) active(name string, key byte) Machine {
 	w.Helper()
 	m, err := w.ops.Confirm(w.ctx, w.alice, name, w.pending(name, key).CheckCode)
 	check(w.T, err)
-	return m
+	return m.Machine
 }
 
 func (w *world) connect(id int64, state hub.State, logins ...hub.Login) {
@@ -194,7 +215,7 @@ func (w *world) connect(id int64, state hub.State, logins ...hub.Login) {
 
 func (w *world) machine(name string) Machine {
 	w.Helper()
-	m, err := w.ops.Machine(w.ctx, name)
+	m, err := w.ops.Machine(w.ctx, w.alice, name)
 	check(w.T, err)
 	return m
 }
@@ -361,7 +382,7 @@ func TestLoginKeysForRepair(t *testing.T) {
 		w.active("gone", 3)
 		_, err := w.ops.Revoke(w.ctx, w.alice, "gone")
 		check(t, err)
-		must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, ""))))
+		must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")), asAdmin))
 
 		for key, name := range map[byte]string{1: "waiting", 2: "active"} {
 			got, err := w.ops.LoginKeys(w.ctx, testKey(key))
@@ -453,7 +474,7 @@ func TestWrongStatus(t *testing.T) {
 				return err
 			},
 			ActionKick:   func(n string) error { _, err := w.ops.Kick(ctx, w.alice, n); return err },
-			ActionCheck:  func(n string) error { _, err := w.ops.Check(ctx, n); return err },
+			ActionCheck:  func(n string) error { _, err := w.ops.Check(ctx, w.alice, n); return err },
 			ActionRevoke: func(n string) error { _, err := w.ops.Revoke(ctx, w.alice, n); return err },
 		}
 		refused := map[string]string{
@@ -548,7 +569,7 @@ func TestSettingsAreChecked(t *testing.T) {
 				t.Errorf("%s of %+v: %v", c.field, c.o, err)
 			}
 		}
-		if machines := must(w.ops.Machines(w.ctx, true)); len(machines) != 0 {
+		if machines := must(w.ops.Machines(w.ctx, w.alice, true)); len(machines) != 0 {
 			t.Errorf("invited anyway: %+v", machines)
 		}
 		for _, user := range []string{"root", "ubuntu", "_apt", "john.doe", "deploy-1", "Admin"} {
@@ -571,7 +592,7 @@ func TestMachineStates(t *testing.T) {
 			w.connect(w.machine(string(state)).ID, state)
 		}
 
-		machines := must(w.ops.Machines(w.ctx, false))
+		machines := must(w.ops.Machines(w.ctx, w.alice, false))
 		if len(machines) != 5 {
 			t.Fatalf("%d machines", len(machines))
 		}
@@ -606,7 +627,7 @@ func TestCheck(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
 		m := w.active("a", 1)
 		w.connect(m.ID, hub.StateUnresponsive)
-		got, err := w.ops.Check(w.ctx, "a")
+		got, err := w.ops.Check(w.ctx, w.alice, "a")
 		check(t, err)
 		if got.State != StateUnresponsive || got.Check == nil || got.Check.OK || !got.Check.At.Equal(time.Now()) {
 			t.Errorf("%+v", got)
@@ -621,30 +642,30 @@ func TestPeople(t *testing.T) {
 		w.pending("waiting", 2)
 		w.invite("invited", InviteOptions{})
 		time.Sleep(time.Hour)
-		added, err := w.ops.AddPerson(ctx, w.alice, "bob", []byte("# mine\n\n"+keyLine(101, "bob@work\x1b[2J 上班用")+"\r\n"))
+		added, err := w.ops.AddPerson(ctx, w.alice, "bob", []byte("# mine\n\n"+keyLine(101, "bob@work\x1b[2J 上班用")+"\r\n"), asAdmin)
 		check(t, err)
 		if !added.New || added.Person.Name != "bob" || added.Key.Comment != "bob@work[2J 上班用" || added.Key.Fingerprint != ssh.FingerprintSHA256(testKey(101)) {
 			t.Errorf("added %+v", added)
 		}
-		if got := machineNames(added.Without); got != "old waiting" {
-			t.Errorf("machines without the key: %s", got)
+		if got := targetsOf(added.Access.Install); got != "root@old.hop root@waiting.hop" || !strings.Contains(added.Access.Install, "ssh hop keys bob)") {
+			t.Errorf("machines without the key: %s in %s", got, added.Access.Install)
 		}
 		time.Sleep(time.Hour)
 		w.active("new", 3)
-		second, err := w.ops.AddPerson(ctx, w.alice, "bob", []byte(keyLine(102, "")))
+		second, err := w.ops.AddPerson(ctx, w.alice, "bob", []byte(keyLine(102, "")), AccessEdit{})
 		check(t, err)
-		if second.New || len(second.Person.Keys) != 2 || second.Key.Fingerprint != ssh.FingerprintSHA256(testKey(102)) || machineNames(second.Without) != "new old waiting" {
+		if second.New || len(second.Person.Keys) != 2 || second.Key.Fingerprint != ssh.FingerprintSHA256(testKey(102)) || targetsOf(second.Access.Install) != "root@new.hop root@old.hop root@waiting.hop" {
 			t.Errorf("second key: %+v", second)
 		}
-		if got, want := must(w.ops.Keys(ctx)), []string{keyLine(100, "hop:alice"), keyLine(101, "hop:bob"), keyLine(102, "hop:bob")}; !reflect.DeepEqual(got, want) {
+		if got, want := must(w.ops.Keys(ctx, w.alice)), []string{keyLine(100, "hop:alice"), keyLine(101, "hop:bob"), keyLine(102, "hop:bob")}; !reflect.DeepEqual(got, want) {
 			t.Errorf("keys: %q", got)
 		}
 
 		var used *store.KeyInUseError
-		if _, err := w.ops.AddPerson(ctx, w.alice, "carol", []byte(keyLine(1, ""))); !errors.As(err, &used) || used.Machine != "old" {
+		if _, err := w.ops.AddPerson(ctx, w.alice, "carol", []byte(keyLine(1, "")), asAdmin); !errors.As(err, &used) || used.Machine != "old" {
 			t.Errorf("the key of a machine: %v", err)
 		}
-		if _, err := w.ops.AddPerson(ctx, w.alice, "carol", []byte(keyLine(101, ""))); !errors.As(err, &used) || used.Person != "bob" {
+		if _, err := w.ops.AddPerson(ctx, w.alice, "carol", []byte(keyLine(101, "")), asAdmin); !errors.As(err, &used) || used.Person != "bob" {
 			t.Errorf("the key of somebody else: %v", err)
 		}
 
@@ -657,21 +678,20 @@ func TestPeople(t *testing.T) {
 		w.connect(w.machine("old").ID, hub.StateOnline, hub.Login{PersonID: added.Person.ID, Person: "bob"}, hub.Login{PersonID: w.alice, Person: "alice"})
 		removed, err := w.ops.RemovePerson(ctx, w.alice, "bob")
 		check(t, err)
-		if removed.Logins != 1 || machineNames(removed.Machines) != "new old waiting" || !reflect.DeepEqual(w.live.dropped, []string{fmt.Sprintf("person %d", added.Person.ID)}) {
+		if len(removed.Access.Dropped) != 1 || targetsOf(removed.Access.Remove) != "root@new.hop root@old.hop root@waiting.hop" || !reflect.DeepEqual(w.live.dropped, []string{fmt.Sprintf("person %d", added.Person.ID)}) {
 			t.Errorf("removed %+v, dropped %q", removed, w.live.dropped)
 		}
-		if people := must(w.ops.People(ctx)); len(people) != 1 || people[0].Name != "alice" {
+		if people := must(w.ops.People(ctx, w.alice)); len(people) != 1 || people[0].Name != "alice" {
 			t.Errorf("people: %+v", people)
 		}
 	})
 }
 
-func machineNames(machines []Machine) string {
-	var out []string
-	for _, m := range machines {
-		out = append(out, m.Name)
-	}
-	return strings.Join(out, " ")
+// targetsOf is what a command for one's own computer logs in to.
+func targetsOf(command string) string {
+	_, rest, _ := strings.Cut(command, "for m in ")
+	list, _, _ := strings.Cut(rest, ";")
+	return list
 }
 
 // Mistakes finds what Invite would refuse, but all of it at once.
@@ -722,7 +742,7 @@ func TestAddPersonChecksItsInput(t *testing.T) {
 			"short RSA":              {"bob", shortRSAKey, ErrWeakKey},
 			"certificate":            {"bob", certificate(), store.ErrCertificate},
 		} {
-			_, err := w.ops.AddPerson(w.ctx, w.alice, c.person, []byte(c.key))
+			_, err := w.ops.AddPerson(w.ctx, w.alice, c.person, []byte(c.key), asAdmin)
 			var bad *InputError
 			if !errors.Is(err, c.want) || !errors.As(err, &bad) {
 				t.Errorf("%s: %v", name, err)
@@ -738,7 +758,7 @@ func TestAddPersonChecksItsInput(t *testing.T) {
 		if all := PersonMistakes("bob", []byte(keyLine(1, ""))); len(all) != 0 {
 			t.Errorf("no mistake: %v", all)
 		}
-		if people := must(w.ops.People(w.ctx)); len(people) != 1 {
+		if people := must(w.ops.People(w.ctx, w.alice)); len(people) != 1 {
 			t.Errorf("people: %+v", people)
 		}
 	})
@@ -758,7 +778,7 @@ func TestPrivateKeysLeaveNoTrace(t *testing.T) {
 			"on one line":           strings.ReplaceAll(body, "\n", " "),
 			"PuTTY":                 "PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n" + secret,
 		} {
-			_, err := w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(text))
+			_, err := w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(text), asAdmin)
 			wantErr(t, err, ErrPrivateKey)
 			if strings.Contains(err.Error(), secret) {
 				t.Errorf("%s: the error repeats the key", name)
@@ -779,7 +799,7 @@ func TestKnownHosts(t *testing.T) {
 		_, err := w.ops.Revoke(w.ctx, w.alice, "gone")
 		check(t, err)
 		host := strings.TrimSpace(keyLine(200, ""))
-		if got, want := must(w.ops.KnownHosts(w.ctx)), []string{"a.hop " + host, "b.hop " + host}; !reflect.DeepEqual(got, want) {
+		if got, want := must(w.ops.KnownHosts(w.ctx, w.alice)), []string{"a.hop " + host, "b.hop " + host}; !reflect.DeepEqual(got, want) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	})

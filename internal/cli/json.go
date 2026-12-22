@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"time"
@@ -12,8 +13,14 @@ import (
 // These types are the promise of --json: fields may be added, never changed.
 
 type jsonShow struct {
-	Machine jsonMachine `json:"machine"`
-	Events  []jsonEvent `json:"events"`
+	Machine jsonMachine  `json:"machine"`
+	Access  []jsonAccess `json:"access,omitzero"` // nil for members, like the events
+	Events  []jsonEvent  `json:"events,omitzero"`
+}
+
+type jsonAccess struct {
+	Person string `json:"person"`
+	Via    string `json:"via"` // admin group machine
 }
 
 type jsonMachine struct {
@@ -22,13 +29,15 @@ type jsonMachine struct {
 	Since     time.Time     `json:"since"`
 	Group     string        `json:"group,omitempty"`
 	Note      string        `json:"note,omitempty"`
-	Mode      string        `json:"mode"` // dial
+	Mode      string        `json:"mode"` // dial direct
+	Address   string        `json:"address,omitempty"`
 	User      string        `json:"user"`
 	ExpiresAt *time.Time    `json:"expires_at,omitempty"`
 	SSHD      *jsonSSHD     `json:"sshd,omitempty"`
 	Sessions  []jsonSession `json:"sessions"`
 	System    *jsonSystem   `json:"system,omitempty"`
 
+	AlertAfter      string     `json:"alert_after,omitempty"`       // 12h, 90m, never; missing for the default
 	InviteExpiresAt *time.Time `json:"invite_expires_at,omitempty"` // only while invited
 }
 
@@ -61,6 +70,9 @@ type jsonEvent struct {
 
 type jsonPerson struct {
 	Name      string          `json:"name"`
+	Role      string          `json:"role"` // admin member
+	Groups    []string        `json:"groups,omitempty"`
+	Machines  []string        `json:"machines,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
 	Keys      []jsonPersonKey `json:"keys"`
 }
@@ -90,8 +102,9 @@ func jsonTimePtr(t *time.Time) *time.Time {
 
 func machineToJSON(m ops.Machine) jsonMachine {
 	j := jsonMachine{
-		Name: m.Name, Status: string(m.State), Since: jsonTime(m.Since), Group: m.Group, Note: m.Note, Mode: "dial", User: m.LoginUser,
+		Name: m.Name, Status: string(m.State), Since: jsonTime(m.Since), Group: m.Group, Note: m.Note, Mode: m.Mode, Address: m.Address, User: m.LoginUser,
 		ExpiresAt: jsonTimePtr(m.ExpiresAt), Sessions: []jsonSession{},
+		AlertAfter: alertAfter(m.AlertAfter),
 	}
 	if c := m.Check; c != nil {
 		j.SSHD = &jsonSSHD{c.OK, c.HostKeyOK, c.Refused, jsonTime(c.At)}
@@ -99,13 +112,37 @@ func machineToJSON(m ops.Machine) jsonMachine {
 	for _, l := range m.Logins {
 		j.Sessions = append(j.Sessions, jsonSession{l.Person, jsonTime(l.StartedAt)})
 	}
-	if m.EnrolledAt != nil {
+	if m.EnrolledAt != nil { // members are not told
 		j.System = &jsonSystem{m.Hostname, m.OS, m.Arch, m.IP}
 	}
 	if m.State == ops.StateInvited {
 		j.InviteExpiresAt = jsonTimePtr(m.InviteExpiresAt)
 	}
 	return j
+}
+
+// alertAfter writes a duration the way that people give it: in the largest unit
+// that fits.
+func alertAfter(d *time.Duration) string {
+	switch {
+	case d == nil:
+		return ""
+	case *d == 0:
+		return "never"
+	case *d%time.Hour == 0:
+		return fmt.Sprintf("%dh", *d/time.Hour)
+	case *d%time.Minute == 0:
+		return fmt.Sprintf("%dm", *d/time.Minute)
+	}
+	return fmt.Sprintf("%ds", *d/time.Second)
+}
+
+func accessToJSON(access []ops.PersonMachine) []jsonAccess {
+	out := []jsonAccess{}
+	for _, l := range access {
+		out = append(out, jsonAccess{l.Person, l.Via})
+	}
+	return out
 }
 
 func eventsToJSON(events []store.Event) []jsonEvent {
@@ -131,7 +168,7 @@ func detailToJSON(detail map[string]any) map[string]any {
 func peopleToJSON(people []store.Person) []jsonPerson {
 	out := []jsonPerson{}
 	for _, p := range people {
-		j := jsonPerson{p.Name, jsonTime(p.CreatedAt), []jsonPersonKey{}}
+		j := jsonPerson{p.Name, p.Role, p.Groups, p.Machines, jsonTime(p.CreatedAt), []jsonPersonKey{}}
 		for _, k := range p.Keys {
 			j.Keys = append(j.Keys, jsonPersonKey{k.Fingerprint, keyType(k), k.Comment, jsonTime(k.CreatedAt), jsonTimePtr(k.LastUsedAt)})
 		}

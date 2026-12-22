@@ -1,7 +1,9 @@
 // Package store keeps machines, people and their history in one SQLite file.
 //
 // Every method that changes a machine or a person records the matching event in
-// the same transaction, so callers do not. There is a single connection: never
+// the same transaction, so callers do not. In the same transaction, those that
+// take by, the ID of the person who asks, make sure that it is an administrator
+// or 0, which is hop itself; or else they return ErrNotAllowed. There is a single connection: never
 // call into the store while holding something that a store caller waits for.
 //
 // Times are stored in UTC with millisecond precision.

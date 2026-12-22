@@ -1,0 +1,53 @@
+$ ssh hop grant 王工 --group 现场
+已给 王工 开放分组 现场。王工 现在能以 root 登录 2 台机器：ctrl-0、ctrl-1。
+
+机器上还要有 王工 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys 王工) && for m in root@ctrl-0.hop root@ctrl-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1 现在登录不了，等能登录了再执行一次。
+以后接入到 现场 的机器会自动装上，不用再执行。
+
+$ ssh hop grant 王工 --group 现场
+没有改动，已经给 王工 开放过分组 现场。王工 现在能以 root 登录 2 台机器：ctrl-0、ctrl-1。
+
+机器上还要有 王工 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys 王工) && for m in root@ctrl-0.hop root@ctrl-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+ctrl-1 现在登录不了，等能登录了再执行一次。
+以后接入到 现场 的机器会自动装上，不用再执行。
+
+$ ssh hop grant 王工 --machine lab-1 --machine Dock-1.hop
+已给 王工 开放 dock-1、lab-1。王工 现在能以 root 登录 ctrl-0、ctrl-1、dock-1，以 ubuntu 登录 lab-1。
+
+机器上还要有 王工 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys 王工) && for m in root@dock-1.hop ubuntu@lab-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done
+
+$ ssh hop grant dave --group 学校
+已给 dave 开放分组 学校。dave 现在能以 ubuntu 登录 lab-1。cam-1 接入后也能登录，公钥会自动装上。
+以后接入到 学校 的机器会自动装上公钥。
+
+$ ssh hop grant dave --machine cam-1
+已给 dave 开放 cam-1。dave 现在能以 ubuntu 登录 lab-1。cam-1 接入后也能登录，公钥会自动装上。
+
+$ ssh hop ungrant dave --machine lab-1
+已收回开放给 dave 的 lab-1。dave 现在还没有能登录的机器。cam-1 接入后就能登录，公钥会自动装上。
+dave 不能再登录 lab-1，断开了 1 个正在进行的登录。
+
+机器上还留着 dave 的公钥，在能直接访问到机器的网络里，仍然可以用它登录。
+在你自己的电脑上执行下面的命令，从这些机器的 authorized_keys 里删掉注释为 hop:dave 的行：
+
+  for m in ubuntu@lab-1.hop; do
+    ssh -n $m 'sed -i.hop "/ hop:dave\$/d" ~/.ssh/authorized_keys && rm ~/.ssh/authorized_keys.hop' && echo "$m 已删除" || echo "$m 没删掉"
+  done

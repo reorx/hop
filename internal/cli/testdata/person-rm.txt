@@ -2,7 +2,7 @@ $ ssh hop person rm bob.li
 已移除 bob.li，断开了 1 个正在进行的登录。bob.li 不能再通过 hop 登录任何机器。
 
 机器上还留着 bob.li 的公钥，在能直接访问到机器的网络里，仍然可以用它登录。
-在你自己的电脑上执行下面的命令，从各台机器的 authorized_keys 里删掉注释为 hop:bob.li 的行：
+在你自己的电脑上执行下面的命令，从这些机器的 authorized_keys 里删掉注释为 hop:bob.li 的行：
 
   for m in root@ctrl-0.hop root@ctrl-1.hop root@vendor-a.hop root@vendor-b.hop; do
     ssh -n $m 'sed -i.hop "/ hop:bob\.li\$/d" ~/.ssh/authorized_keys && rm ~/.ssh/authorized_keys.hop' && echo "$m 已删除" || echo "$m 没删掉"

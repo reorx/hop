@@ -28,14 +28,14 @@ func enrollment(t *testing.T, name string, key byte) Enrollment {
 
 func pendingMachine(t *testing.T, s *Store, name string, key byte) Machine {
 	t.Helper()
-	must(s.Invite(t.Context(), invite(name), 0, t0))
+	made(s.Invite(t.Context(), invite(name), 0, t0))
 	return must(s.Enroll(t.Context(), enrollment(t, name, key), t0.Add(time.Minute)))
 }
 
 func activeMachine(t *testing.T, s *Store, name string, key byte) Machine {
 	t.Helper()
 	m := pendingMachine(t, s, name, key)
-	check(t, s.Confirm(t.Context(), m.ID, 0, t0.Add(2*time.Minute)))
+	check(t, noChange(s.Confirm(t.Context(), m.ID, 0, t0.Add(2*time.Minute))))
 	return must(s.MachineByID(t.Context(), m.ID))
 }
 
@@ -51,15 +51,15 @@ func eventKinds(t *testing.T, s *Store) string {
 
 func TestMachineLifeCycle(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
-	alice := must(s.AddPerson(ctx, "alice", testKey(t, 9), "", 0, t0))
+	alice := made(s.AddPerson(ctx, "alice", testKey(t, 9), "", anAdmin, 0, t0))
 	until := t0.AddDate(0, 6, 0)
 	in := invite("vendor-a")
 	in.Group, in.Note, in.LoginUser, in.ExpiresAt = "east", "机房 3 楼", "ubuntu", &until
 
-	m := must(s.Invite(ctx, in, alice.ID, t0))
+	m := made(s.Invite(ctx, in, alice.ID, t0))
 	codeExpires := t0.Add(24 * time.Hour)
 	want := Machine{
-		ID: m.ID, Name: "vendor-a", Group: "east", Note: "机房 3 楼", Status: StatusInvited, LoginUser: "ubuntu",
+		ID: m.ID, Name: "vendor-a", Group: "east", Note: "机房 3 楼", Status: StatusInvited, Mode: ModeDial, LoginUser: "ubuntu",
 		InviteExpiresAt: &codeExpires, ExpiresAt: &until, CreatedAt: t0,
 	}
 	if !reflect.DeepEqual(m, want) {
@@ -80,14 +80,14 @@ func TestMachineLifeCycle(t *testing.T) {
 	}
 
 	confirmedAt := t0.Add(2 * time.Minute)
-	check(t, s.Confirm(ctx, m.ID, alice.ID, confirmedAt))
+	check(t, noChange(s.Confirm(ctx, m.ID, alice.ID, confirmedAt)))
 	want.Status, want.ConfirmedAt = StatusActive, &confirmedAt
 	if got := must(s.MachineByFingerprint(ctx, want.Fingerprint)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("confirmed: %+v\nwant %+v", got, want)
 	}
 
 	revokedAt := t0.Add(time.Hour)
-	check(t, s.Revoke(ctx, m.ID, alice.ID, revokedAt))
+	check(t, noChange(s.Revoke(ctx, m.ID, alice.ID, revokedAt)))
 	want.Status, want.RevokedAt, want.RevokeReason = StatusRevoked, &revokedAt, RevokeManual
 	if got := must(s.MachineByID(ctx, m.ID)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("revoked: %+v\nwant %+v", got, want)
@@ -100,31 +100,31 @@ func TestMachineLifeCycle(t *testing.T) {
 
 func TestStatusChangesOnlyInOrder(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
-	invited := must(s.Invite(ctx, invite("a"), 0, t0))
+	invited := made(s.Invite(ctx, invite("a"), 0, t0))
 	pending := pendingMachine(t, s, "b", 1)
 	active := activeMachine(t, s, "c", 2)
 	revoked := activeMachine(t, s, "d", 3)
-	check(t, s.Revoke(ctx, revoked.ID, 0, t0))
+	check(t, noChange(s.Revoke(ctx, revoked.ID, 0, t0)))
 	before := eventKinds(t, s)
 
-	wantErr(t, s.Confirm(ctx, invited.ID, 0, t0), ErrWrongStatus)
-	wantErr(t, s.Confirm(ctx, active.ID, 0, t0), ErrWrongStatus)
-	wantErr(t, s.Confirm(ctx, revoked.ID, 0, t0), ErrWrongStatus)
-	wantErr(t, s.Refuse(ctx, invited.ID, 0, t0), ErrWrongStatus)
-	wantErr(t, s.Refuse(ctx, active.ID, 0, t0), ErrWrongStatus)
-	wantErr(t, s.Revoke(ctx, revoked.ID, 0, t0), ErrWrongStatus)
-	wantErr(t, s.UpdateMachine(ctx, revoked.ID, MachineUpdate{Note: new("x")}, 0, t0), ErrWrongStatus)
-	wantErr(t, s.Confirm(ctx, 999, 0, t0), ErrNotFound)
-	wantErr(t, s.Revoke(ctx, 999, 0, t0), ErrNotFound)
+	wantErr(t, noChange(s.Confirm(ctx, invited.ID, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.Confirm(ctx, active.ID, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.Confirm(ctx, revoked.ID, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.Refuse(ctx, invited.ID, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.Refuse(ctx, active.ID, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.Revoke(ctx, revoked.ID, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.UpdateMachine(ctx, revoked.ID, MachineUpdate{Note: new("x")}, 0, t0)), ErrWrongStatus)
+	wantErr(t, noChange(s.Confirm(ctx, 999, 0, t0)), ErrNotFound)
+	wantErr(t, noChange(s.Revoke(ctx, 999, 0, t0)), ErrNotFound)
 	if got := eventKinds(t, s); got != before {
 		t.Fatalf("a refused change was recorded: %s", got)
 	}
 
-	check(t, s.Refuse(ctx, pending.ID, 0, t0))
+	check(t, noChange(s.Refuse(ctx, pending.ID, 0, t0)))
 	if m := must(s.MachineByID(ctx, pending.ID)); m.Status != StatusRevoked || m.RevokeReason != RevokeRefused {
 		t.Fatalf("refused machine: %s, %s", m.Status, m.RevokeReason)
 	}
-	check(t, s.Revoke(ctx, invited.ID, 0, t0))
+	check(t, noChange(s.Revoke(ctx, invited.ID, 0, t0)))
 	if got := eventKinds(t, s); got != before+" refused revoked" {
 		t.Fatalf("events: %s", got)
 	}
@@ -135,10 +135,10 @@ func TestOnlyOneUnrevokedMachinePerName(t *testing.T) {
 	first := pendingMachine(t, s, "vendor-a", 1)
 	again := invite("vendor-a")
 	again.CodeHash = "another"
-	_, err := s.Invite(ctx, again, 0, t0)
+	_, _, err := s.Invite(ctx, again, 0, t0)
 	wantErr(t, err, ErrNameTaken)
-	check(t, s.Confirm(ctx, first.ID, 0, t0))
-	_, err = s.Invite(ctx, again, 0, t0)
+	check(t, noChange(s.Confirm(ctx, first.ID, 0, t0)))
+	_, _, err = s.Invite(ctx, again, 0, t0)
 	wantErr(t, err, ErrNameTaken)
 
 	// The schema refuses it too, whatever path a row takes into the table.
@@ -147,15 +147,15 @@ func TestOnlyOneUnrevokedMachinePerName(t *testing.T) {
 		t.Fatalf("the schema allowed a second vendor-a: %v", err)
 	}
 
-	check(t, s.Revoke(ctx, first.ID, 0, t0))
-	second := must(s.Invite(ctx, again, 0, t0))
+	check(t, noChange(s.Revoke(ctx, first.ID, 0, t0)))
+	second := made(s.Invite(ctx, again, 0, t0))
 	if second.ID == first.ID {
 		t.Fatal("the revoked row was reused")
 	}
 	if got := must(s.MachineByName(ctx, "vendor-a")); got.ID != second.ID {
 		t.Fatalf("MachineByName found %d, not the current machine %d", got.ID, second.ID)
 	}
-	check(t, s.Revoke(ctx, second.ID, 0, t0))
+	check(t, noChange(s.Revoke(ctx, second.ID, 0, t0)))
 	if got := must(s.MachineByName(ctx, "vendor-a")); got.ID != second.ID {
 		t.Fatalf("MachineByName found %d, not the latest revoked machine %d", got.ID, second.ID)
 	}
@@ -165,10 +165,10 @@ func TestOnlyOneUnrevokedMachinePerName(t *testing.T) {
 
 func TestInvitingAgainReplacesTheCode(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
-	first := must(s.Invite(ctx, invite("vendor-a"), 0, t0))
+	first := made(s.Invite(ctx, invite("vendor-a"), 0, t0))
 	again := invite("vendor-a")
 	again.CodeHash, again.CodeExpiresAt, again.Note = "new", t0.Add(30*time.Hour), "second try"
-	second := must(s.Invite(ctx, again, 0, t0.Add(6*time.Hour)))
+	second := made(s.Invite(ctx, again, 0, t0.Add(6*time.Hour)))
 	if second.ID != first.ID || !second.CreatedAt.Equal(t0.Add(6*time.Hour)) || second.Note != "second try" {
 		t.Fatalf("second invitation: %+v", second)
 	}
@@ -181,7 +181,7 @@ func TestInvitingAgainReplacesTheCode(t *testing.T) {
 
 func TestInviteCodeWorksOnce(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
-	must(s.Invite(ctx, invite("vendor-a"), 0, t0))
+	made(s.Invite(ctx, invite("vendor-a"), 0, t0))
 
 	wrong := enrollment(t, "vendor-x", 1)
 	_, err := s.Enroll(ctx, wrong, t0)
@@ -200,14 +200,14 @@ func TestInviteCodeWorksOnce(t *testing.T) {
 			t.Fatalf("retry while %s: %+v", status, again)
 		}
 		if status == StatusPending {
-			check(t, s.Confirm(ctx, first.ID, 0, t0))
+			check(t, noChange(s.Confirm(ctx, first.ID, 0, t0)))
 		}
 	}
 	if got := eventKinds(t, s); got != "invited enrolled confirmed" {
 		t.Fatalf("events: %s", got)
 	}
 
-	check(t, s.Revoke(ctx, first.ID, 0, t0))
+	check(t, noChange(s.Revoke(ctx, first.ID, 0, t0)))
 	_, err = s.Enroll(ctx, enrollment(t, "vendor-a", 1), t0)
 	wantErr(t, err, ErrInvalidCode)
 }
@@ -216,7 +216,7 @@ func TestEnrollAfterTheMachineExpired(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	in := invite("vendor-a")
 	in.ExpiresAt = new(t0.Add(time.Hour))
-	must(s.Invite(ctx, in, 0, t0))
+	made(s.Invite(ctx, in, 0, t0))
 	_, err := s.Enroll(ctx, enrollment(t, "vendor-a", 1), t0.Add(time.Hour))
 	wantErr(t, err, ErrInvalidCode)
 }
@@ -224,13 +224,13 @@ func TestEnrollAfterTheMachineExpired(t *testing.T) {
 func TestRevokedKeyNeverComesBack(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	for i, end := range []func(id int64) error{
-		func(id int64) error { return s.Revoke(ctx, id, 0, t0) },
-		func(id int64) error { return s.Refuse(ctx, id, 0, t0) },
+		func(id int64) error { return noChange(s.Revoke(ctx, id, 0, t0)) },
+		func(id int64) error { return noChange(s.Refuse(ctx, id, 0, t0)) },
 	} {
 		key := byte(i + 1)
 		m := pendingMachine(t, s, "old", key)
 		check(t, end(m.ID))
-		must(s.Invite(ctx, invite("new"), 0, t0))
+		made(s.Invite(ctx, invite("new"), 0, t0))
 		_, err := s.Enroll(ctx, enrollment(t, "new", key), t0)
 		var used *KeyInUseError
 		if !errors.As(err, &used) || used.Machine != "old" || used.Person != "" {
@@ -239,7 +239,7 @@ func TestRevokedKeyNeverComesBack(t *testing.T) {
 		if m := must(s.MachineByName(ctx, "new")); m.Status != StatusInvited {
 			t.Fatalf("the invitation was used up: %s", m.Status)
 		}
-		check(t, s.Revoke(ctx, must(s.MachineByName(ctx, "new")).ID, 0, t0))
+		check(t, noChange(s.Revoke(ctx, must(s.MachineByName(ctx, "new")).ID, 0, t0)))
 		// The next round uses the same names, so free the codes.
 		_, err = s.db.Exec("UPDATE machines SET invite_hash = NULL")
 		check(t, err)
@@ -249,7 +249,7 @@ func TestRevokedKeyNeverComesBack(t *testing.T) {
 func TestEnrollRefusesTheKeyOfAnotherMachine(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	activeMachine(t, s, "vendor-a", 1)
-	must(s.Invite(ctx, invite("vendor-b"), 0, t0))
+	made(s.Invite(ctx, invite("vendor-b"), 0, t0))
 	_, err := s.Enroll(ctx, enrollment(t, "vendor-b", 1), t0)
 	var used *KeyInUseError
 	if !errors.As(err, &used) || used.Machine != "vendor-a" {
@@ -265,12 +265,12 @@ func TestCertificatesAreRefused(t *testing.T) {
 	cert := &ssh.Certificate{Key: testKey(t, 1), CertType: ssh.UserCert, ValidPrincipals: []string{"machine"}, ValidBefore: ssh.CertTimeInfinity}
 	check(t, cert.SignCert(rand.Reader, signer))
 
-	must(s.Invite(ctx, invite("vendor-a"), 0, t0))
+	made(s.Invite(ctx, invite("vendor-a"), 0, t0))
 	e := enrollment(t, "vendor-a", 1)
 	e.Key = cert
 	_, err := s.Enroll(ctx, e, t0)
 	wantErr(t, err, ErrCertificate)
-	_, err = s.AddPerson(ctx, "alice", cert, "", 0, t0)
+	_, _, err = s.AddPerson(ctx, "alice", cert, "", anAdmin, 0, t0)
 	wantErr(t, err, ErrCertificate)
 }
 
@@ -279,12 +279,12 @@ func TestUpdateMachine(t *testing.T) {
 	m := activeMachine(t, s, "vendor-a", 1)
 	until := t0.AddDate(1, 0, 0)
 
-	check(t, s.UpdateMachine(ctx, m.ID, MachineUpdate{Group: new("west"), ExpiresAt: &until}, 0, t0.Add(time.Hour)))
+	check(t, noChange(s.UpdateMachine(ctx, m.ID, MachineUpdate{Group: new("west"), ExpiresAt: &until}, 0, t0.Add(time.Hour))))
 	m.Group, m.ExpiresAt = "west", &until
 	if got := must(s.MachineByID(ctx, m.ID)); !reflect.DeepEqual(got, m) {
 		t.Fatalf("got %+v, want %+v", got, m)
 	}
-	check(t, s.UpdateMachine(ctx, m.ID, MachineUpdate{Note: new("moved"), ExpiresAt: &time.Time{}}, 0, t0.Add(2*time.Hour)))
+	check(t, noChange(s.UpdateMachine(ctx, m.ID, MachineUpdate{Note: new("moved"), ExpiresAt: &time.Time{}}, 0, t0.Add(2*time.Hour))))
 	m.Note, m.ExpiresAt = "moved", nil
 	if got := must(s.MachineByID(ctx, m.ID)); !reflect.DeepEqual(got, m) {
 		t.Fatalf("got %+v, want %+v", got, m)
@@ -299,6 +299,35 @@ func TestUpdateMachine(t *testing.T) {
 	}
 }
 
+// The next phases use these. The settings of one kind of machine do not get in the
+// way of the other's.
+func TestUpdateAddressAndAlerts(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	m := activeMachine(t, s, "web-1", 1)
+	if m.Mode != ModeDial || m.Address != "" || m.AlertAfter != nil {
+		t.Fatalf("a new machine: %+v", m)
+	}
+	for i, c := range []struct {
+		update MachineUpdate
+		detail map[string]any
+		change func()
+	}{
+		{MachineUpdate{Address: new("web-1.example.com:22")}, map[string]any{"address": "web-1.example.com:22"}, func() { m.Address = "web-1.example.com:22" }},
+		{MachineUpdate{AlertAfter: new(12 * time.Hour)}, map[string]any{"alert_after": 43200.0}, func() { m.AlertAfter = new(12 * time.Hour) }},
+		{MachineUpdate{AlertAfter: new(time.Duration(0)), Note: new("quiet")}, map[string]any{"alert_after": 0.0, "note": "quiet"}, func() { m.AlertAfter, m.Note = new(time.Duration(0)), "quiet" }},
+		{MachineUpdate{AlertAfter: new(-time.Second)}, map[string]any{"alert_after": nil}, func() { m.AlertAfter = nil }},
+	} {
+		check(t, noChange(s.UpdateMachine(ctx, m.ID, c.update, 0, t0.Add(time.Duration(i+1)*time.Hour))))
+		c.change()
+		if got := must(s.MachineByID(ctx, m.ID)); !reflect.DeepEqual(got, m) {
+			t.Errorf("got %+v, want %+v", got, m)
+		}
+		if e := must(s.Events(ctx, EventFilter{Limit: 1}))[0]; e.Kind != EventUpdated || !reflect.DeepEqual(e.Detail, c.detail) {
+			t.Errorf("recorded %+v, want %v", e, c.detail)
+		}
+	}
+}
+
 func TestExpireDue(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	if next := must(s.NextExpiry(ctx)); next != nil {
@@ -307,12 +336,12 @@ func TestExpireDue(t *testing.T) {
 	expiring := func(name string, after time.Duration) Machine {
 		in := invite(name)
 		in.ExpiresAt = new(t0.Add(after))
-		return must(s.Invite(ctx, in, 0, t0))
+		return made(s.Invite(ctx, in, 0, t0))
 	}
 	soon := expiring("soon", time.Hour)
 	late := expiring("late", 2*time.Hour)
 	gone := expiring("gone", time.Minute)
-	check(t, s.Revoke(ctx, gone.ID, 0, t0))
+	check(t, noChange(s.Revoke(ctx, gone.ID, 0, t0)))
 	forever := activeMachine(t, s, "forever", 1)
 
 	if next := must(s.NextExpiry(ctx)); !next.Equal(t0.Add(time.Hour)) {
@@ -368,7 +397,7 @@ func TestListMachines(t *testing.T) {
 	for i, name := range []string{"vendor-b", "ctrl-0", "vendor-a"} {
 		activeMachine(t, s, name, byte(i+1))
 	}
-	check(t, s.Revoke(ctx, must(s.MachineByName(ctx, "ctrl-0")).ID, 0, t0))
+	check(t, noChange(s.Revoke(ctx, must(s.MachineByName(ctx, "ctrl-0")).ID, 0, t0)))
 	names := func(all bool) string {
 		var out []string
 		for _, m := range must(s.ListMachines(ctx, all)) {

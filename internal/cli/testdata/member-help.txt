@@ -1,0 +1,27 @@
+$ ssh hop help ls  # carol
+用法：ssh hop ls [--json]
+
+列出开放给你的机器：状态、从什么时候起、你有几个正在进行的登录、哪天到期。
+
+选项：
+  --json           输出 JSON，给程序用
+
+$ ssh hop help show  # carol
+用法：ssh hop show 名字 [--json]
+
+显示一台机器的状态、登录命令、到期日和你正在进行的登录。登录不了时，说明可能的原因和怎么办。
+
+选项：
+  --json           输出 JSON，给程序用
+
+$ ssh hop help known-hosts  # carol
+用法：ssh hop known-hosts
+
+输出开放给你的机器在接入时登记的主机密钥。存成文件后，第一次登录不会再提示无法确认主机真实性：
+  ssh hop known-hosts > ~/.ssh/known_hosts.hop
+给你开放了新的机器以后，再执行一次。
+
+$ ssh hop help check  # carol
+用法：ssh hop check 名字
+
+立刻检查一次机器上的登录服务（sshd）。不手动检查时，hop 每 10 分钟检查一次，没响应期间每 1 分钟一次。

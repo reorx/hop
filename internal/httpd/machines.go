@@ -26,7 +26,12 @@ type console struct {
 	List   list
 	Detail *detail
 	Form   *inviteForm
+	// Nothing is for members who cannot log in to any machine, instead of how to
+	// add the first one.
+	Nothing *nothing
 }
+
+type nothing struct{ Title, About string }
 
 // State tells the script when the page is another one altogether.
 func (c console) State() string {
@@ -95,8 +100,10 @@ func (f filter) matches(m ops.Machine) bool {
 		strings.Contains(strings.ToLower(strings.Join([]string{m.Name, m.Note, m.Hostname, m.Group}, " ")), strings.ToLower(f.Query))
 }
 
-// fleet is all machines at one moment, with what they did in the last week.
+// fleet is all machines that somebody may see at one moment, with what they did
+// in the last week, which is only for administrators.
 type fleet struct {
+	who       ops.WebSession
 	now       time.Time
 	week      week
 	machines  []ops.Machine
@@ -104,12 +111,12 @@ type fleet struct {
 	stories   map[int64]story
 }
 
-func (s *site) fleet(ctx context.Context) (*fleet, error) {
+func (s *site) fleet(ctx context.Context, who ops.WebSession) (*fleet, error) {
 	now := time.Now()
-	f := &fleet{now: now, week: lastWeek(now), stories: map[int64]story{}}
+	f := &fleet{who: who, now: now, week: lastWeek(now), stories: map[int64]story{}}
 	var err error
-	if f.machines, err = s.Ops.Machines(ctx, true); err != nil {
-		return nil, err
+	if f.machines, err = s.Ops.Machines(ctx, who.PersonID, true); err != nil || who.Member {
+		return f, err
 	}
 	var ids []int64
 	for _, m := range f.machines {
@@ -117,7 +124,7 @@ func (s *site) fleet(ctx context.Context) (*fleet, error) {
 			ids = append(ids, m.ID)
 		}
 	}
-	if f.timelines, err = s.Ops.Timeline(ctx, ids, f.week.from, now); err != nil {
+	if f.timelines, err = s.Ops.Timeline(ctx, who.PersonID, ids, f.week.from, now); err != nil {
 		return nil, err
 	}
 	for id, segments := range f.timelines {
@@ -169,8 +176,9 @@ func (f *fleet) groups() []string {
 
 type list struct {
 	Filter  filter
+	Fields  string // where it looks for what people type
 	Shows   []choice
-	New     string // the address of the form for a new machine
+	New     string // the address of the form for a new machine, or ""
 	Waiting []entry
 	Axis    []mark
 	Groups  []group
@@ -230,8 +238,14 @@ func statusOf(m ops.Machine, now time.Time) status {
 }
 
 func (f *fleet) list(by filter) list {
-	l := list{Filter: by, New: by.to("/new")}
+	l := list{Filter: by, Fields: "名字、备注、主机名或分组", New: by.to("/new")}
+	if f.who.Member {
+		l.Fields, l.New = "名字或分组", ""
+	}
 	for _, s := range shows {
+		if s.key == "dead" && f.who.Member { // they do not get to see these
+			continue
+		}
 		count := 0
 		for _, m := range f.machines {
 			if s.has(m) {
@@ -275,7 +289,7 @@ func (f *fleet) list(by filter) list {
 	if !l.found {
 		l.None = map[string]string{"": "没有在用的机器。", "up": "没有能登录的机器。", "no": "没有不能登录的机器。", "dead": "没有已吊销的机器。"}[by.Show]
 		if by.Query != "" {
-			l.None = "没有找到“" + by.Query + "”。可以按名字、备注、主机名或分组查找。"
+			l.None = "没有找到“" + by.Query + "”。可以按" + l.Fields + "查找。"
 		}
 	}
 	return l
@@ -302,6 +316,9 @@ func (l *list) mark(href string) {
 func (f *fleet) entry(m ops.Machine, by filter) entry {
 	path, more := f.addressOf(m)
 	e := entry{Href: by.to(path, more...), Name: m.Name, About: cmp.Or(m.Note, system(m), "没有备注"), Status: statusOf(m, f.now)}
+	if f.who.Member {
+		e.About = ""
+	}
 	if segments, ok := f.timelines[m.ID]; ok {
 		e.Strip = f.week.whole(segments, f.stories[m.ID].Text)
 	}
@@ -310,7 +327,9 @@ func (f *fleet) entry(m ops.Machine, by filter) entry {
 	}
 	e.HostKeyChanged = m.HostKeyChanged()
 	var extra []string
-	if who := loggedInTo(m); len(who) > 0 {
+	if who := loggedInTo(m); len(who) > 0 && f.who.Member { // that is nobody else
+		extra = append(extra, "你在登录")
+	} else if len(who) > 0 {
 		extra = append(extra, strings.Join(who, "、")+" 在登录")
 	}
 	if soon := expiresSoon(m, f.now); soon != "" {
@@ -362,6 +381,8 @@ type detail struct {
 	Machine ops.Machine
 	Status  status
 	Expired bool // the invite command has not been used in time
+	Member  bool // this is for a member, who can only log in and check it
+	Advice  advice
 
 	filter filter
 	path   string
@@ -369,6 +390,7 @@ type detail struct {
 
 	Ask     string            // which question is open: revoke, refuse or kick
 	Done    string            // what has just been done
+	Result  *result           // the same, with what is left to do
 	Problem string            // why something could not be done, unless that belongs to a button or field
 	Errors  map[string]string // by action or field
 	Typed   string            // the check code that did not fit
@@ -376,6 +398,7 @@ type detail struct {
 	Fresh   *freshCommand
 
 	Diagnose  string // the command that tells why it does not connect
+	Keys      *keysLeft
 	Checked   string // how long ago its sshd was checked
 	Week      []row
 	Story     story
@@ -387,6 +410,18 @@ type detail struct {
 	Reuse     string // the address of the form that brings it back
 	LoggedIn  string // who is logged in
 	ExpiresOn string
+}
+
+// advice is what a member can do about the state of a machine.
+type advice struct{ Alert, Text string }
+
+func adviceFor(m ops.Machine) advice {
+	t := text.AdviceForMembers(m)
+	if !m.HostKeyChanged() {
+		return advice{Text: t}
+	}
+	alert, rest, _ := strings.Cut(t, "。")
+	return advice{alert, rest}
 }
 
 // freshCommand is shown once: hop does not keep the code in it.
@@ -434,10 +469,9 @@ func (d *detail) EnrolledOn() string {
 
 const recentEvents = 5
 
-func (s *site) detail(ctx context.Context, f *fleet, m ops.Machine, by filter) (*detail, error) {
-	d := &detail{Machine: m, Status: statusOf(m, f.now), Expired: m.InviteExpired(f.now), filter: by, Errors: map[string]string{},
-		Diagnose: s.Ops.ScriptCommand("--check"), LoggedIn: strings.Join(loggedInTo(m), "、"), Hours: hours,
-		Log: "/log?" + url.Values{"machine": {m.Name}, "since": {"all"}}.Encode(), Reuse: by.to("/new", "name", m.Name)}
+func (s *site) detail(ctx context.Context, who ops.WebSession, f *fleet, m ops.Machine, by filter) (*detail, error) {
+	d := &detail{Machine: m, Status: statusOf(m, f.now), Expired: m.InviteExpired(f.now), Member: who.Member, filter: by, Errors: map[string]string{},
+		LoggedIn: strings.Join(loggedInTo(m), "、"), Hours: hours}
 	d.path, d.more = f.addressOf(m)
 	if m.ExpiresAt != nil {
 		d.ExpiresOn = ops.LastDay(*m.ExpiresAt)
@@ -448,6 +482,18 @@ func (s *site) detail(ctx context.Context, f *fleet, m ops.Machine, by filter) (
 			d.Checked = text.Span(ago) + "前"
 		}
 	}
+	if who.Member {
+		d.Advice = adviceFor(m)
+		return d, nil
+	}
+	d.Diagnose, d.Reuse = s.Ops.ScriptCommand("--check"), by.to("/new", "name", m.Name)
+	d.Log = "/log?" + url.Values{"machine": {m.Name}, "since": {"all"}}.Encode()
+	if m.Active() {
+		d.Keys = &keysLeft{Install: ops.InstallKeysCommand(ops.ToMachine(m.Name), []ops.Machine{m})}
+		if m.State != ops.StateOnline {
+			d.Keys.Unreachable = m.Name
+		}
+	}
 	if segments, ok := f.timelines[m.ID]; ok {
 		d.Story = f.stories[m.ID]
 		d.Week = f.week.rows(segments, *m.ConfirmedAt, d.Story.Text)
@@ -455,7 +501,7 @@ func (s *site) detail(ctx context.Context, f *fleet, m ops.Machine, by filter) (
 	if m.State == ops.StateInvited || m.State == ops.StatePending {
 		return d, nil
 	}
-	events, err := s.Ops.Events(ctx, store.EventFilter{MachineID: m.ID, Limit: recentEvents})
+	events, err := s.Ops.Events(ctx, who.PersonID, store.EventFilter{MachineID: m.ID, Limit: recentEvents})
 	if err != nil {
 		return nil, err
 	}
@@ -463,13 +509,13 @@ func (s *site) detail(ctx context.Context, f *fleet, m ops.Machine, by filter) (
 		d.Recent = append(d.Recent, line{Time: text.When(e.At, f.now), Text: text.Event(e)})
 	}
 	if isRevoked(m) {
-		d.WhyDead, err = s.whyRevoked(ctx, m)
+		d.WhyDead, err = s.whyRevoked(ctx, who, m)
 	}
 	return d, err
 }
 
-func (s *site) whyRevoked(ctx context.Context, m ops.Machine) (string, error) {
-	events, err := s.Ops.Events(ctx, store.EventFilter{MachineID: m.ID, Limit: 1,
+func (s *site) whyRevoked(ctx context.Context, by ops.WebSession, m ops.Machine) (string, error) {
+	events, err := s.Ops.Events(ctx, by.PersonID, store.EventFilter{MachineID: m.ID, Limit: 1,
 		Kinds: []string{store.EventRevoked, store.EventRefused, store.EventExpired}})
 	if err != nil {
 		return "", err
@@ -494,13 +540,17 @@ func (s *site) whyRevoked(ctx context.Context, m ops.Machine) (string, error) {
 // home is the page of all machines. On wide screens it shows the first one
 // beside the list.
 func (s *site) home(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	f, err := s.fleet(r.Context())
+	f, err := s.fleet(r.Context(), who)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	by := filterOf(r)
 	c := console{Empty: len(f.machines) == 0, List: f.list(by)}
+	if c.Empty && who.Member {
+		title, about := text.NothingGranted(who.Person)
+		c.Nothing = &nothing{title, strings.TrimSuffix(about, "。") + "，开放之后会自动出现在这里。"}
+	}
 	shown, ok := c.List.first, c.List.found
 	// An open page stays with the machine that it shows, although another one may
 	// have come first in the meantime.
@@ -508,7 +558,7 @@ func (s *site) home(w http.ResponseWriter, r *http.Request, who ops.WebSession) 
 		shown, ok = m, true
 	}
 	if ok {
-		if c.Detail, err = s.detail(r.Context(), f, shown, by); err != nil {
+		if c.Detail, err = s.detail(r.Context(), who, f, shown, by); err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -522,7 +572,7 @@ func (s *site) showConsole(w http.ResponseWriter, r *http.Request, who ops.WebSe
 	if c.Detail != nil {
 		c.List.mark(c.Detail.To())
 	}
-	s.show(w, r, code, "console", frame{Title: title, Address: address, Person: who.Person, Section: "machines"}, c)
+	s.show(w, r, code, "console", frame{Title: title, Address: address, Who: who, Section: "machines"}, c)
 }
 
 func (s *site) machine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
@@ -537,7 +587,7 @@ func (s *site) machine(w http.ResponseWriter, r *http.Request, who ops.WebSessio
 			return
 		}
 	}
-	d, err := s.detail(r.Context(), f, m, filterOf(r))
+	d, err := s.detail(r.Context(), who, f, m, filterOf(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -545,6 +595,7 @@ func (s *site) machine(w http.ResponseWriter, r *http.Request, who ops.WebSessio
 	d.Done = doneIn(q)
 	address := []string{}
 	switch ask := q.Get("ask"); {
+	case who.Member: // there is nothing that they could answer
 	case q.Get("edit") != "" && !isRevoked(m):
 		d.Edit = editForm(m, f)
 		address = []string{"edit", "1"}
@@ -574,7 +625,7 @@ func hostName(s string) string {
 
 // lookUp finds the machine in the address, or answers that there is none.
 func (s *site) lookUp(w http.ResponseWriter, r *http.Request, who ops.WebSession) (*fleet, ops.Machine, bool) {
-	f, err := s.fleet(r.Context())
+	f, err := s.fleet(r.Context(), who)
 	if err != nil {
 		s.fail(w, r, err)
 		return nil, ops.Machine{}, false
@@ -589,9 +640,9 @@ func (s *site) lookUp(w http.ResponseWriter, r *http.Request, who ops.WebSession
 func (s *site) noMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 	message := "没有这台机器"
 	if name := machineName(r); name != "" {
-		message = (&ops.NotFoundError{Machine: name}).Error()
+		message = (&ops.NotFoundError{Machine: name, Member: who.Member}).Error()
 	}
-	s.show(w, r, http.StatusNotFound, "missing", frame{Title: message, Person: who.Person, Section: "machines"}, message)
+	s.show(w, r, http.StatusNotFound, "missing", frame{Title: message, Who: who, Section: "machines"}, message)
 }
 
 // What an action did is in the address that it leads to, as a word, so that
@@ -645,7 +696,7 @@ type inviteForm struct {
 }
 
 func (s *site) newMachine(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	f, err := s.fleet(r.Context())
+	f, err := s.fleet(r.Context(), who)
 	if err != nil {
 		s.fail(w, r, err)
 		return

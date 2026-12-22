@@ -6,3 +6,5 @@ $ ssh hop confirm vendor-b 9q3u vz5h xrtf 3hpa
 先取回它的主机密钥，第一次登录就不会提示无法确认主机真实性：
 
   ssh hop known-hosts > ~/.ssh/known_hosts.hop
+
+能登录 vendor-b 的人：alice（管理员）。

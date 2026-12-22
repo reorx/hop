@@ -1,0 +1,113 @@
+$ ssh hop show ctrl-0
+ctrl-0
+
+状态      可以登录，今天 09:00 起
+登录命令  ssh ctrl-0.hop
+正在登录  alice，今天 09:00 起
+          carol，今天 09:00 起
+          carol，今天 09:00 起
+上次检查  今天 09:00
+分组      现场
+谁能登录  alice、bob（管理员）
+          carol（开放了分组 现场）
+备注      东门控制器
+登录用户  root
+系统      Debian 12，x86_64
+主机名    edge-node-02
+来源地址  203.0.113.2
+接入时间  今天 09:00
+
+最近的记录
+今天 09:00  alice 生成了接入命令
+今天 09:00  机器执行了接入命令，等你确认
+今天 09:00  alice 核对通过，允许接入
+今天 09:00  连上 hop，来自 203.0.113.2
+
+$ ssh hop show ctrl-0 --json
+{
+  "machine": {
+    "name": "ctrl-0",
+    "status": "online",
+    "since": "2026-12-22T01:00:00Z",
+    "group": "现场",
+    "note": "东门控制器",
+    "mode": "dial",
+    "user": "root",
+    "sshd": {
+      "ok": true,
+      "host_key_ok": true,
+      "checked_at": "2026-12-22T01:00:00Z"
+    },
+    "sessions": [
+      {
+        "person": "alice",
+        "started_at": "2026-12-22T01:00:00Z"
+      },
+      {
+        "person": "carol",
+        "started_at": "2026-12-22T01:00:00Z"
+      },
+      {
+        "person": "carol",
+        "started_at": "2026-12-22T01:00:00Z"
+      }
+    ],
+    "system": {
+      "hostname": "edge-node-02",
+      "os": "Debian 12",
+      "arch": "x86_64",
+      "ip": "203.0.113.2"
+    }
+  },
+  "access": [
+    {
+      "person": "alice",
+      "via": "admin"
+    },
+    {
+      "person": "bob",
+      "via": "admin"
+    },
+    {
+      "person": "carol",
+      "via": "group"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-22T01:00:00Z",
+      "kind": "invited",
+      "machine": "ctrl-0",
+      "person": "alice",
+      "detail": {
+        "group": "现场",
+        "user": "root"
+      }
+    },
+    {
+      "at": "2026-12-22T01:00:00Z",
+      "kind": "enrolled",
+      "machine": "ctrl-0",
+      "detail": {
+        "arch": "x86_64",
+        "hostname": "edge-node-02",
+        "ip": "203.0.113.2",
+        "os": "Debian 12"
+      }
+    },
+    {
+      "at": "2026-12-22T01:00:00Z",
+      "kind": "confirmed",
+      "machine": "ctrl-0",
+      "person": "alice"
+    },
+    {
+      "at": "2026-12-22T01:00:00Z",
+      "kind": "online",
+      "machine": "ctrl-0",
+      "detail": {
+        "ip": "203.0.113.2"
+      }
+    }
+  ]
+}

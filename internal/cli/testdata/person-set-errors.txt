@@ -1,0 +1,35 @@
+$ ssh hop person set alice --member
+[stderr]
+不能把自己改成成员
+[exit 1]
+
+$ ssh hop person set carol --member --group 现场
+[stderr]
+carol 本来就是成员，什么都没改
+要开放：ssh hop grant carol --group 组
+要收回：ssh hop ungrant carol --group 组
+[exit 1]
+
+$ ssh hop person set carol --admin --group 现场
+[stderr]
+管理员能登录所有机器，不用再写 --group 和 --machine
+查看用法：ssh hop help person set
+[exit 2]
+
+$ ssh hop person set carol --admin --member
+[stderr]
+要写 --admin 或者 --member，两个里面写一个
+查看用法：ssh hop help person set
+[exit 2]
+
+$ ssh hop person set carol
+[stderr]
+要写 --admin 或者 --member，两个里面写一个
+查看用法：ssh hop help person set
+[exit 2]
+
+$ ssh hop person set nobody --admin
+[stderr]
+没有叫 nobody 的人
+查看所有人：ssh hop person ls
+[exit 1]

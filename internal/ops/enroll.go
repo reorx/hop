@@ -77,8 +77,9 @@ func (o *Ops) LoginKeys(ctx context.Context, key ssh.PublicKey) (EnrollResult, e
 	return o.enrollResult(ctx, m)
 }
 
+// enrollResult has the keys of those who may log in to the machine and of nobody else.
 func (o *Ops) enrollResult(ctx context.Context, m store.Machine) (EnrollResult, error) {
-	keys, err := o.Keys(ctx)
+	keys, err := o.keysFor(ctx, m.ID)
 	return EnrollResult{Name: m.Name, User: m.LoginUser, LoginKeys: keys}, err
 }
 

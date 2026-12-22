@@ -1,0 +1,34 @@
+$ ssh hop keys carol
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJef6FM+22r7FJACLQEUHAyPcrV0hDfi7WboUxEZjy6 hop:carol
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBLBqJZE0eBvX2qrBl7Tc14rhqgwqqtCEWsKPGuVO0rd hop:carol
+
+$ ssh hop keys --machine lab-1
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOkLfQp/srLs+p7UMElAlm5pXXf+bP2JTrvmQK2p3oTC hop:alice
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMQq9q/Wp38d2tSYtfUY2UX96gU401Iz8W+1B7Nj5ypN hop:bob
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHbcg4MyD8szynmzpx5HGDNl7iSGJDJr6ViHxB8Y8k5y hop:dave
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIUHttzVjQI4RB/Hjehu+olG5F2Z0T+uk9xW5Fc2RsAo hop:erin
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPVTO5ovWEwcVXpz2RXalYYNY1/kGIQQl6q4csugqRms hop:frank
+
+$ ssh hop keys --machine nobody
+[stderr]
+没有叫 nobody 的机器
+查看所有机器：ssh hop ls --all
+[exit 1]
+
+$ ssh hop keys --machine old-nas
+[stderr]
+old-nas 已经吊销了
+要重新接入，生成一条新的接入命令：ssh hop invite old-nas
+[exit 1]
+
+$ ssh hop keys nobody
+[stderr]
+没有叫 nobody 的人
+查看所有人：ssh hop person ls
+[exit 1]
+
+$ ssh hop keys carol --machine lab-1
+[stderr]
+人名和 --machine 只能写一个
+查看用法：ssh hop help keys
+[exit 2]

@@ -1,0 +1,29 @@
+$ ssh hop set ctrl-0 --group 码头
+已修改 ctrl-0：分组改为“码头”。
+现在能登录 ctrl-0 的人：alice、bob（管理员），carol、dave（单独开放）。
+carol 仍然能登录 ctrl-0，因为这一台是单独开放的。
+
+$ ssh hop set ctrl-1 --group -
+已修改 ctrl-1：去掉了分组。
+现在能登录 ctrl-1 的人：alice、bob（管理员）。
+carol 不能再登录 ctrl-1。
+
+机器上还留着 carol 的公钥，在能直接访问到机器的网络里，仍然可以用它登录。
+在你自己的电脑上执行下面的命令，从这些机器的 authorized_keys 里删掉注释为 hop:carol 的行：
+
+  for m in root@ctrl-1.hop; do
+    ssh -n $m 'sed -i.hop "/ hop:carol\$/d" ~/.ssh/authorized_keys && rm ~/.ssh/authorized_keys.hop' && echo "$m 已删除" || echo "$m 没删掉"
+  done
+
+ctrl-1 现在登录不了，等能登录了再执行一次。
+
+$ ssh hop set lab-1 --group 现场 --note 换了位置
+已修改 lab-1：分组改为“现场”，备注改为“换了位置”。
+现在能登录 lab-1 的人：alice、bob（管理员），carol（开放了分组 现场），dave（单独开放）。
+
+机器上还要有 carol 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
+
+  pub=$(ssh hop keys --machine lab-1) && for m in ubuntu@lab-1.hop; do
+    echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
+  done

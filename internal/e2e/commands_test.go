@@ -149,7 +149,7 @@ func TestExpiryDisconnectsOneMachine(t *testing.T) {
 	// The command only knows days. A change to another machine makes hop look
 	// again at what expires next.
 	at := time.Now().Add(3 * time.Second)
-	check(t, h.Store.UpdateMachine(context.Background(), a.ID, store.MachineUpdate{ExpiresAt: &at}, 0, time.Now()))
+	must(h.Store.UpdateMachine(context.Background(), a.ID, store.MachineUpdate{ExpiresAt: &at}, 0, time.Now()))
 	alice.run("hop", "set", "vendor-b", "--until", "2999-12-31").want(t, 0, "2999-12-31")
 	ended.wantAlive()
 	ended.wantEndWithin(time.Until(at) + atOnce)
@@ -180,7 +180,10 @@ func TestPeopleComeAndGo(t *testing.T) {
 	}
 	bob.run("hop", "ls").want(t, 255, "Permission denied")
 
-	alice.runWith(bob.key.line(), "hop", "person", "add", "bob").want(t, 0, "已加入 bob")
+	alice.runWith(bob.key.line(), "hop", "person", "add", "bob").want(t, 0, "已加入成员 bob")
+	bob.run("hop", "ls").want(t, 0, "还没有开放给你的机器")
+	bob.run("vendor-a.hop", "true").wantRefused(t, "without access", "vendor-a"+noAccess)
+	alice.run("hop", "grant", "bob", "--machine", "vendor-a").want(t, 0, "已给 bob 开放 vendor-a")
 	bob.run("hop", "ls").want(t, 0, "vendor-a")
 	bobs, alices := bob.login(m.Name), alice.login(m.Name)
 	alice.run("hop", "person", "rm", "bob").want(t, 0, "断开了 1 个正在进行的登录")

@@ -27,6 +27,16 @@ $ ssh hop show vendor-a --json
       "ip": "203.0.113.1"
     }
   },
+  "access": [
+    {
+      "person": "alice",
+      "via": "admin"
+    },
+    {
+      "person": "bob",
+      "via": "admin"
+    }
+  ],
   "events": [
     {
       "at": "2026-11-08T02:00:00Z",
@@ -131,6 +141,16 @@ $ ssh hop show ctrl-1 --json
       "ip": "203.0.113.3"
     }
   },
+  "access": [
+    {
+      "person": "alice",
+      "via": "admin"
+    },
+    {
+      "person": "bob",
+      "via": "admin"
+    }
+  ],
   "events": [
     {
       "at": "2026-11-08T02:00:00Z",

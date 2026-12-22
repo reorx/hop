@@ -1,12 +1,13 @@
 {{define "detail"}}<div class="side" data-part="side" data-state="{{.State}}" data-machine="{{.Machine.Name}}"{{if .Edit}} data-hold{{end}}>
 <a class="back" href="{{.Back}}">‹ 全部机器</a>
 <div data-part="head"><h2>{{.Machine.Name}}</h2><p class="state"><i class="dot {{.Status.Dot}}"></i><b>{{.Status.State}}</b>{{with .Status.Since}}，{{.}}{{end}}</p></div>
-<div data-part="news" data-keep>{{with .Done}}<p class="done" role="status">{{.}}</p>{{end}}{{with .Problem}}<p class="alert" role="alert"><b>{{.}}</b></p>{{end}}</div>
-{{- if .Edit}}{{template "edit" .}}
+<div data-part="news" data-keep>{{with .Done}}<p class="done" role="status">{{.}}</p>{{end}}{{with .Result}}{{template "result" .}}{{end}}{{with .Problem}}<p class="alert" role="alert"><b>{{.}}</b></p>{{end}}</div>
+{{- if .Member}}{{template "member" .}}{{template "about" .}}
+{{- else if .Edit}}{{template "edit" .}}
 {{- else if eq .Kind "invited"}}{{template "invited" .}}{{template "about" .}}{{template "revoke" .}}
 {{- else if eq .Kind "pending"}}{{template "pending" .}}
 {{- else if eq .Kind "revoked"}}{{template "revoked" .}}{{template "recent" .}}
-{{- else}}{{template "active" .}}{{template "about" .}}{{template "recent" .}}{{template "revoke" .}}
+{{- else}}{{template "active" .}}{{template "about" .}}{{template "install" .}}{{template "recent" .}}{{template "revoke" .}}
 {{- end}}</div>{{end}}
 
 {{define "id"}}<input type="hidden" name="id" value="{{.Machine.ID}}">{{end}}
@@ -44,7 +45,7 @@
 {{- if .Machine.NeverConnected}}<p>通常 10 秒内会连上，页面会自动更新。超过 1 分钟还没连上，用下面的命令查原因：</p>
 {{- else}}<p>可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。机器开着却一直离线，用下面的命令查原因：</p>{{end}}{{template "command" (run "在机器上用 root 执行" .Diagnose)}}
 {{- end}}</div>
-<div data-part="checked">{{if .Checked}}<form method="post" action="{{.Do "check"}}">{{template "id" .}}<p class="dim">{{.Checked}}检查过登录服务。<button class="link" data-busy="正在检查…">立刻检查</button></p>{{template "error" .Errors.check}}</form>{{end}}</div>
+{{template "checked" .}}
 <div data-part="week">{{if .Week}}<section><h3>最近 7 天</h3><div class="week">{{range .Week}}<span>{{.Day}}</span>{{.Strip}}{{end}}
 <span></span><svg class="hours" aria-hidden="true">{{range .Hours}}<text x="{{.X}}%" y="11" text-anchor="{{.Anchor}}">{{.Label}}</text>{{end}}</svg></div>
 <div class="key"><span>连着</span><span class="gone">离线</span>{{if .Story.Bad}}<span class="bad">连着，但登录不了</span>{{end}}</div>
@@ -55,7 +56,16 @@
 {{- if eq .Ask "kick"}}<div data-asking tabindex="-1"><p>断开{{if gt .Count 1}}这 {{.Count}} 个登录{{else}}{{.LoggedIn}} 的登录{{end}}？没保存的内容会丢失。机器仍然连着，可以重新登录。</p>{{template "error" .Errors.kick}}<form class="acts" method="post" action="{{.Do "kick"}}">{{template "id" .}}<button class="warn pri">断开</button>{{template "cancel" .}}</form><p class="dim">命令行里是 <code>ssh hop kick {{.Machine.Name}}</code></p></div>{{end}}
 {{- else}}<p>没有人</p>{{template "error" .Errors.kick}}{{end}}</section>{{end}}</div>{{end}}
 
-{{define "about"}}<div data-part="about"><section><div class="who"><h3>资料</h3><a class="btn small" href="{{.To "edit" "1"}}" data-soft>修改</a></div><dl>
+{{define "checked"}}<div data-part="checked">{{if .Checked}}<form method="post" action="{{.Do "check"}}">{{template "id" .}}<p class="dim">{{.Checked}}检查过登录服务。<button class="link" data-busy="正在检查…">立刻检查</button></p>{{template "error" .Errors.check}}</form>{{end}}</div>{{end}}
+
+{{define "member"}}<div data-part="hostkey">{{with .Advice.Alert}}<div class="alert"><b>{{.}}</b><p>{{$.Advice.Text}}</p></div>{{end}}</div>
+<div data-part="help">{{if eq .Status.Dot "up"}}{{template "command" (big .Machine.LoginCommand)}}{{else if .Advice.Text}}<p>{{.Advice.Text}}</p>{{end}}</div>
+{{template "checked" .}}
+<div data-part="logins">{{if .Machine.Logins}}<section><h3>你正在登录</h3><ul class="plain">{{range .Logins}}<li>{{.Since}}</li>{{end}}</ul></section>{{end}}</div>{{end}}
+
+{{define "install"}}<div data-part="install">{{with .Keys}}<details class="help"><summary>有人登录不了这台机器？</summary><p>多半是机器上还没有这个人的公钥。用下面的命令，把能登录这台机器的人的公钥都补装上去，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{template "unreachable" .}}</details>{{end}}</div>{{end}}
+
+{{define "about"}}<div data-part="about"><section><div class="who"><h3>资料</h3>{{if not .Member}}<a class="btn small" href="{{.To "edit" "1"}}" data-soft>修改</a>{{end}}</div><dl>
 <dt>分组</dt><dd>{{or .Machine.Group "没有分组"}}</dd>{{with .Machine.Note}}<dt>备注</dt><dd>{{.}}</dd>{{end}}<dt>到期</dt><dd>{{with .ExpiresOn}}{{.}} 结束时自动吊销{{else}}一直有效{{end}}</dd>
 <dt>登录用户</dt><dd>{{.Machine.LoginUser}}</dd>{{with .System}}<dt>系统</dt><dd>{{.}}</dd>{{end}}{{with .Machine.Hostname}}<dt>主机名</dt><dd>{{.}}</dd>{{end}}{{with .Machine.IP}}<dt>来源地址</dt><dd>{{.}}</dd>{{end}}{{with .EnrolledOn}}<dt>接入时间</dt><dd>{{.}}</dd>{{end}}</dl></section></div>{{end}}
 

@@ -22,7 +22,7 @@ import (
 func (w *world) invite(name string) string {
 	w.Helper()
 	code := names.NewInviteCode()
-	must(w.store.Invite(context.Background(), store.Invitation{Name: name, LoginUser: "ubuntu",
+	made(w.store.Invite(context.Background(), store.Invitation{Name: name, LoginUser: "ubuntu",
 		CodeHash: must(names.HashInviteCode(code)), CodeExpiresAt: time.Now().Add(24 * time.Hour)}, 0, time.Now()))
 	return code
 }
@@ -88,7 +88,7 @@ func report(hostKeys ...ssh.Signer) string {
 func TestEnroll(t *testing.T) {
 	inWorld(t, func(w *world) {
 		ctx, alice := context.Background(), newSigner()
-		must(w.store.AddPerson(ctx, "alice", alice.PublicKey(), "", 0, time.Now()))
+		made(w.store.AddPerson(ctx, "alice", alice.PublicKey(), "", anAdmin, 0, time.Now()))
 		code, key, host1, host2 := w.invite("vendor-b"), newSigner(), newSigner(), newSigner()
 
 		a := w.enroll(key, strings.ToLower(code), report(host1, host2))
@@ -122,7 +122,7 @@ func TestCodesThatDoNotWork(t *testing.T) {
 		expired := w.invite("late")
 		time.Sleep(24 * time.Hour)
 		revoked := w.invite("gone")
-		check(t, w.store.Revoke(context.Background(), must(w.store.MachineByName(context.Background(), "gone")).ID, 0, time.Now()))
+		must(w.store.Revoke(context.Background(), must(w.store.MachineByName(context.Background(), "gone")).ID, 0, time.Now()))
 		for _, code := range []string{expired, revoked, names.NewInviteCode(), "7F3K", "KEYS", "keys now", "7F3K-92QD; id"} {
 			if a := w.enroll(newSigner(), code, report(newSigner())); a.code != 3 || a.out != "" || a.err == "" {
 				t.Errorf("%q: %+v", code, a)
@@ -169,7 +169,7 @@ func TestReportsThatMakeNoSense(t *testing.T) {
 func TestKeyOfAPersonCannotEnroll(t *testing.T) {
 	inWorld(t, func(w *world) {
 		alice := newSigner()
-		must(w.store.AddPerson(context.Background(), "alice", alice.PublicKey(), "", 0, time.Now()))
+		made(w.store.AddPerson(context.Background(), "alice", alice.PublicKey(), "", anAdmin, 0, time.Now()))
 		code := w.invite("vendor-b")
 		if a := w.enroll(alice, code, report(newSigner())); a.code != 4 || a.out != "" || a.err == "" {
 			t.Errorf("%+v", a)
@@ -187,8 +187,8 @@ func TestKeyOfAPersonCannotEnroll(t *testing.T) {
 func TestKeysForRepair(t *testing.T) {
 	inWorld(t, func(w *world) {
 		ctx := context.Background()
-		must(w.store.AddPerson(ctx, "alice", newSigner().PublicKey(), "", 0, time.Now()))
-		must(w.store.AddPerson(ctx, "bob", newSigner().PublicKey(), "", 0, time.Now()))
+		made(w.store.AddPerson(ctx, "alice", newSigner().PublicKey(), "", anAdmin, 0, time.Now()))
+		made(w.store.AddPerson(ctx, "bob", newSigner().PublicKey(), "", anAdmin, 0, time.Now()))
 		m, key := w.newMachine("vendor-a")
 		a := w.enroll(key, "keys", "")
 		comments := []string{}
@@ -202,7 +202,7 @@ func TestKeysForRepair(t *testing.T) {
 		if a := w.enroll(newSigner(), "keys", ""); a.code != 3 || a.out != "" {
 			t.Errorf("a key that nobody has: %+v", a)
 		}
-		check(t, w.store.Revoke(ctx, m.ID, 0, time.Now()))
+		must(w.store.Revoke(ctx, m.ID, 0, time.Now()))
 		if a := w.enroll(key, "keys", ""); a.code != 3 || a.out != "" {
 			t.Errorf("a revoked machine: %+v", a)
 		}

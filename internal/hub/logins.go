@@ -26,7 +26,7 @@ type login struct {
 // Open patches a person through to a machine and returns when the session is
 // over. Only once the machine's sshd has answered does it call accept, for the
 // person's side of the connection. Before that, a failure can still be explained
-// to the person: ErrOffline, ErrNoAnswer, ErrSSHD, a *RefusedError, ErrNotAllowed.
+// to the person: ErrOffline, ErrNoAnswer, ErrSSHD, a *RefusedError, ErrNoAccess, ErrNotAllowed.
 func (h *Hub) Open(ctx context.Context, p *PersonConn, machineID int64, accept func() (io.ReadWriteCloser, error)) error {
 	c := h.connection(machineID)
 	if c == nil {
@@ -63,6 +63,11 @@ func (h *Hub) startLogin(p *PersonConn, c *connection, far io.ReadWriteCloser) (
 	defer h.mu.Unlock()
 	if _, ok := h.people[p]; !ok {
 		return nil, ErrNotAllowed
+	}
+	if may, err := h.store.MayLogin(context.Background(), p.ID, c.machine.id); err != nil {
+		return nil, err
+	} else if !may {
+		return nil, ErrNoAccess
 	}
 	if c.machine.conn != c {
 		return nil, ErrOffline

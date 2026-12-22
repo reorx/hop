@@ -1,0 +1,44 @@
+$ ssh hop ungrant carol --all
+[stderr]
+现在什么都没有开放给 carol，没有要收回的
+[exit 1]
+
+$ ssh hop ungrant dave --group 现场
+[stderr]
+分组 现场 没有开放给 dave，什么都没改。现在开放给 dave 的有：lab-1
+[exit 1]
+
+$ ssh hop ungrant dave --machine ctrl-0
+[stderr]
+ctrl-0 没有开放给 dave，什么都没改。现在开放给 dave 的有：lab-1
+[exit 1]
+
+$ ssh hop ungrant carol --machine ctrl-0
+[stderr]
+ctrl-0 没有单独开放给 carol，什么都没改。carol 能登录它，是因为开放了分组 现场
+要收回整个分组：ssh hop ungrant carol --group 现场
+[exit 1]
+
+$ ssh hop ungrant bob --machine ctrl-0
+[stderr]
+bob 是管理员，能登录所有机器，不能只收回一部分
+先改成成员：ssh hop person set bob --member
+[exit 1]
+
+$ ssh hop ungrant bob --all
+[stderr]
+bob 是管理员，能登录所有机器，不能只收回一部分
+先改成成员：ssh hop person set bob --member
+[exit 1]
+
+$ ssh hop ungrant dave
+[stderr]
+没有写要收回什么，加上 --group 组 或 --machine 机器，全部收回就写 --all
+查看用法：ssh hop help ungrant
+[exit 2]
+
+$ ssh hop ungrant dave --all --machine lab-1
+[stderr]
+--all 是全部收回，不能再写 --group 和 --machine
+查看用法：ssh hop help ungrant
+[exit 2]

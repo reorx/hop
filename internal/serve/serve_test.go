@@ -69,7 +69,8 @@ func TestMarksThatItIsAlive(t *testing.T) {
 		go func() { done <- s.Run(ctx) }()
 
 		start := time.Now()
-		m := must(s.Store.Invite(ctx, store.Invitation{Name: "vendor-a", LoginUser: "root", CodeHash: "c", CodeExpiresAt: start}, 0, start))
+		m, _, err := s.Store.Invite(ctx, store.Invitation{Name: "vendor-a", LoginUser: "root", CodeHash: "c", CodeExpiresAt: start}, 0, start)
+		check(t, err)
 		must(s.Store.StartPresence(ctx, m.ID, "192.0.2.1", start))
 		time.Sleep(3*markEvery + markEvery/2)
 		check(t, s.Store.Recover(ctx)) // what the next run would do

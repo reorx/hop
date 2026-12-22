@@ -405,49 +405,107 @@ func TestDaysWhenTheClocksChange(t *testing.T) {
 func TestPeoplePage(t *testing.T) {
 	inHop(t, func(h *hop) {
 		b := h.loggedIn(h.alice)
-		wantText(t, "without machines", h.page(b, "/people?added=alice&new=1").text(), "已加入 alice", "把 https://hop.example.com 发给 alice", "!补装", "!有人能打开这个网页")
-		up := h.active("up", ops.InviteOptions{})
+		code := func(n node, i int) string { return n.all(func(n node) bool { return n.Data == "code" })[i].text() }
+		words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+		answer := func(what string, w *httptest.ResponseRecorder) node {
+			t.Helper()
+			page := parse(t, w)
+			if w.Code != http.StatusOK || page.all(func(n node) bool { return n.attr("id") == "app" })[0].attr("data-address") != "/people" {
+				t.Fatalf("%s: %d\n%.500s", what, w.Code, w.Body)
+			}
+			return page
+		}
+		first := answer("the first one", b.post("/people/add", "name", "carol", "key", keyLine(103, "carol@home")))
+		wantText(t, "a new person", first.part("news").text(), "已加入成员 carol", "carol 现在什么都登录不了。", "ssh hop grant carol --group 分组", "ssh hop grant carol --machine 机器",
+			"把 https://hop.example.com 发给对方", "!补装", "!现在登录不了，会显示没有成功")
+		wantText(t, "the new person", first.all(class("person"))[1].text(), "carol成员，2026-10-01 加入")
+
+		up := h.active("up", settingsOf("现场", "", ""))
 		h.connect(up, hub.StateOnline, working())
-		h.active("down", ops.InviteOptions{})
+		h.active("down", settingsOf("现场", "", ""))
 		h.pending("waiting", ops.InviteOptions{})
-		h.invite("invited", ops.InviteOptions{})
+		h.invite("invited", settingsOf("现场", "", ""))
 		h.person("bob", 101, "bob@work")
 		h.person("bob", 102, "")
-		h.live.keys = map[string]bool{must(h.ops.People(h.ctx))[1].Keys[0].Fingerprint: true}
-		check(t, h.store.TouchKey(h.ctx, must(h.ops.People(h.ctx))[0].Keys[0].Fingerprint, time.Now()))
+		h.live.keys = map[string]bool{must(h.ops.People(h.ctx, h.alice))[1].Keys[0].Fingerprint: true}
+		check(t, h.store.TouchKey(h.ctx, must(h.ops.People(h.ctx, h.alice))[0].Keys[0].Fingerprint, time.Now()))
 
 		page := h.page(b, "/people")
 		people := page.all(class("person"))
-		wantText(t, "alice", people[0].text(), "alice这是你", "alice@laptop", "今天 09:00 用过", "加公钥", "!移除")
-		wantText(t, "bob", people[1].text(), "bob2026-10-01 加入", "bob@workED25519，SHA256:", "正在使用", "没有注释的公钥", "还没用过", "移除")
-		full := must(h.ops.People(h.ctx))[1].Keys[0].Fingerprint // SHA256: and 43 characters
+		wantText(t, "alice", people[0].text(), "alice管理员，这是你", "alice@laptop", "今天 09:00 用过", "加公钥", "!移除")
+		wantText(t, "bob", people[1].text(), "bob管理员，2026-10-01 加入", "bob@workED25519，SHA256:", "正在使用", "没有注释的公钥", "还没用过", "移除")
+		full := must(h.ops.People(h.ctx, h.alice))[1].Keys[0].Fingerprint // SHA256: and 43 characters
 		if code := people[1].all(func(n node) bool { return n.Data == "code" })[0]; code.attr("title") != full || code.text() != full[:11]+"…"+full[46:] {
 			t.Errorf("fingerprint %s, short for %s, want %s", code.text(), code.attr("title"), full)
 		}
-		machines := []ops.Machine{h.machine("down"), h.machine("up"), h.machine("waiting")}
-		wantText(t, "the page", page.text(), "有人能打开这个网页，却登录不了某台机器？", "down、waiting 现在登录不了", "!已加入", "!已移除")
-		code := func(n node) string { return n.all(func(n node) bool { return n.Data == "code" })[0].text() }
-		words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-		if got := code(page.part("install")); got != words(ops.InstallKeysCommand(machines)) {
-			t.Errorf("command: %s", got)
-		}
+		wantText(t, "the page", page.text(), "成员只能登录开放给自己的机器，也只看得到这些", "!每个人都能登录", "!已加入", "!已移除", "!补装")
 
-		wantText(t, "after adding", h.page(b, "/people?added=bob&new=1").part("news").text(), "已加入 bob", "已经接入的 3 台上还没有", "!已给")
-		wantText(t, "after adding a key", h.page(b, "/people?added=bob").part("news").text(), "已给 bob 加上这把公钥", "!已加入", "!把 https")
-		removed := h.page(b, "/people?removed=carol").part("news")
-		wantText(t, "after removing", removed.text(), "已移除 carol", "机器上还留着 carol 的公钥", "down、waiting 现在登录不了")
-		if got := words(removed.text()); !strings.Contains(got, words(ops.RemoveKeysCommand("carol", machines))) {
+		must(h.ops.EditAccess(h.ctx, h.alice, "carol", ops.AccessEdit{AddGroups: []string{"现场"}}))
+		group := []ops.Machine{h.machine("down"), h.machine("up")}
+		key := answer("another key", b.post("/people/add", "key_for", "carol", "key", keyLine(104, "carol@work"))).part("news")
+		wantText(t, "another key", key.text(), "已给 carol 加上这把公钥", "机器上有了这把公钥，carol 才能用它登录。", "down 现在登录不了", "!已加入", "!https", "!grant")
+		if got := code(key, 0); got != words(ops.InstallKeysCommand("carol", group)) {
 			t.Errorf("command: %s", got)
 		}
-		wantText(t, "asking", h.page(b, "/people?remove=bob").text(), "移除 bob？", "ssh hop person rm bob")
-		for _, path := range []string{"/people?removed=bob", "/people?added=carol", "/people?removed=x%27%3B+rm+-rf+%2F", "/people?remove=alice", "/people?remove=nobody"} {
-			wantText(t, path, h.page(b, path).text(), "!已移除", "!已加入", "!已给", "!rm -rf", "!之后不能再使用 hop")
+		wantText(t, "loading the page again", h.page(b, "/people").text(), "!已给 carol")
+
+		wantText(t, "asking", h.page(b, "/people?remove=carol").text(), "移除 carol？", "ssh hop person rm carol")
+		h.live.set(up.ID, hub.Status{State: hub.StateOnline, Since: time.Now(), Check: working(), Logins: []hub.Login{{PersonID: h.idOf("carol"), Person: "carol"}}})
+		removed := answer("removing", b.post("/people/remove", "name", "carol")).part("news")
+		wantText(t, "removing", removed.text(), "已移除 carol", "carol 不能再通过 hop 登录任何机器。1 个正在进行的登录已经断开。", "carol 的公钥还留在机器上", "down 现在登录不了")
+		if got := code(removed, 0); got != words(ops.RemoveKeysCommand([]string{"carol"}, group)) {
+			t.Errorf("command: %s", got)
 		}
-		wantText(t, "a new person", h.page(b, "/people/new").text(), "加人", "请对方在自己的电脑上执行")
+		for _, path := range []string{"/people?removed=bob", "/people?added=bob", "/people?remove=alice", "/people?remove=nobody"} {
+			wantText(t, path, h.page(b, path).text(), "!已移除", "!已加入", "!已给", "!之后不能再使用 hop")
+		}
+		wantText(t, "the form for a new person", h.page(b, "/people/new").text(), "加人", "请对方在自己的电脑上执行")
 		wantText(t, "a key for me", h.page(b, "/people/new?key_for=alice").text(), "给 alice 加一把公钥", "请在要用的电脑上执行", "!名字")
 		if w := b.get("/people/new?key_for=nobody"); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "没有叫 nobody 的人") {
 			t.Errorf("a key for nobody: %d", w.Code)
 		}
+	})
+}
+
+func (h *hop) idOf(person string) int64 { return must(h.store.PersonByName(h.ctx, person)).ID }
+
+// The command that installs keys is at the machine, for those who may log in to it.
+func TestKeysOfAMachine(t *testing.T) {
+	inHop(t, func(h *hop) {
+		b := h.loggedIn(h.alice)
+		up := h.active("up", ops.InviteOptions{})
+		h.connect(up, hub.StateOnline, working())
+		h.active("down", ops.InviteOptions{})
+		h.pending("waiting", ops.InviteOptions{})
+		for name, unreachable := range map[string]string{"up": "!现在登录不了", "down": "down 现在登录不了"} {
+			install := h.page(b, "/m/"+name).part("install")
+			wantText(t, name, install.text(), "有人登录不了这台机器？", unreachable)
+			want := strings.Join(strings.Fields(ops.InstallKeysCommand("--machine "+name, []ops.Machine{h.machine(name)})), " ")
+			if got := install.all(func(n node) bool { return n.Data == "code" })[0].text(); got != want {
+				t.Errorf("command: %s", got)
+			}
+		}
+		wantText(t, "waiting", h.page(b, "/m/waiting").text(), "!有人登录不了这台机器？")
+	})
+}
+
+// Another group can change who may log in. What is left to do is only shown now.
+func TestMovingAMachineOnTheWeb(t *testing.T) {
+	inHop(t, func(h *hop) {
+		people := h.team()
+		b := h.loggedIn(h.alice)
+		must(h.ops.EditAccess(h.ctx, h.alice, "dave", ops.AccessEdit{AddGroups: []string{"码头"}}))
+		m := h.machine("ctrl-0")
+		h.live.dropped = []hub.Dropped{{PersonID: people.carol, MachineID: m.ID}}
+		w := b.on("ctrl-0", "set", "group", "码头", "was_group", "现场")
+		if w.Code != http.StatusOK {
+			t.Fatalf("%d\n%.900s", w.Code, w.Body)
+		}
+		news := parse(t, w).part("news")
+		wantText(t, "another group", news.text(), "已保存", "dave 现在也能登录这台机器。", "carol 不能再登录这台机器。1 个正在进行的登录已经断开。",
+			"机器上有了 dave 的公钥才能登录。", "ssh hop keys --machine ctrl-0", "carol 的公钥还留在机器上", "/ hop:carol", "!现在登录不了")
+		wantText(t, "afterwards", h.page(b, "/m/ctrl-0").part("side").text(), "分组码头", "!已保存", "!还要删除公钥")
+		wantText(t, "nobody is affected", b.follow(b.on("lab-1", "set", "group", "新的")).part("news").text(), "已保存", "!登录")
 	})
 }
 
@@ -484,7 +542,7 @@ func TestRecords(t *testing.T) {
 			t.Errorf("today: %q", texts)
 		}
 		// Going on to older ones leads through everything, each once.
-		total := len(must(h.ops.Events(h.ctx, store.EventFilter{})))
+		total := len(must(h.ops.Events(h.ctx, h.alice, store.EventFilter{})))
 		seen, pages := len(texts), 1
 		for older != "" {
 			u := must(url.Parse(older))
@@ -573,7 +631,7 @@ func TestSpecialCharactersAreOnlyText(t *testing.T) {
 			res := must(h.ops.Enroll(h.ctx, ops.EnrollRequest{Code: code, Key: testKey(1), RemoteIP: "192.0.2.1", Hostname: reported, OS: reported, Arch: reported, HostKeys: []string{keyLine(200, "")}}))
 			b := h.loggedIn(h.alice)
 			out["pending"] = h.page(b, "/")
-			m := must(h.ops.Confirm(h.ctx, h.alice, "m", res.CheckCode))
+			m := must(h.ops.Confirm(h.ctx, h.alice, "m", res.CheckCode)).Machine
 			h.connect(m, hub.StateOnline, working(), hub.Login{Person: "alice"})
 			h.person("bob", 101, comment)
 			must2(h.ops.Update(h.ctx, h.alice, "m", ops.Settings{Note: new(note + " ")}))
@@ -660,7 +718,7 @@ func TestPollsAreOnlyAnsweredWhenSomethingHasChanged(t *testing.T) {
 func TestManyMachinesAreQuick(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hop.db")
 	empty := must(store.Create(path))
-	alice := must(empty.AddPerson(t.Context(), "alice", testKey(100), "", 0, time.Now())).ID
+	alice := made(empty.AddPerson(t.Context(), "alice", testKey(100), "", anAdmin, 0, time.Now())).ID
 	check(t, empty.Close())
 	db := must(sql.Open("sqlite", path))
 	begin := time.Now().Add(-90 * 24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")

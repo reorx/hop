@@ -51,8 +51,8 @@ var kindsOfEvents = []kindOfEvents{
 	{"", "全部", nil},
 	{"login", "登录", []string{store.EventLogin, store.EventLogout, store.EventKicked, store.EventWebLogin}},
 	{"link", "上下线", []string{store.EventOnline, store.EventOffline, store.EventSSHDDown, store.EventSSHDUp, store.EventHostKeyChanged, store.EventKeyReused}},
-	{"enroll", "接入和吊销", []string{store.EventInvited, store.EventEnrolled, store.EventCodeMismatch, store.EventConfirmed, store.EventRefused, store.EventUpdated, store.EventRevoked, store.EventExpired}},
-	{"people", "人员", []string{store.EventPersonAdded, store.EventPersonKeyAdded, store.EventPersonRemoved}},
+	{"enroll", "接入和吊销", []string{store.EventInvited, store.EventEnrolled, store.EventCodeMismatch, store.EventConfirmed, store.EventRefused, store.EventAdded, store.EventUpdated, store.EventRevoked, store.EventExpired}},
+	{"people", "人员", []string{store.EventPersonAdded, store.EventPersonKeyAdded, store.EventRoleChanged, store.EventGranted, store.EventUngranted, store.EventPersonRemoved}},
 	{"hop", "hop 启动和停止", []string{store.EventStarted, store.EventStopped}},
 }
 
@@ -89,11 +89,11 @@ func (s *site) log(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 		page.Kinds = append(page.Kinds, option{one.key, one.label, chosen})
 	}
 	var err error
-	if page.Machines, err = s.machineOptions(r.Context(), f.Machine); err != nil {
+	if page.Machines, err = s.machineOptions(r.Context(), who, f.Machine); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	events, err := s.Ops.Events(r.Context(), f)
+	events, err := s.Ops.Events(r.Context(), who.PersonID, f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -107,7 +107,7 @@ func (s *site) log(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 	} else if !f.Since.IsZero() { // go on beyond the chosen time, if there is anything
 		f.Before = store.EventPlace{At: f.Since}
 		f.Since, f.Limit = time.Time{}, 1
-		older, err := s.Ops.Events(r.Context(), f)
+		older, err := s.Ops.Events(r.Context(), who.PersonID, f)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -117,7 +117,7 @@ func (s *site) log(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 		}
 	}
 	page.Days = recordedDays(events, now)
-	s.show(w, r, http.StatusOK, "log", frame{Title: "记录", Address: r.URL.RequestURI(), Person: who.Person, Section: "log"}, page)
+	s.show(w, r, http.StatusOK, "log", frame{Title: "记录", Address: r.URL.RequestURI(), Who: who, Section: "log"}, page)
 }
 
 func (records) sinceOptions(chosen string) []option {
@@ -129,8 +129,8 @@ func (records) sinceOptions(chosen string) []option {
 }
 
 // machineOptions has each name once, however many machines had it.
-func (s *site) machineOptions(ctx context.Context, chosen string) ([]option, error) {
-	machines, err := s.Ops.Machines(ctx, true)
+func (s *site) machineOptions(ctx context.Context, by ops.WebSession, chosen string) ([]option, error) {
+	machines, err := s.Ops.Machines(ctx, by.PersonID, true)
 	if err != nil {
 		return nil, err
 	}

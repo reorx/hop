@@ -35,7 +35,7 @@ func TestReasonsThatSSHShows(t *testing.T) {
 	pending.invite()
 	pending.enroll()
 	revoked := h.offlineMachine("revoked")
-	check(t, h.Store.Revoke(context.Background(), revoked.ID, 0, time.Now()))
+	must(h.Store.Revoke(context.Background(), revoked.ID, 0, time.Now()))
 	never := h.offlineMachine("never")
 	silent := h.machine("silent")
 	silent.sshd.kill()

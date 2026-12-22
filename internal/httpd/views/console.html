@@ -1,6 +1,7 @@
 {{define "console"}}<div data-part="console" data-state="{{.State}}"{{if and .Empty .Form}} data-hold{{end}}>
 {{- if .Empty}}
 {{- if .Form}}<div class="page narrow">{{template "invite" .Form}}</div>
+{{- else if .Nothing}}<div class="page"><h1>{{.Nothing.Title}}</h1><p>{{.Nothing.About}}</p></div>
 {{- else}}<div class="page"><h1>还没有机器</h1><p>接入第一台只要三步：</p>
 <ol><li>给它起个名字，生成一条接入命令。</li><li>请能操作那台机器的人用 root 执行，再把屏幕上的核对码发给你。</li><li>把核对码填进来。对上之后，就能用 <code>ssh 名字.hop</code> 登录。</li></ol>
 <div class="acts"><a class="btn pri" href="/new">接入第一台机器</a></div></div>
@@ -12,7 +13,7 @@
 {{- end}}</div>
 {{- end}}</div>{{end}}
 
-{{define "list"}}<div class="list"><form class="tools" method="get" action="/" data-search role="search"><input id="q" name="q" type="search" value="{{.Filter.Query}}" placeholder="查找机器" aria-label="按名字、备注、主机名或分组查找机器" autocomplete="off">{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}<a class="btn pri" href="{{.New}}">接入新机器</a></form>
+{{define "list"}}<div class="list"><form class="tools" method="get" action="/" data-search role="search"><input id="q" name="q" type="search" value="{{.Filter.Query}}" placeholder="查找机器" aria-label="按{{.Fields}}查找机器" autocomplete="off">{{with .Filter.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}{{with .New}}<a class="btn pri" href="{{.}}">接入新机器</a>{{end}}</form>
 <div class="pick" data-part="pick">{{range .Shows}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
 <div data-part="rows">
 {{- with .None}}<p class="none">{{.}}</p>{{end}}
@@ -22,7 +23,7 @@
 
 {{define "entry"}}
 <a class="row cols" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
-<span><b><i class="dot {{.Status.Dot}}"></i>{{.Name}}</b><small class="one">{{.About}}</small></span>
+<span><b><i class="dot {{.Status.Dot}}"></i>{{.Name}}</b>{{with .About}}<small class="one">{{.}}</small>{{end}}</span>
 <span>{{.Strip}}<small>{{.Status.State}}{{with .Status.Since}}，{{.}}{{end}}</small>
 {{- if .HostKeyChanged}}<small><em>主机密钥和接入时不同</em></small>{{end}}
 {{- with .Extra}}<small>{{.}}</small>{{end}}</span></a>

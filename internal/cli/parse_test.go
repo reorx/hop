@@ -10,10 +10,10 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	flags := func(pairs ...string) map[string]string {
-		m := map[string]string{}
+	flags := func(pairs ...string) map[string][]string {
+		m := map[string][]string{}
 		for i := 0; i < len(pairs); i += 2 {
-			m[pairs[i]] = pairs[i+1]
+			m[pairs[i]] = append(m[pairs[i]], pairs[i+1])
 		}
 		return m
 	}
@@ -34,8 +34,10 @@ func TestParse(t *testing.T) {
 		"set a --note ":         {[]string{"set", "a"}, flags("note", "")},
 		"set a --note=x --json": {[]string{"set", "a"}, flags("note", "x --json")},
 		"set a --note --json":   {[]string{"set", "a"}, flags("note", "--json")},
+
+		"grant a --group x --machine m --group=y": {[]string{"grant", "a"}, flags("group", "x", "group", "y", "machine", "m")},
 	} {
-		if got, err := parse(line); err != nil || !slices.Equal(got.args, want.args) || !maps.Equal(got.flags, want.flags) {
+		if got, err := parse(line); err != nil || !slices.Equal(got.args, want.args) || !maps.EqualFunc(got.flags, want.flags, slices.Equal) {
 			t.Errorf("%q: %+v, %v", line, got, err)
 		}
 	}
@@ -43,19 +45,32 @@ func TestParse(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for line, want := range map[string]string{
-		"ls --nonsense":                         "没有 --nonsense 这个选项",
-		"ls -a":                                 "没有 -a 这个选项",
-		"ls --":                                 "没有 -- 这个选项",
-		"ls —json":                              "两个英文减号",
-		"ls ––json":                             "两个英文减号",
-		"ls --all=yes":                          "--all 后面不能带值",
-		"ls --json --json":                      "--json 写了两次",
-		"invite a --until":                      "--until 后面要写",
-		"invite a --group --until x":            "--group 后面要写",
-		"invite a --group= b":                   "--group 后面要写",
-		"invite a --group x --group y --note z": "--group 写了两次",
+		"ls --nonsense":              "没有 --nonsense 这个选项",
+		"ls -a":                      "没有 -a 这个选项",
+		"ls --":                      "没有 -- 这个选项",
+		"ls —json":                   "两个英文减号",
+		"ls ––json":                  "两个英文减号",
+		"ls --all=yes":               "--all 后面不能带值",
+		"invite a --until":           "--until 后面要写",
+		"invite a --group --until x": "--group 后面要写",
+		"invite a --group= b":        "--group 后面要写",
 	} {
 		if _, err := parse(line); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", line, err, want)
+		}
+	}
+	for line, want := range map[string]string{
+		"ls --json --json":                             "--json 写了两次",
+		"--json --json":                                "--json 写了两次",
+		"invite a --group x --group y --note z":        "--group 写了两次",
+		"grant a --group x --group y --all --all":      "grant 没有 --all 这个选项",
+		"ungrant a --all --all":                        "--all 写了两次",
+		"person set a --member --group x --member":     "--member 写了两次",
+		"keys --machine a --machine b":                 "--machine 写了两次",
+		"grant a --machine x --machine y b":            "多余的内容：b",
+		"person set a --member --group x --group x --": "没有 -- 这个选项",
+	} {
+		if _, _, err := understand(line, false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", line, err, want)
 		}
 	}
@@ -74,7 +89,7 @@ func TestNotesAreKeptAsTheyAre(t *testing.T) {
 		note := randomLine(random)
 		for _, option := range []string{"--note ", "--note="} {
 			got, err := parse("set vendor-a --until never " + option + note)
-			if err != nil || got.flags["note"] != note || got.flags["until"] != "never" || !slices.Equal(got.args, []string{"set", "vendor-a"}) {
+			if err != nil || *got.value("note") != note || *got.value("until") != "never" || !slices.Equal(got.args, []string{"set", "vendor-a"}) {
 				t.Fatalf("note %q: %+v, %v", note, got, err)
 			}
 		}
@@ -116,8 +131,8 @@ func TestOrderDoesNotMatter(t *testing.T) {
 func randomLine(random *rand.Rand) string {
 	pieces := []string{
 		" ", " ", " ", "  ", "\t", "\n", "\u3000", "=", "-", "--", "—", "'", `"`, "\x00", "\x1b[2J", "\xff", "\u202e", "名字", "a", "vendor-a", "vendor-b.HOP", "nobody", "alice", "bob",
-		"ls", "show", "invite", "confirm", "refuse", "set", "kick", "revoke", "check", "log", "known-hosts", "person", "add", "rm", "keys", "help", "version",
-		"--all", "--json", "--group", "--until", "--user", "--note", "--since", "--help", "-h", "never", "2027-03-31", "7d", "99999999999d", "K7QF-2MXA-9DTE-T4VN",
+		"ls", "show", "invite", "confirm", "refuse", "set", "kick", "grant", "ungrant", "revoke", "check", "log", "known-hosts", "person", "add", "rm", "keys", "help", "version",
+		"--all", "--json", "--group", "--until", "--user", "--note", "--since", "--machine", "--admin", "--member", "--help", "-h", "never", "2027-03-31", "7d", "99999999999d", "K7QF-2MXA-9DTE-T4VN",
 	}
 	var b strings.Builder
 	for range random.IntN(12) {

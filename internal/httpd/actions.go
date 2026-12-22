@@ -11,6 +11,7 @@ import (
 
 	"github.com/reorx/hop/internal/ops"
 	"github.com/reorx/hop/internal/store"
+	"github.com/reorx/hop/internal/text"
 )
 
 // An action that worked leads to the page that shows the result, so that loading
@@ -21,20 +22,36 @@ func seeOther(w http.ResponseWriter, r *http.Request, address string) {
 	http.Redirect(w, r, address, http.StatusSeeOther)
 }
 
-// action is something that is done to the machine m. It answers by itself, or
-// returns why it did not work.
-type action func(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error
+// action is something that can be done to a machine. Unless it is marked for
+// members, only administrators can do it.
+type action struct {
+	// do answers by itself, or returns why it did not work.
+	do     func(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error
+	member bool
+}
 
 func (s *site) actions() map[string]action {
 	return map[string]action{
-		"invite": s.inviteAgain, "confirm": s.confirm, "refuse": s.refuse, "set": s.set, "check": s.check, "kick": s.kick, "revoke": s.revoke,
+		"invite": {do: s.inviteAgain}, "confirm": {do: s.confirm}, "refuse": {do: s.refuse}, "set": {do: s.set},
+		"check": {do: s.check, member: true}, "kick": {do: s.kick}, "revoke": {do: s.revoke},
 	}
 }
 
 func (s *site) act(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
-	do, ok := s.actions()[r.PathValue("action")]
+	name := r.PathValue("action")
+	a, ok := s.actions()[name]
 	if !ok {
 		s.notFound(w, r, who)
+		return
+	}
+	s.perform(w, r, who, name, a)
+}
+
+// perform refuses members before it looks at the machine: whether there is one is
+// not for them to know.
+func (s *site) perform(w http.ResponseWriter, r *http.Request, who ops.WebSession, name string, a action) {
+	if who.Member && !a.member {
+		s.forbidden(w, r, who)
 		return
 	}
 	f, m, ok := s.lookUp(w, r, who)
@@ -43,12 +60,12 @@ func (s *site) act(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
 	}
 	err := s.sameMachine(r, m)
 	if err == nil {
-		err = do(w, r, who, m)
+		err = a.do(w, r, who, m)
 	}
 	if err == nil {
 		return
 	}
-	s.didNot(w, r, who, r.PathValue("action"), m, f, err)
+	s.didNot(w, r, who, name, m, f, err)
 }
 
 // errOtherMachine is a page that was open for so long that its machine has been
@@ -64,15 +81,22 @@ func (s *site) sameMachine(r *http.Request, m ops.Machine) error {
 
 // didNot shows the machine as it is now, with the reason where people look for it.
 func (s *site) didNot(w http.ResponseWriter, r *http.Request, who ops.WebSession, action string, m ops.Machine, before *fleet, err error) {
+	if errors.Is(err, ops.ErrNotAllowed) {
+		s.forbidden(w, r, who)
+		return
+	}
 	code, unexpected := http.StatusUnprocessableEntity, true
-	f, readErr := s.fleet(r.Context())
+	f, readErr := s.fleet(r.Context(), who)
 	if readErr != nil { // then what was read a moment ago has to do
 		f = before
 	}
-	if now, ok := f.byID(m.ID); ok {
-		m = now
+	now, ok := f.byID(m.ID)
+	if !ok { // a member cannot log in to it any more
+		s.noMachine(w, r, who)
+		return
 	}
-	d, readErr := s.detail(r.Context(), f, m, filterOf(r))
+	m = now
+	d, readErr := s.detail(r.Context(), who, f, m, filterOf(r))
 	if readErr != nil {
 		s.fail(w, r, errors.Join(err, readErr))
 		return
@@ -149,7 +173,7 @@ func (s *site) invite(w http.ResponseWriter, r *http.Request, who ops.WebSession
 	if form.Name == "" {
 		form.Errors[ops.FieldName] = "请填一个名字"
 	}
-	f, err := s.fleet(r.Context())
+	f, err := s.fleet(r.Context(), who)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -164,6 +188,10 @@ func (s *site) invite(w http.ResponseWriter, r *http.Request, who ops.WebSession
 	in, err := s.Ops.Invite(r.Context(), who.PersonID, form.Name, o)
 	if err == nil {
 		s.showFresh(w, r, who, in, filter{})
+		return
+	}
+	if errors.Is(err, ops.ErrNotAllowed) {
+		s.forbidden(w, r, who)
 		return
 	}
 	code := http.StatusUnprocessableEntity
@@ -221,12 +249,12 @@ func (s *site) inviteAgain(w http.ResponseWriter, r *http.Request, who ops.WebSe
 // page of the machine: hop does not keep the command and could not show it there.
 func (s *site) showFresh(w http.ResponseWriter, r *http.Request, who ops.WebSession, in ops.Invitation, by filter) {
 	fresh := &freshCommand{Command: in.Command, Letter: letter(in.Command)}
-	f, err := s.fleet(r.Context())
+	f, err := s.fleet(r.Context(), who)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.detail(r.Context(), f, in.Machine, by)
+	d, err := s.detail(r.Context(), who, f, in.Machine, by)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -288,9 +316,13 @@ func (s *site) set(w http.ResponseWriter, r *http.Request, who ops.WebSession, m
 	if wrong := settings.Mistakes(); len(wrong) > 0 {
 		return mistakes(wrong)
 	}
-	_, update, err := s.Ops.Update(r.Context(), who.PersonID, m.Name, settings)
+	out, update, err := s.Ops.Update(r.Context(), who.PersonID, m.Name, settings)
 	if err != nil {
 		return err
+	}
+	if len(out.Access.Gained)+len(out.Access.Lost) > 0 {
+		s.showMoved(w, r, who, out)
+		return nil
 	}
 	done := "saved"
 	if update == (store.MachineUpdate{}) {
@@ -300,8 +332,32 @@ func (s *site) set(w http.ResponseWriter, r *http.Request, who ops.WebSession, m
 	return nil
 }
 
-func (s *site) check(w http.ResponseWriter, r *http.Request, _ ops.WebSession, m ops.Machine) error {
-	m, err := s.Ops.Check(r.Context(), m.Name)
+// showMoved tells who can log in to a machine now that it is in another group. It
+// answers right away: the commands about keys are only known now.
+func (s *site) showMoved(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.ChangedMachine) {
+	f, err := s.fleet(r.Context(), who)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d, err := s.detail(r.Context(), who, f, m.Machine, filterOf(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	gained, lost := text.People(m.Access.Gained), text.People(m.Access.Lost)
+	d.Result = &result{Title: "已保存", Keys: keysAfter(m.Access, gained, lost)}
+	if len(gained) > 0 {
+		d.Result.Say = append(d.Result.Say, strings.Join(gained, "、")+" 现在也能登录这台机器。")
+	}
+	if len(lost) > 0 {
+		d.Result.Say = append(d.Result.Say, strings.Join(lost, "、")+" 不能再登录这台机器。"+dropped(m.Access))
+	}
+	s.showMachine(w, r, who, http.StatusOK, f, d)
+}
+
+func (s *site) check(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error {
+	m, err := s.Ops.Check(r.Context(), who.PersonID, m.Name)
 	if err != nil {
 		return err
 	}
@@ -345,7 +401,7 @@ func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 	if form.KeyFor != "" {
 		name = form.KeyFor
 	}
-	known, err := s.known(r.Context(), name)
+	known, err := s.known(r.Context(), who, name)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -374,8 +430,12 @@ func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 		s.showPersonForm(w, r, who, http.StatusUnprocessableEntity, form)
 		return
 	}
-	added, err := s.Ops.AddPerson(r.Context(), who.PersonID, name, []byte(form.Key))
+	added, err := s.Ops.AddPerson(r.Context(), who.PersonID, name, []byte(form.Key), ops.AccessEdit{})
 	if err != nil && added.Person.ID == 0 {
+		if errors.Is(err, ops.ErrNotAllowed) {
+			s.forbidden(w, r, who)
+			return
+		}
 		code := http.StatusUnprocessableEntity
 		var bad *ops.InputError
 		var used *ops.KeyInUseError
@@ -392,11 +452,23 @@ func (s *site) addPerson(w http.ResponseWriter, r *http.Request, who ops.WebSess
 		s.showPersonForm(w, r, who, code, form)
 		return
 	}
-	more := []string{"added", added.Person.Name}
-	if added.New {
-		more = append(more, "new", "1")
+	s.showResult(w, r, who, s.added(added))
+}
+
+func (s *site) added(a ops.AddedPerson) *result {
+	name := a.Person.Name
+	out := &result{Title: "已给 " + name + " 加上这把公钥", Keys: keysAfter(a.Access, []string{name}, nil)}
+	if !a.New {
+		out.Keys.Need = "机器上有了这把公钥，" + name + " 才能用它登录。"
+		return out
 	}
-	seeOther(w, r, address("/people", more...))
+	out.Title = "已加入" + text.Role(a.Person.Role) + " " + name
+	out.Say = []string{text.CanLogIn(name, a.Person.Role, a.Access.Now)}
+	if len(a.Access.Now) == 0 {
+		out.Grant = name
+	}
+	out.Address = s.origin
+	return out
 }
 
 func (s *site) removePerson(w http.ResponseWriter, r *http.Request, who ops.WebSession) {
@@ -404,7 +476,10 @@ func (s *site) removePerson(w http.ResponseWriter, r *http.Request, who ops.WebS
 	removed, err := s.Ops.RemovePerson(r.Context(), who.PersonID, name)
 	switch {
 	case err == nil:
-		seeOther(w, r, address("/people", "removed", removed.Name))
+		s.showResult(w, r, who, &result{Title: "已移除 " + removed.Name, Keys: keysAfter(removed.Access, nil, []string{removed.Name}),
+			Say: []string{removed.Name + " 不能再通过 hop 登录任何机器。" + dropped(removed.Access)}})
+	case errors.Is(err, ops.ErrNotAllowed):
+		s.forbidden(w, r, who)
 	case errors.Is(err, store.ErrNotFound):
 		s.noPerson(w, r, who, name)
 	case errors.Is(err, ops.ErrRemoveSelf):

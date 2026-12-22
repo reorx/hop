@@ -14,7 +14,7 @@ func TestRevokingDisconnects(t *testing.T) {
 	alice, a, b := h.person("alice"), h.machine("vendor-a"), h.machine("vendor-b")
 	toA, alsoToA, toB := alice.login("vendor-a"), alice.login("vendor-a"), alice.login("vendor-b")
 
-	check(t, h.Store.Revoke(context.Background(), a.ID, 0, time.Now()))
+	must(h.Store.Revoke(context.Background(), a.ID, 0, time.Now()))
 	h.Hub.DropMachine(a.ID, store.ReasonRevoked)
 	limit := time.Now().Add(time.Second)
 	toA.wantEndWithin(time.Until(limit))
@@ -68,7 +68,7 @@ func TestRemovingAPersonDisconnectsThem(t *testing.T) {
 	alice, bob, a := h.person("alice"), h.person("bob"), h.machine("vendor-a")
 	ofAlice, ofBob := alice.login("vendor-a"), bob.login("vendor-a")
 
-	check(t, h.Store.RemovePerson(context.Background(), alice.id, 0, time.Now()))
+	must(h.Store.RemovePerson(context.Background(), alice.id, 0, time.Now()))
 	h.Hub.DropPerson(alice.id)
 	ofAlice.wantEndWithin(time.Second)
 	ofBob.wantAlive()

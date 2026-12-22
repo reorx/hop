@@ -147,7 +147,7 @@ func TestTimeline(t *testing.T) {
 				a, b := w.active("a", 1).ID, w.active("b", 2).ID
 				c.past(p, a, b)
 				time.Sleep(time.Until(p.at(c.to)))
-				got := must(w.ops.Timeline(w.ctx, []int64{a, b}, p.at(c.from), time.Now()))
+				got := must(w.ops.Timeline(w.ctx, w.alice, []int64{a, b}, p.at(c.from), time.Now()))
 				if got := p.drawn(got[a]); got != c.a {
 					t.Errorf("a:    %s\nwant: %s", got, c.a)
 				}
@@ -425,7 +425,7 @@ func TestTimelineReadsEnough(t *testing.T) {
 			h := makeUp(r, time.Now().Add(time.Hour))
 			w.write(h, ids)
 			time.Sleep(time.Until(h.end))
-			whole := must(w.ops.Timeline(w.ctx, ids, h.start, h.end))
+			whole := must(w.ops.Timeline(w.ctx, w.alice, ids, h.start, h.end))
 			for n, id := range ids { // as if everything was at hand
 				m := h.machines[n]
 				m.ConfirmedAt = &noon
@@ -435,7 +435,7 @@ func TestTimelineReadsEnough(t *testing.T) {
 			}
 			for range 10 {
 				from := h.start.Add(time.Duration(r.Int64N(int64(h.end.Sub(h.start)))))
-				part := must(w.ops.Timeline(w.ctx, ids, from, h.end))
+				part := must(w.ops.Timeline(w.ctx, w.alice, ids, from, h.end))
 				for n, id := range ids {
 					if want := cutBefore(whole[id], from); !same(part[id], want) {
 						t.Fatalf("history %d, machine %d from %v:\ngot  %+v\nwant %+v", i, n, from, part[id], want)
@@ -496,11 +496,11 @@ func TestTimelineOfNobody(t *testing.T) {
 		w.invite("new", InviteOptions{})
 		id := w.machine("new").ID
 		time.Sleep(time.Hour)
-		got := must(w.ops.Timeline(w.ctx, []int64{id, 999}, noon, time.Now()))
+		got := must(w.ops.Timeline(w.ctx, w.alice, []int64{id, 999}, noon, time.Now()))
 		if want := []Segment{{noon, noon.Add(time.Hour), StateUnknown}}; len(got) != 1 || !same(got[id], want) {
 			t.Errorf("got %v, want %v", got, want)
 		}
-		if got := must(w.ops.Timeline(w.ctx, nil, noon, time.Now())); len(got) != 0 {
+		if got := must(w.ops.Timeline(w.ctx, w.alice, nil, noon, time.Now())); len(got) != 0 {
 			t.Errorf("of no machine: %v", got)
 		}
 	})

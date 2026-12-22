@@ -68,6 +68,12 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// anAdmin is what tests add people as when it is not about access.
+var anAdmin = store.AccessEdit{Role: store.RoleAdmin}
+
+// made is must for what also tells how the change affected who may log in where.
+func made[T any](v T, _ store.AccessChange, err error) T { return must(v, err) }
+
 func hop(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -177,8 +183,8 @@ func filledDataDir(t *testing.T) (dir string, machine store.Machine, people []st
 	s := must(store.Open(filepath.Join(dir, "hop.db")))
 	defer s.Close()
 	signer := must(ssh.ParsePrivateKey(must(os.ReadFile(filepath.Join(dir, "host_ed25519")))))
-	must(s.AddPerson(t.Context(), "alice", signer.PublicKey(), "laptop", 0, time.Now()))
-	machine = must(s.Invite(t.Context(), store.Invitation{Name: "vendor-a", LoginUser: "root", CodeHash: "x"}, 0, time.Now()))
+	made(s.AddPerson(t.Context(), "alice", signer.PublicKey(), "laptop", anAdmin, 0, time.Now()))
+	machine = made(s.Invite(t.Context(), store.Invitation{Name: "vendor-a", LoginUser: "root", CodeHash: "x"}, 0, time.Now()))
 	return dir, machine, must(s.ListPeople(t.Context()))
 }
 

@@ -37,6 +37,12 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// anAdmin is what tests add people as when it is not about access.
+var anAdmin = store.AccessEdit{Role: store.RoleAdmin}
+
+// made is must for what also tells how the change affected who may log in where.
+func made[T any](v T, _ store.AccessChange, err error) T { return must(v, err) }
+
 func newSigner() ssh.Signer {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -119,16 +125,16 @@ func (w *world) dial(ip, user string, keys ...ssh.Signer) (*ssh.Client, *memConn
 func (w *world) newMachine(name string) (store.Machine, ssh.Signer) {
 	w.Helper()
 	ctx, now, key := context.Background(), time.Now(), newSigner()
-	must(w.store.Invite(ctx, store.Invitation{Name: name, LoginUser: "root", CodeHash: name, CodeExpiresAt: now.Add(time.Hour)}, 0, now))
+	made(w.store.Invite(ctx, store.Invitation{Name: name, LoginUser: "root", CodeHash: name, CodeExpiresAt: now.Add(time.Hour)}, 0, now))
 	m := must(w.store.Enroll(ctx, store.Enrollment{CodeHash: name, Key: key.PublicKey(), HostKeys: []ssh.PublicKey{newSigner().PublicKey()}}, now))
-	check(w.T, w.store.Confirm(ctx, m.ID, 0, now))
+	must(w.store.Confirm(ctx, m.ID, 0, now))
 	return must(w.store.MachineByID(ctx, m.ID)), key
 }
 
 func (w *world) newPerson(name string) (*ssh.Client, *memConn) {
 	w.Helper()
 	key := newSigner()
-	must(w.store.AddPerson(context.Background(), name, key.PublicKey(), "", 0, time.Now()))
+	made(w.store.AddPerson(context.Background(), name, key.PublicKey(), "", anAdmin, 0, time.Now()))
 	c, conn, err := w.dial("198.51.100.7", "whoever", key)
 	check(w.T, err)
 	return c, conn

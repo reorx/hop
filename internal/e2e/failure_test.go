@@ -85,7 +85,7 @@ func TestSSHDThatShutsEverybodyOut(t *testing.T) {
 	h := newHop(t)
 	alice, m := h.person("alice"), h.offlineMachine("vendor-a")
 	bob := h.userOf("bob", newKey(t, h.path("bob"))) // whom the machine does not know
-	must(h.Store.AddPerson(context.Background(), "bob", bob.key.PublicKey(), "", 0, time.Now()))
+	made(h.Store.AddPerson(context.Background(), "bob", bob.key.PublicKey(), "", anAdmin, 0, time.Now()))
 	m.sshd.kill()
 	m.startSSHD("PerSourcePenalties yes") // as it is by default
 	m.dial()

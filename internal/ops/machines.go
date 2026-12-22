@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -69,40 +70,80 @@ func (m Machine) LoginCommand() string {
 	return "ssh " + m.Target()
 }
 
-// Machines sorts by name.
-func (o *Ops) Machines(ctx context.Context, withRevoked bool) ([]Machine, error) {
-	rows, err := o.store.ListMachines(ctx, withRevoked)
+// Machines sorts by name. A member gets those that have been let in: the others are
+// for administrators to deal with.
+func (o *Ops) Machines(ctx context.Context, by int64, withRevoked bool) ([]Machine, error) {
+	admin, err := o.IsAdmin(ctx, by)
 	if err != nil {
 		return nil, err
 	}
-	return o.view(ctx, rows)
+	rows, err := o.store.MachinesFor(ctx, by, withRevoked)
+	if err != nil {
+		return nil, err
+	}
+	if !admin {
+		rows = slices.DeleteFunc(rows, func(m store.Machine) bool { return m.Status != store.StatusActive })
+	}
+	machines, err := o.view(ctx, rows)
+	if err != nil || admin {
+		return machines, err
+	}
+	for i := range machines {
+		machines[i] = machines[i].forMember(by)
+	}
+	return machines, nil
+}
+
+// forMember leaves out what is not a member's business.
+func (m Machine) forMember(personID int64) Machine {
+	m.Note, m.Hostname, m.OS, m.Arch, m.EnrolledIP, m.IP, m.Address = "", "", "", "", "", "", ""
+	m.EnrolledAt, m.AlertAfter = nil, nil
+	m.Logins = slices.DeleteFunc(slices.Clone(m.Logins), func(l hub.Login) bool { return l.PersonID != personID })
+	return m
 }
 
 // Machine finds the machine that has the name now, or else the last revoked one
 // that had it.
-func (o *Ops) Machine(ctx context.Context, name string) (Machine, error) {
+func (o *Ops) Machine(ctx context.Context, by int64, name string) (Machine, error) {
 	name, err := names.ParseHost(name)
 	if err != nil {
 		return Machine{}, &InputError{FieldName, err}
 	}
-	row, err := o.store.MachineByName(ctx, name)
-	if errors.Is(err, store.ErrNotFound) {
-		return Machine{}, &NotFoundError{Machine: name}
-	}
-	if err != nil {
-		return Machine{}, err
-	}
-	return o.viewOne(ctx, row)
+	row, err := o.store.MachineFor(ctx, by, name)
+	return o.seen(ctx, by, name, row, err)
 }
 
 // MachineByID also finds the older ones of several revoked machines that had the
 // same name.
-func (o *Ops) MachineByID(ctx context.Context, id int64) (Machine, error) {
-	row, err := o.store.MachineByID(ctx, id)
+func (o *Ops) MachineByID(ctx context.Context, by, id int64) (Machine, error) {
+	may, err := o.store.MayLogin(ctx, by, id)
+	if err == nil && !may && by != 0 {
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		return Machine{}, err
 	}
-	return o.viewOne(ctx, row)
+	row, err := o.store.MachineByID(ctx, id)
+	return o.seen(ctx, by, row.Name, row, err)
+}
+
+// seen is a row the way that somebody gets to see it, or the error from looking it up.
+func (o *Ops) seen(ctx context.Context, by int64, name string, row store.Machine, err error) (Machine, error) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return Machine{}, err
+	}
+	admin, roleErr := o.IsAdmin(ctx, by)
+	if roleErr != nil {
+		return Machine{}, roleErr
+	}
+	if err != nil || !admin && row.Status != store.StatusActive {
+		return Machine{}, &NotFoundError{Machine: name, Member: !admin}
+	}
+	m, err := o.viewOne(ctx, row)
+	if err == nil && !admin {
+		m = m.forMember(by)
+	}
+	return m, err
 }
 
 func (o *Ops) viewOne(ctx context.Context, row store.Machine) (Machine, error) {
@@ -151,9 +192,21 @@ func (m *Machine) connection(s hub.Status, lastOffline time.Time) {
 	}
 }
 
+var notRevoked = []string{store.StatusInvited, store.StatusPending, store.StatusActive}
+
+// findFor is Machine for an action that needs an administrator and one of the
+// given statuses. The store makes sure once more that it is an administrator, in the
+// transaction in which it changes something.
+func (o *Ops) findFor(ctx context.Context, by int64, name, action string, statuses ...string) (Machine, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return Machine{}, err
+	}
+	return o.find(ctx, name, action, statuses...)
+}
+
 // find is Machine for an action that needs one of the given statuses.
 func (o *Ops) find(ctx context.Context, name, action string, statuses ...string) (Machine, error) {
-	m, err := o.Machine(ctx, name)
+	m, err := o.Machine(ctx, 0, name)
 	if err != nil {
 		return m, err
 	}
@@ -183,8 +236,15 @@ type InviteOptions struct {
 	User *string // who to log in as, "root" unless set
 }
 
+// ChangedMachine is a machine after a change, with who may log in to it then.
+type ChangedMachine struct {
+	Machine
+	Access AccessChange
+}
+
 type Invitation struct {
 	Machine  Machine
+	Access   AccessChange
 	Code     string // is not stored and cannot be had again
 	Command  string // to run as root on the machine
 	Replaced bool   // an earlier command for this name has stopped working
@@ -199,6 +259,9 @@ const (
 // What the options leave out stays as it was in the earlier invitation: leaving
 // out the expiry must not remove it silently.
 func (o *Ops) Invite(ctx context.Context, by int64, name string, options InviteOptions) (Invitation, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return Invitation{}, err
+	}
 	now := time.Now()
 	name, err := names.ParseHost(name)
 	if err != nil {
@@ -239,7 +302,7 @@ func (o *Ops) Invite(ctx context.Context, by int64, name string, options InviteO
 			in.ExpiresAt = nil
 		}
 	}
-	row, err := o.store.Invite(ctx, in, by, now)
+	row, changed, err := o.store.Invite(ctx, in, by, now)
 	if errors.Is(err, store.ErrNameTaken) { // it has enrolled in the meantime
 		_, _, err = o.earlierInvitation(ctx, name)
 	}
@@ -248,7 +311,7 @@ func (o *Ops) Invite(ctx context.Context, by int64, name string, options InviteO
 	}
 	o.lookAgain()
 	m, err := o.viewOne(ctx, row)
-	return Invitation{Machine: m, Code: code, Command: o.ScriptCommand(code), Replaced: replaced}, err
+	return Invitation{Machine: m, Access: o.accessChange(changed), Code: code, Command: o.ScriptCommand(code), Replaced: replaced}, err
 }
 
 // earlierInvitation finds an invitation to replace. It is a StatusError if a
@@ -269,29 +332,32 @@ const checkCodeLength = 16
 // Confirm lets a machine in if code is the check code of its key. Nothing tells
 // the right code: whoever could see it would copy it instead of asking the
 // person at the machine.
-func (o *Ops) Confirm(ctx context.Context, by int64, name, code string) (Machine, error) {
-	m, err := o.find(ctx, name, ActionConfirm, store.StatusPending)
+func (o *Ops) Confirm(ctx context.Context, by int64, name, code string) (ChangedMachine, error) {
+	none := ChangedMachine{}
+	m, err := o.findFor(ctx, by, name, ActionConfirm, store.StatusPending)
 	if err != nil {
-		return m, err
+		return none, err
 	}
 	key, err := m.Key()
 	if err != nil {
-		return Machine{}, err
+		return none, err
 	}
 	now := time.Now()
 	if !names.MatchCheckCode(key, code) {
 		if n := codeLength(code); n != checkCodeLength {
-			return Machine{}, badInput(FieldCode, "核对码是 %d 位，收到的是 %d 位", checkCodeLength, n)
+			return none, badInput(FieldCode, "核对码是 %d 位，收到的是 %d 位", checkCodeLength, n)
 		}
 		if err := o.store.AddEvent(ctx, store.NewEvent{At: now, Kind: store.EventCodeMismatch, PersonID: by, MachineID: m.ID}); err != nil {
-			return Machine{}, err
+			return none, err
 		}
-		return Machine{}, ErrCodeMismatch
+		return none, ErrCodeMismatch
 	}
-	if err := o.store.Confirm(ctx, m.ID, by, now); err != nil {
-		return Machine{}, o.changed(ctx, m, ActionConfirm, err)
+	changed, err := o.store.Confirm(ctx, m.ID, by, now)
+	if err != nil {
+		return none, o.changed(ctx, m, ActionConfirm, err)
 	}
-	return o.MachineByID(ctx, m.ID)
+	m, err = o.MachineByID(ctx, 0, m.ID)
+	return ChangedMachine{m, o.accessChange(changed)}, err
 }
 
 // codeLength counts what names.MatchCheckCode compares.
@@ -304,45 +370,71 @@ func codeLength(code string) int {
 	}, code))
 }
 
+// EndedMachine is a machine that has been refused or revoked, with who could log in
+// to it until then.
+type EndedMachine struct {
+	Machine
+	Access AccessChange
+	// Granted are the people to whom it was granted by itself, which is over.
+	// Whatever gets the name next is another machine.
+	Granted []string
+}
+
+func (o *Ops) ended(m Machine, c store.AccessChange) EndedMachine {
+	out := EndedMachine{Machine: m, Access: o.accessChange(c)}
+	for _, a := range c.Before {
+		if a.Via == store.ViaMachine {
+			out.Granted = append(out.Granted, a.Person)
+		}
+	}
+	return out
+}
+
 // Refuse turns away a machine that waits for confirmation, for good.
-func (o *Ops) Refuse(ctx context.Context, by int64, name string) (Machine, error) {
-	m, err := o.find(ctx, name, ActionRefuse, store.StatusPending)
+func (o *Ops) Refuse(ctx context.Context, by int64, name string) (EndedMachine, error) {
+	m, err := o.findFor(ctx, by, name, ActionRefuse, store.StatusPending)
 	if err != nil {
-		return m, err
+		return EndedMachine{}, err
 	}
-	if err := o.store.Refuse(ctx, m.ID, by, time.Now()); err != nil {
-		return Machine{}, o.changed(ctx, m, ActionRefuse, err)
+	changed, err := o.store.Refuse(ctx, m.ID, by, time.Now())
+	if err != nil {
+		return EndedMachine{}, o.changed(ctx, m, ActionRefuse, err)
 	}
-	return o.MachineByID(ctx, m.ID)
+	m, err = o.MachineByID(ctx, 0, m.ID)
+	return o.ended(m, changed), err
 }
 
 // Revoke disconnects a machine and everybody logged in to it, and refuses its key
 // for good. It returns the machine as it was before.
-func (o *Ops) Revoke(ctx context.Context, by int64, name string) (Machine, error) {
-	m, err := o.find(ctx, name, ActionRevoke, store.StatusInvited, store.StatusPending, store.StatusActive)
+func (o *Ops) Revoke(ctx context.Context, by int64, name string) (EndedMachine, error) {
+	m, err := o.findFor(ctx, by, name, ActionRevoke, notRevoked...)
 	if err != nil {
-		return m, err
+		return EndedMachine{}, err
 	}
-	if err := o.store.Revoke(ctx, m.ID, by, time.Now()); err != nil {
-		return Machine{}, o.changed(ctx, m, ActionRevoke, err)
+	changed, err := o.store.Revoke(ctx, m.ID, by, time.Now())
+	if err != nil {
+		return EndedMachine{}, o.changed(ctx, m, ActionRevoke, err)
 	}
+	out := o.ended(m, changed)
+	o.wouldDrop(&out.Access, changed)
 	if m.Active() {
 		o.live.DropMachine(m.ID, store.ReasonRevoked)
 	}
-	return m, nil
+	return out, nil
 }
 
-// Update changes settings and tells which of them were different before.
-func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (Machine, store.MachineUpdate, error) {
-	none := store.MachineUpdate{}
-	m, err := o.find(ctx, name, ActionUpdate, store.StatusInvited, store.StatusPending, store.StatusActive)
+// Update changes settings and tells which of them were different before. A new
+// group can end logins.
+func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (ChangedMachine, store.MachineUpdate, error) {
+	none, same := ChangedMachine{}, store.MachineUpdate{}
+	m, err := o.findFor(ctx, by, name, ActionUpdate, notRevoked...)
 	if err != nil {
-		return m, none, err
+		return none, same, err
 	}
 	now := time.Now()
 	u, err := s.update(now)
 	if err != nil {
-		return Machine{}, none, err
+		return none, same, err
 	}
 	if u.Group != nil && *u.Group == m.Group {
 		u.Group = nil
@@ -353,21 +445,39 @@ func (o *Ops) Update(ctx context.Context, by int64, name string, s Settings) (Ma
 	if at := u.ExpiresAt; at != nil && (at.IsZero() && m.ExpiresAt == nil || m.ExpiresAt != nil && at.Equal(*m.ExpiresAt)) {
 		u.ExpiresAt = nil
 	}
-	if u == none {
-		return m, u, nil
+	if u == same {
+		who, err := o.store.AccessTo(ctx, m.ID)
+		return ChangedMachine{m, AccessChange{Now: personMachines(who)}}, u, err
 	}
-	if err := o.store.UpdateMachine(ctx, m.ID, u, by, now); err != nil {
-		return Machine{}, none, o.changed(ctx, m, ActionUpdate, err)
+	changed, err := o.store.UpdateMachine(ctx, m.ID, u, by, now)
+	if err != nil {
+		return none, same, o.changed(ctx, m, ActionUpdate, err)
 	}
 	o.lookAgain()
-	m, err = o.MachineByID(ctx, m.ID)
-	return m, u, err
+	out := ChangedMachine{Access: o.accessChange(changed)}
+	if err := o.moved(ctx, &out.Access, changed, m); err != nil {
+		return none, u, err
+	}
+	out.Machine, err = o.MachineByID(ctx, 0, m.ID)
+	return out, u, err
+}
+
+// moved does what follows from a machine being in another group.
+func (o *Ops) moved(ctx context.Context, out *AccessChange, c store.AccessChange, m Machine) error {
+	if err := o.dropNotAllowed(out, c); err != nil {
+		return err
+	}
+	var gone []string
+	for _, l := range out.Lost {
+		gone = append(gone, l.Person)
+	}
+	return o.keyCommands(ctx, out, ToMachine(m.Name), machineIDs(missing(c.After, c.Before)), gone, machineIDs(lost(c)))
 }
 
 // Kick ends the logins to a machine, which stays connected, and tells how many
 // there were.
 func (o *Ops) Kick(ctx context.Context, by int64, name string) (int, error) {
-	m, err := o.find(ctx, name, ActionKick, store.StatusActive)
+	m, err := o.findFor(ctx, by, name, ActionKick, store.StatusActive)
 	if err != nil {
 		return 0, err
 	}
@@ -379,22 +489,25 @@ func (o *Ops) Kick(ctx context.Context, by int64, name string) (int, error) {
 }
 
 // Check checks the machine's sshd now. That it does not answer, or that the
-// machine is offline, is a result, not an error.
-func (o *Ops) Check(ctx context.Context, name string) (Machine, error) {
-	m, err := o.find(ctx, name, ActionCheck, store.StatusActive)
+// machine is offline, is a result, not an error. Members may do it, too.
+func (o *Ops) Check(ctx context.Context, by int64, name string) (Machine, error) {
+	m, err := o.Machine(ctx, by, name)
 	if err != nil {
 		return m, err
+	}
+	if m.Status != store.StatusActive {
+		return Machine{}, &StatusError{ActionCheck, m.Name, m.Status}
 	}
 	if _, err := o.live.Check(ctx, m.ID); err != nil {
 		return Machine{}, err
 	}
-	return o.MachineByID(ctx, m.ID)
+	return o.Machine(ctx, by, name)
 }
 
-// KnownHosts has a line for each host key of the machines that were let in, for
-// the known_hosts file of ssh.
-func (o *Ops) KnownHosts(ctx context.Context) ([]string, error) {
-	rows, err := o.store.ListMachines(ctx, false)
+// KnownHosts has a line for each host key of the machines that were let in and
+// that by may log in to, for the known_hosts file of ssh.
+func (o *Ops) KnownHosts(ctx context.Context, by int64) ([]string, error) {
+	rows, err := o.store.MachinesFor(ctx, by, false)
 	if err != nil {
 		return nil, err
 	}

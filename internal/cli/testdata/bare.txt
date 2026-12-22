@@ -25,11 +25,18 @@ vendor-b   等你确认         今天 14:51 登记     -       2027-01-31
   revoke 名字               吊销机器
 
 管理人
-  person ls                 列出所有人和他们的公钥
-  person add 名字 < 公钥文件.pub
+  person ls                 列出所有人、他们的公钥、能登录哪些机器
+  person add 名字 [--admin] [--group 组]… [--machine 机器]… < 公钥文件.pub
                             加人，或给已有的人加一把公钥
+  person set 名字 --admin 或 --member [--group 组]… [--machine 机器]…
+                            改成管理员或成员
   person rm 名字            移除人
-  keys                      输出所有人的公钥，用来补装到已接入的机器上
+  grant 人名 [--group 组]… [--machine 机器]…
+                            给成员开放分组或单台机器
+  ungrant 人名 [--group 组]… [--machine 机器]… 或 --all
+                            收回开放给成员的分组或机器
+  keys [人名] 或 --machine 机器
+                            输出公钥，用来补装到已接入的机器上
 
 其他
   web [--qr]                取得登录网页的链接

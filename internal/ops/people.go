@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +16,10 @@ import (
 )
 
 // People sorts by name.
-func (o *Ops) People(ctx context.Context) ([]store.Person, error) {
+func (o *Ops) People(ctx context.Context, by int64) ([]store.Person, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return nil, err
+	}
 	return o.store.ListPeople(ctx)
 }
 
@@ -27,14 +31,17 @@ type AddedPerson struct {
 	Person store.Person
 	Key    store.PersonKey
 	New    bool // false if the person was there and got another key
-	// Without are the machines that have enrolled already. They got the keys of
-	// that time, and hop cannot install another one by itself.
-	Without []Machine
+	// Access is about all the machines that the person may log in to. Those that
+	// have enrolled already got the keys of that time and need this one, too.
+	Access AccessChange
 }
 
-// AddPerson adds a person, or one more key to the person of that name. text is
-// the content of a .pub file.
-func (o *Ops) AddPerson(ctx context.Context, by int64, name string, text []byte) (AddedPerson, error) {
+// AddPerson adds a person who may log in to what e says, or one more key to the
+// person of that name; then e has to be empty. text is the content of a .pub file.
+func (o *Ops) AddPerson(ctx context.Context, by int64, name string, text []byte, e AccessEdit) (AddedPerson, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return AddedPerson{}, err
+	}
 	if err := names.CheckPerson(name); err != nil {
 		return AddedPerson{}, &InputError{FieldName, err}
 	}
@@ -42,19 +49,28 @@ func (o *Ops) AddPerson(ctx context.Context, by int64, name string, text []byte)
 	if err != nil {
 		return AddedPerson{}, &InputError{FieldKey, err}
 	}
-	p, err := o.store.AddPerson(ctx, name, key, comment, by, time.Now())
+	if _, err := o.store.PersonByName(ctx, name); err == nil && (e.Role != "" || e.adds() || e.drops()) {
+		return AddedPerson{}, &PersonExistsError{name}
+	}
+	_, edit, err := o.readEdit(ctx, by, "", e)
+	if err != nil {
+		return AddedPerson{}, err
+	}
+	p, changed, err := o.store.AddPerson(ctx, name, key, comment, edit.AccessEdit, by, time.Now())
+	if errors.Is(err, store.ErrPersonExists) { // since a moment ago
+		return AddedPerson{}, &PersonExistsError{name}
+	}
 	if err != nil {
 		return AddedPerson{}, inWords(err)
 	}
-	added := AddedPerson{Person: p, New: len(p.Keys) == 1}
+	added := AddedPerson{Person: p, New: len(p.Keys) == 1, Access: o.accessChange(changed)}
 	fingerprint := ssh.FingerprintSHA256(key)
 	for _, k := range p.Keys {
 		if k.Fingerprint == fingerprint {
 			added.Key = k
 		}
 	}
-	added.Without, err = o.Enrolled(ctx)
-	return added, err
+	return added, o.keyCommands(ctx, &added.Access, name, machineIDs(changed.After), nil, nil)
 }
 
 // PersonMistakes finds all that is wrong with the input for AddPerson, by field.
@@ -70,77 +86,94 @@ func PersonMistakes(name string, text []byte) map[string]error {
 	return out
 }
 
-// RemovedPerson is the result of RemovePerson.
+// RemovedPerson is the result of RemovePerson. Access.Remove is also about machines
+// that the person could log in to in the past: nobody may have run it then.
 type RemovedPerson struct {
 	Name   string
-	Logins int // how many were going on
-	// Machines are those that may still have the person's keys installed.
-	Machines []Machine
+	Access AccessChange
 }
 
 // RemovePerson ends everything the person is doing and refuses their keys. Nobody
-// can remove themselves, so there is always somebody left.
+// can remove themselves, so there is always an administrator left.
 func (o *Ops) RemovePerson(ctx context.Context, by int64, name string) (RemovedPerson, error) {
-	p, err := o.store.PersonByName(ctx, name)
-	if errors.Is(err, store.ErrNotFound) {
-		return RemovedPerson{}, &NotFoundError{Person: name}
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return RemovedPerson{}, err
 	}
+	p, err := o.person(ctx, name)
 	if err != nil {
 		return RemovedPerson{}, err
 	}
 	if p.ID == by {
 		return RemovedPerson{}, ErrRemoveSelf
 	}
-	removed := RemovedPerson{Name: p.Name}
-	removed.Machines, err = o.Enrolled(ctx)
+	used, err := o.store.MachinesUsedBy(ctx, p.ID)
 	if err != nil {
 		return RemovedPerson{}, err
 	}
-	for _, m := range removed.Machines {
-		for _, l := range m.Logins {
-			if l.PersonID == p.ID {
-				removed.Logins++
-			}
-		}
+	changed, err := o.store.RemovePerson(ctx, p.ID, by, time.Now())
+	if errors.Is(err, store.ErrNotFound) { // since a moment ago
+		return RemovedPerson{}, &NotFoundError{Person: name}
 	}
-	if err := o.store.RemovePerson(ctx, p.ID, by, time.Now()); err != nil {
+	if err != nil {
 		return RemovedPerson{}, err
 	}
+	removed := RemovedPerson{Name: p.Name, Access: o.accessChange(changed)}
+	o.wouldDrop(&removed.Access, changed)
 	o.webLinks.dropPerson(p.ID)
 	o.live.DropPerson(p.ID)
-	return removed, nil
-}
-
-// Enrolled are the machines that are not revoked and got login keys when
-// they enrolled.
-func (o *Ops) Enrolled(ctx context.Context) ([]Machine, error) {
-	all, err := o.store.ListMachines(ctx, false)
-	if err != nil {
-		return nil, err
+	from := machineIDs(changed.Before)
+	for _, m := range used {
+		from = append(from, m.ID)
 	}
-	var rows []store.Machine
-	for _, m := range all {
-		if m.EnrolledAt != nil {
-			rows = append(rows, m)
-		}
-	}
-	return o.view(ctx, rows)
+	return removed, o.keyCommands(ctx, &removed.Access, "", nil, []string{p.Name}, from)
 }
 
 // Keys are the public keys of everybody, as lines for authorized_keys: type, key
 // and the comment hop:name.
-func (o *Ops) Keys(ctx context.Context) ([]string, error) {
-	people, err := o.store.ListPeople(ctx)
+func (o *Ops) Keys(ctx context.Context, by int64) ([]string, error) {
+	people, err := o.People(ctx, by)
+	return keyLines(people), err
+}
+
+// KeysOf are those of one person.
+func (o *Ops) KeysOf(ctx context.Context, by int64, person string) ([]string, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return nil, err
+	}
+	p, err := o.person(ctx, person)
+	return keyLines([]store.Person{p}), err
+}
+
+// KeysFor are those of the people who may log in to a machine.
+func (o *Ops) KeysFor(ctx context.Context, by int64, machine string) ([]string, error) {
+	if err := o.store.RequireAdmin(ctx, by); err != nil {
+		return nil, err
+	}
+	m, err := o.find(ctx, machine, ActionKeys, notRevoked...)
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
+	return o.keysFor(ctx, m.ID)
+}
+
+func (o *Ops) keysFor(ctx context.Context, machineID int64) ([]string, error) {
+	rows, err := o.store.AccessTo(ctx, machineID)
+	if err != nil {
+		return nil, err
+	}
+	people, err := o.store.ListPeople(ctx)
+	return keyLines(slices.DeleteFunc(people, func(p store.Person) bool {
+		return !slices.ContainsFunc(rows, func(a store.Access) bool { return a.PersonID == p.ID })
+	})), err
+}
+
+func keyLines(people []store.Person) (lines []string) {
 	for _, p := range people {
 		for _, k := range p.Keys {
 			lines = append(lines, k.PublicKey+" "+keyComment+p.Name)
 		}
 	}
-	return lines, nil
+	return lines
 }
 
 // keyComment begins the comment of the keys that hop had installed.
