@@ -76,6 +76,7 @@
     $$('[data-part]', el).filter((p) => p.parentElement.closest('[data-part]') === (el.dataset?.part ? el : null));
 
   function takeStock(from = document) {
+    if (from.dataset?.part) seen.set(from.dataset.part, from.outerHTML);
     for (const p of $$('[data-part]', from)) seen.set(p.dataset.part, p.outerHTML);
   }
 
@@ -93,7 +94,7 @@
   }
 
   function replace(old, fresh) {
-    takeStock(fresh.parentElement);
+    takeStock(fresh); // only of this part, those next to it may still be old
     const node = document.importNode(fresh, true),
       refocus = carryOver(old, node);
     old.replaceWith(node);
@@ -122,16 +123,21 @@
   }
 
   // update brings the parts in el up to date with those in the page that came.
+  // It returns whether some had to be left as they are, because they are in use.
   function update(el, page) {
+    let left = false;
     for (const old of partsIn(el)) {
       const { part: name, state, hold, keep } = old.dataset,
         fresh = part(name, page);
-      if (!fresh || hold !== undefined || seen.get(name) === fresh.outerHTML) continue;
+      if (!fresh || hold !== undefined) continue;
       if (state !== fresh.dataset.state) replace(old, fresh);
       else if (keep !== undefined) continue;
-      else if (partsIn(old).length) update(old, page);
-      else if (!inUse(old)) replace(old, fresh);
+      else if (partsIn(old).length) left = update(old, page) || left;
+      else if (seen.get(name) === fresh.outerHTML) continue;
+      else if (inUse(old)) left = true;
+      else replace(old, fresh);
     }
+    return left;
   }
 
   // show puts a whole page in place of the current one.
@@ -219,8 +225,7 @@
     const page = parse(html);
     if (!$('#app', page)) return;
     if (status === 401) return show(page);
-    update(document, page);
-    tag = newTag;
+    tag = update(document, page) ? '' : newTag; // without a tag, hop sends all of it again
     $('#app').dataset.clock = $('#app', page).dataset.clock;
   }
 
@@ -246,8 +251,6 @@
       e.disabled = false;
       delete e.dataset.off;
     }
-    // Parts were skipped as unchanged, but those in use may have missed something.
-    tag = '';
   }
 
   // ---- What people do ----
