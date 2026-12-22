@@ -41,6 +41,7 @@ tags:
 - 升级后，已有的人都是管理员，能做的事不变。之后加的人默认是成员，开放之前什么都登录不了。
 - 成员执行管理命令时，说明只有管理员能用，并列出他能用的命令。`ssh hop help` 也只列这些。
 - 成员登录没有开放给他的机器，和登录不存在的机器，看到的是同一句 `vendor-x is not a known machine, or you have no access to it`。他在任何地方都看不到这些机器的名字。
+- 还没有给他开放任何机器的成员，在 `ls` 和网页上看到的是请管理员开放，不是怎么接入机器。
 - 不能把自己改成成员，也不能移除自己，所以总有一个管理员。
 
 **开放和收回**
@@ -56,6 +57,7 @@ tags:
 
 - 分组就是机器资料里的“分组”，不用另外建立。机器换了分组，或者新机器接入到这个分组，能登录的人跟着变。
 - 开放一个现在没有任何机器的分组会被拒绝，并列出现有的分组，防止写错字。
+- 已经开放过的再开放一次不算错，会再给一次补装公钥的命令。命令找不到了就这样取。
 - 没有分组的机器只有管理员能登录，除非单独开放。
 - 会改变“谁能登录”的操作（开放、收回、改成管理员或成员、接入、加入直连的机器、换分组），输出里都写明现在谁能登录。收回之后仍然能登录的，说明原因：`alice 仍然能登录 relay-1，因为开放了分组 学校现场`。
 - 收回、改成成员、换分组之后，不再允许的登录在 1 秒内断开，其他登录不受影响。
@@ -66,17 +68,19 @@ tags:
 
 - 以后接入的机器，自动装上管理员和能登录它的成员的公钥，别人的不装。
 - 已经接入的机器，由管理员在自己的电脑上执行一条命令。命令写在操作的输出里，可以重复执行；收回时给出的是删除公钥的命令。
+- 移除一个人时，删除公钥的命令包括他现在能登录的机器，和他以前登录过的。以前收回时忘了执行删除命令的，这里会补上。
 - 公钥装给这台机器的登录用户，多半是 root，输出里要写明。想让某个人用权限更小的用户，在机器上建好用户、把他的公钥放进去就行，hop 不管他用哪个用户登录。
 
 ```
 $ ssh hop grant alice --group 学校现场
-alice 现在能以 root 登录 学校现场 的 3 台机器：relay-1、ctrl-0、ctrl-1。
+已给 alice 开放分组 学校现场。alice 现在能以 root 登录 3 台机器：relay-1、ctrl-0、ctrl-1。
 
-机器上还要有 alice 的公钥。hop 不能改机器上的文件，请在你自己的电脑上执行：
+机器上还要有 alice 的公钥才能登录。
+在你自己的电脑上执行下面的命令补装。可以重复执行，已经有的会跳过：
 
-  （和第 1 期 person add 给出的同一种命令，写明每台机器和登录用户）
+  （和第 1 期 person add 给出的同一种命令，只装 alice 的公钥）
 
-ctrl-1 现在离线，等它连上来再执行一次。
+ctrl-1 现在登录不了，等能登录了再执行一次。
 以后接入到 学校现场 的机器会自动装上，不用再执行。
 ```
 
@@ -95,7 +99,8 @@ ssh root@web-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-1
 - 连不上、主机公钥对不上、没有给主机公钥，都不加入，并说清楚是哪一种、接下来怎么做。误传了主机私钥时拒绝，不保存。
 - 加入后马上能用 `ssh web-1.hop` 登录。状态、立刻检查、断开登录、到期、吊销、记录都和拨入的机器一样；没有接入命令、核对码和机器上的脚本。
 - `set 名字 --address 新地址` 换地址，同样先比对主机公钥。主机公钥真的变了（重装系统），就吊销后重新加入。
-- hop 每 5 分钟检查一次，有人登录时连不上会马上再查一次，所以状态最多晚 6 分钟。`show` 写明上次检查的时间。
+- hop 每 5 分钟检查一次，登录不了时每 1 分钟一次，所以状态最多晚 6 分钟。`show` 写明上次检查的时间。
+- 显示离线时，`check` 和登录都会马上再连一次，连得上就当场恢复，不用等下一次检查。
 - 吊销和收回只管经 hop 的登录。机器有别的路能访问到时，装着公钥的人仍然能直接登录，输出里要写明这一点。
 
 **通知**
@@ -104,11 +109,11 @@ ssh root@web-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-1
 
 | 情况 | 什么时候发 |
 |---|---|
-| 离线，或登录服务没响应 | 从 hop 发现时算起，满 10 分钟。恢复后再发一条，写明断了多久 |
+| 离线，或登录服务没响应 | 从 hop 发现时算起，满 10 分钟。放行后一直没连上来的也算。恢复后再发一条，写明断了多久 |
 | 有新机器等你确认 | 马上 |
 | 主机密钥和登记时不同 | 马上 |
 | 有人在别处使用一台机器的密钥 | 马上 |
-| 快到期 | 到期前 3 天的早上 9 点 |
+| 快到期 | 到期前 3 天的早上 9 点。设到期日时已经不足 3 天的，不发 |
 
 - 每晚固定关机的机器，用 `set 名字 --alert-after 12h` 改成断了 12 小时才通知：平时不打扰，早上没开机仍然会知道。`never` 是不通知，`default` 改回 10 分钟。
 - 几台机器同时出问题，合成一条，写出名字。
@@ -119,7 +124,14 @@ ssh root@web-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add web-1
 
 **网页**
 
-上面这些事在网页上都能做。成员打开网页，只看到他能登录的机器，没有管理类的按钮和页面。具体画面以第 3 期的原型为准，原型定下后补到这里。
+上面这些事在网页上都能做。具体画面以第 3 期的原型为准，原型定下后补到这里。要有的内容：
+
+- **人员**：每个人是管理员还是成员、能登录哪些。加人时一起选好，之后能改成管理员或成员，能开放和收回分组、单台机器。
+- **机器详情**：谁能登录、凭什么，和给这台机器补装他们公钥的命令，代替人员页底部给所有机器补装所有人公钥的那一条；离线多久才通知。
+- **加入直连的机器**：填地址，粘贴主机公钥，页面给出取主机公钥的命令。直连的机器没有接入命令、核对码和体检命令。
+- 每个会改变“谁能登录”的操作，结果和命令行一样：谁多了哪些、谁少了哪些、要在自己的电脑上执行什么。
+- 通知一直发不出去时的提示，和发一条测试通知的按钮。
+- **成员**打开网页，只看到他能登录的机器，没有管理类的按钮和页面。
 
 ### 不做的事
 
@@ -194,11 +206,13 @@ SSH 用户名、目标主机名、已有命令的名字和已有的 JSON 字段�
 - `keys` 加两种写法：`keys 人` 是一个人的公钥，`keys --machine 机器` 是能登录这台机器的所有人的公钥。补装命令用这两种，不带参数的仍是所有人。
 - 服务器上的 `hop person add` 加的新人是管理员：它用来加第一个人，或在所有管理员都登录不了时救急。名字已经存在时只加公钥，不改他是哪一种。
 - 没有权限时退出码是 1，`--json` 的 `error.code` 是 `not_allowed`。
+- 直连的机器还显示能登录、实际已经连不上时，ssh 显示 `hop cannot reach web-1`。显示离线之后，和拨入的机器一样是 `web-1 is offline since …`。
 
 **JSON**：
 
 ```go
 // Machine 增加；给成员的输出里没有 note、system、address、alert_after，sessions 只有他自己的
+// mode 多一个值 direct。直连的机器没有 system：主机名和系统是机器接入时自己报的
 Address    string `json:"address,omitempty"`     // mode 是 direct 时
 AlertAfter string `json:"alert_after,omitempty"` // 如 12h、never；用默认值时没有
 
@@ -214,7 +228,7 @@ type Access struct {
 }
 ```
 
-**事件**：`granted`、`ungranted`（`detail` 有 `name`，加上 `group` 或 `machine`）、`role_changed`（`name`、`role`）、`added`（加入直连的机器：`address`、`user`，有分组和到期日时也写上）。`updated` 的 `detail` 可以有 `address`、`alert_after`，`person_added` 的有 `role`。
+**事件**：`granted`、`ungranted`（`detail` 有 `name`，加上 `group` 或 `machine`）、`role_changed`（`name`、`role`）、`added`（加入直连的机器：`address`、`user`，有分组和到期日时也写上）。`updated` 的 `detail` 可以有 `address`、`alert_after`，`person_added` 的有 `role`。直连的机器，`online` 的 `detail` 是 `address`，不是 `ip`。
 
 **包之间**：
 
@@ -223,10 +237,17 @@ type Access struct {
 var ErrNotAllowed error
 func (s *Store) MayLogin(ctx context.Context, personID, machineID int64) (bool, error) // 查 access
 
-// internal/ops：读操作也都收 by。成员只得到他能登录的机器，不该看到的字段是空的；
-// 名字存在但他没有权限，和名字不存在是同一个错误
+// internal/ops：Machines、Machine、Check、KnownHosts 也都收 by，0 是 hop 自己，什么都看得到。
+// 成员只得到他能登录的机器，不该看到的字段是空的；名字存在但他没有权限，和名字不存在是同一个错误。
+// People、Keys、Events 只给管理员
 func (o *Ops) Machines(ctx context.Context, by int64, withRevoked bool) ([]Machine, error)
 func (o *Ops) Machine(ctx context.Context, by int64, name string) (Machine, error)
+
+// Alerts 由 *notify.Notifier 满足。命令行和网页经 ops 用它，没有配置通知时是 nil
+type Alerts interface {
+	Test(ctx context.Context) error
+	Failing() (since time.Time, reason string) // 一直发不出去时
+}
 
 // AccessChange 是一次操作让谁多了、少了哪些机器。命令行和网页都用它显示结果
 type AccessChange struct {
@@ -240,8 +261,9 @@ type AccessChange struct {
 type PersonMachine struct{ Person, Machine, Via string }
 
 // internal/hub，ops.Live 跟着增加
-func (h *Hub) DropNotAllowed() (int, error)          // 断开 access 里已经没有的登录
-func (h *Hub) Watch(machineID int64, address string) // 直连：开始检查；换了地址再调用一次
+var ErrNoAccess error                       // 他不能登录这台机器。ErrNotAllowed 已经用来表示人被移除了
+func (h *Hub) DropNotAllowed() (int, error) // 断开 access 里已经没有的登录
+func (h *Hub) Watch(machineID int64)        // 直连：开始检查，地址从数据库读；换了地址再调用一次
 // Probe 在加入和换地址之前连一次。连不上、sshd 没响应、被拒绝、主机公钥对不上，各是一种错误
 func (h *Hub) Probe(ctx context.Context, address string, hostKeys []string) error
 
@@ -254,16 +276,13 @@ type Message struct {
 	URL      string    `json:"url"`
 	At       time.Time `json:"at"`
 }
-func (n *Notifier) Run(ctx context.Context) error             // 由 hop serve 启动
-func (n *Notifier) Test(ctx context.Context) error            // ssh hop notify test
-func (n *Notifier) Failing() (since time.Time, reason string) // 一直发不出去时
+func (n *Notifier) Run(ctx context.Context) error // 由 hop serve 启动
 ```
 
 webhook 收到的就是 `Message` 的 JSON。
 
 ### 风险与待定
 
-- **两个产品决定按推荐的写，等用户确认**：人只分管理员和成员（Q5）；默认只通知需要处理的情况（Q6）。用户选了别的，就改 PRD 对应的段落。
 - **收回授权不等于机器上没有他的公钥**。拨入的机器外面多半连不进去，影响小；直连的机器往往有公网地址，不删公钥就能绕过 hop 登录。所以输出里先说这一点，再给删除的命令。
 - **一个人登录失败会连累所有人**，直连时也一样：机器看到的来源都是 hop 的地址。直连的机器上如果有 fail2ban，还会把 hop 的地址封掉（拨入时来源是 127.0.0.1，fail2ban 默认不封）。部署文档要写明在机器上放过 hop 的地址：sshd 的 `PerSourcePenaltyExemptList`，fail2ban 的 `ignoreip`。
 - **把机器的登录端口只开放给 hop** 更安全，但 hop 停了就登录不了。部署文档建议先留好另一条路再这样做。
@@ -275,56 +294,69 @@ webhook 收到的就是 `Message` 的 JSON。
 
 ### 现状
 
-写这份 spec 时第 1 期正在开发，下面的名字以开工时的代码为准：
+开工时第 1、2 期都已完成。和这一期有关的代码：
 
-- `store` 的写操作都收 `by`，在同一个事务里写事件。`ops` 的写操作也收 `by`，读操作还没有。
+- `httpd` 里，每个写操作和人员、记录两页都从同一个入口函数取得当前的人，权限在那里加，见 [web-console.md](web-console.md)「给第 3 期留的位置」。人员页底部给所有机器补装所有人公钥的命令，要随 `keys` 的新写法一起改。
+- `store` 的写操作都收 `by`，在同一个事务里写事件，但不检查 `by` 是谁。`ops` 的写操作也收 `by`，读操作都没有。
 - `hub.startLogin` 在锁内重新确认这个人和机器还在，然后才登记；`Drop…` 都是先改数据库、再在同一把锁里找要断开的。这样两边怎么抢先后都没有空隙，这一期的断开照这个办法加。
-- `hub` 的 `connection` 是一台在线的机器：`Link`、状态、上次检查、正在进行的登录。`awaitGreeting` 读到 `SSH-` 才算 sshd 在，`HostKeyReader` 握手到拿到主机密钥为止，直连都能直接用。
-- `ops.enrollResult` 给接入和修复返回所有人的公钥。`InstallKeysCommand`、`RemoveKeysCommand` 生成补装和删除公钥的命令，写法在 bash、zsh、dash 里都试过（[key-commands.out](poc/key-commands.out)）。
+- `hub` 的 `connection` 是一台在线的机器：`Link`、状态、上次检查、正在进行的登录。`awaitGreeting` 读到 `SSH-` 才算 sshd 在，`lookAtSSHD`、`recordCheck` 检查一次并记下结果，直连都能用。
+- `sshd.lookUp` 按名字找机器，`connect` 接着检查端口和状态，`explain` 把失败写成 ssh 里看到的那句话。
+- `cli` 的命令都在 `commands.go` 的 `sections` 里。选项在所有命令里意思相同，写两次算错，因为拆分命令行时还不知道是哪个命令。
+- `ops.enrollResult` 给接入和修复返回所有人的公钥。`InstallKeysCommand`、`RemoveKeysCommand` 生成补装和删除公钥的命令，写法在 bash、zsh、dash 里都试过（[key-commands.out](poc/key-commands.out)）。补装的那条用 `ssh hop keys` 取公钥，得到的是所有人的。
 - 通知的发送照 `~/Code/tinyhost/internal/notify/hub.go`：标题按 RFC 2047 编码放进请求头，超时 10 秒，不跟随跳转，报错里不带地址，因为地址里可能有机密。
 
 ### 逻辑变动
 
 **授权**
 - `access` 是唯一的规则。`Machines`、`MayLogin`、`enrollResult`、`keys --machine`、`DropNotAllowed` 都查它，不在 Go 里再写一遍。试过这种写法：和直接照规则写的实现随机比对一致，500 台机器、50 个人时整个查一遍不到 1 毫秒。
+- 是哪一种人、能登录哪些，每次用到时现查，不记在连接或网页的登录状态里。一个 SSH 连接可以开好几天，改成成员之后，他在旧连接上的下一条命令就要被拒绝。
 - 成员的列表里只有已经放行的机器。等机器执行命令、等待确认、已吊销的不列给他，这些状态他也处理不了。
 - `store` 的写操作在事务开头确认 `by`。两个管理员同时把对方改成成员或移除，后到的那个会被拒绝，不会一个管理员都不剩。
 - `cli` 的命令表和 `httpd` 的路由表，每一项标明成员能不能用，没标的就是不能。网页返回 403。
-- `sshd` 处理登录时先查权限再看状态：成员没有权限时，不管机器是离线、待确认还是已吊销，回答都一样。`hub.startLogin` 在锁内再查一次 `MayLogin`。
+- `sshd.lookUp` 里就查权限，在端口和状态之前。成员没有权限时，不管机器存不存在、是离线还是已吊销、端口对不对，看到的都是同一句。管理员看到的仍是原来的 `is not a known machine`。`hub.startLogin` 在锁内再查一次 `MayLogin`，不行就是 `ErrNoAccess`，也是这一句。
 - `AccessChange` 用同一个办法得出：在写入的事务里，改动前后各查一次 `access`，差别就是多了谁、少了谁。`grant`、`ungrant`、改角色、换分组、移除人、加人都走它，然后调用 `DropNotAllowed`。
-- 补装命令列出这次多出来的机器，不去猜哪些已经装过，因为重复执行没有坏处。一次涉及一个人时取 `keys 人`，换分组涉及一台机器时取 `keys --machine 机器`。删除命令可以一次删几个人。命令里列已经登记的机器，等待确认的也算；其中现在连不上的，另外写出名字。
+- `InstallKeysCommand` 加一个参数，写在 `ssh hop keys` 后面：一次涉及一个人时是人名，换分组涉及一台机器时是 `--machine 机器`。不能再用不带参数的 `keys`，那会把没有权限的人的公钥也装上去。命令里列出这次操作涉及、并且他能登录的所有机器，不只是新增的，也不去猜哪些已经装过，因为重复执行没有坏处。
+- 删除命令可以一次删几个人。两种命令都只列已经登记的机器，等待确认的也算；其中现在登录不了的，另外写出名字。
+- 移除人时，“以前登录过的机器”从 `sessions` 里取，去掉已经吊销的。
 - `person add` 的名字已经存在时，带着 `--admin`、`--group`、`--machine` 就拒绝，提示用 `person set` 和 `grant`。给管理员 `grant` 也拒绝，说明他本来就能登录所有机器。
+- `--group`、`--machine` 在 `person add`、`grant`、`ungrant` 里可以写多次。拆分命令行时记下每个选项的所有值，由命令声明哪些可以多次；没声明的，写两次仍然报错。同一个选项在不同命令里的说明也要能不同，例如 `ungrant --all` 和 `ls --all`。
+- “这里的每个人都能登录和管理所有机器”这类说法，在 `person ls`、`person add` 的帮助、`hop person add -h`、网页和文档里都有，全部改掉。
 
 **直连**
-- 主机公钥从标准输入读，最多 16 KB，一行一把，注释和空行跳过。`.pub` 和 `known_hosts` 两种格式都用 `ssh.ParseAuthorizedKey`，实测都能读，包括散列过的主机名。提示和等待的办法同 `person add`。
+- 主机公钥从标准输入读，最多 16 KB，一行一把，注释、空行和 DSA 密钥跳过，一把都没有就拒绝。`.pub` 和 `known_hosts` 两种格式都用 `ssh.ParseAuthorizedKey`，实测都能读，包括散列过的主机名。`@revoked`、`@cert-authority` 开头的行，它会报错，整个输入都要拒绝；`ssh.ParseKnownHosts` 会照样给出公钥，不能用。提示和等待的办法同 `person add`。
+- `Probe` 只在真的拿到主机公钥、并且在给出的名单里时才算一致。`sshd.ReadHostKey` 在协商不出共同的算法时（`AlgorithmNegotiationError` 那个分支），返回“一致”和空的指纹。定期检查这样做是为了不误报，加入时照用就等于没有比对。
 - `hub/direct.go`：`directLink` 的 `Open` 是 TCP 连接，10 秒超时，开 keepalive。对方拒绝连接（机器在，没有程序监听）是 `ErrSSHD`，其他失败是连不上。
-- 每台直连的机器一个常驻的检查：连上就登记，和拨入的机器走同一个登记和记录；正常时每 5 分钟、没响应或连不上时每 1 分钟查一次。连不上时 30 秒后再试一次，还是不行才算离线，记 `unreachable`。登录时连不上，马上触发一次检查。
+- 每台直连的机器一个常驻的检查：连上之后才登记，和拨入的机器走同一个登记和记录；正常时每 5 分钟、没响应或连不上时每 1 分钟查一次。连不上时 30 秒后再试一次，还是不行才算离线，记 `unreachable`。登录时连不上，马上触发一次检查。
+- 显示离线时，`Open` 和 `Check` 让这台机器的检查马上跑一次，等到结果再往下走。同时来的几个只查一次。
 - 不对直连的机器做 15 秒的探测。
-- `hop serve` 启动时对所有直连的机器调用 `Watch`，同时检查的不超过 20 台。查完之前是“刚连上，正在检查”。检查的间隔加一点随机，避免所有机器挤在同一刻。
-- 吊销、到期、换地址时停掉原来的检查。
+- `hop serve` 启动时，由 `ops.Run` 对所有直连的机器调用 `Watch`，同时检查的不超过 20 台。第一次查完之前显示“正在检查”，不写 `presence`，否则一直离线的机器每次重启 hop 都会多出一段假的在线。检查的间隔加一点随机，避免所有机器挤在同一刻。
+- 吊销、到期、换地址时停掉原来的检查。离线的机器在 hub 里没有 `connection`，`DropMachine` 也要停掉它的检查。
+- 直连的机器有自己的说法，要把写给拨入机器的都过一遍：没有“已放行，等它连上来”；`online` 是“hop 连上了它”；离线的原因是关机、断网，或者防火墙不让 hop 的地址访问；`check` 离线时说连不上，不说没法检查；提示重新接入的地方，命令是 `add` 不是 `invite`。
 
 **通知**
 - 分两类。**看状态的**：`offline`（离线和没响应算同一件事，从状态变成不能登录起，到能登录为止；直连的机器断开后最多 6 分钟状态才变）和 `expiring`。**看事件的**：`pending`、`host-key`、`key-reused`、`login`，从 `events` 表里按 id 往后读，读到哪里记在 `meta`；超过 24 小时的旧事件跳过。
-- `offline` 一断开就在 `alerts` 里开一条，满时间才发。没发过就恢复的，删掉。`connecting` 不算断开，也不算恢复。
-- 计时只算 hop 在运行的时间。启动时，还没发的那些把 `started_at` 往后推停机的时长（从 `last_alive` 到启动）；新开的不早于启动时间。机器在停机期间是不是恢复过，hop 不知道，不这样算就会一启动就误报。通知的文字仍写真正断开的时间。
+- `offline` 一断开就在 `alerts` 里开一条，满时间才发。没发过就恢复的，删掉。`connecting` 不算断开，也不算恢复。从没连上来过的（`NeverConnected`）也开，文字写放行后一直没连上来。
+- `expiring` 看提醒的时刻是不是落在上次查看和这一次之间，上次查看的时间记在 `meta`。这样，hop 停着时错过的，启动后会补发；刚把到期日改成不足 3 天的，不会马上响。
+- 计时只算 hop 在运行的时间。启动时，还没发的那些把 `started_at` 往后推停机的时长；新开的不早于启动时间。机器在停机期间是不是恢复过，hop 不知道，不这样算就会一启动就误报。通知的文字仍写真正断开的时间。
+- 停机的时长是从 `last_alive` 到启动。`serve.startHistory` 一启动就把 `last_alive` 改成现在，要在它之前取出来。
 - 恢复满 1 分钟才算恢复，1 分钟内又断的算同一次。发恢复通知也等到这时，正好把差不多同时恢复的合成一条。
 - 到了该发的时候，把 1 分钟内也要到时间的一起发，几台机器前后差几秒断开也只有一条。同一种情况合成一条，最多写 10 个名字，其余写总数。
 - 看事件的，同一台机器的同一种情况 24 小时内只发一次；`pending` 每次登记都发；`login` 是同一个人同一台机器 10 分钟一次。
 - 主机密钥变了、密钥在别处使用是高优先级，其余是默认优先级。
 - 发送失败留在 `alerts` 里，1 分钟后重试，之后间隔加倍，最长 10 分钟。等到能发时已经恢复的，不再发。
 - 机器吊销后不再发它的任何通知。
-- 没有配置通知时不运行，启动时清空 `alerts` 和读到的位置，免得以后打开时补发一堆旧的。
+- 没有配置通知时不运行，启动时清空 `alerts` 和记在 `meta` 里的位置，免得以后打开时补发一堆旧的。
 - 点开的地址：一台机器是 `--public-url` 加 `/m/名字`，多台是首页。
 
 **文档**：`README.md` 加两种人、直连、通知；`kb/docs/` 的部署说明加通知参数、直连的机器上要放过 hop 的地址、升级后检查每个人是哪一种。`AGENTS.md` 加一条：新的命令和页面默认只有管理员能用。
 
 ### 实施步骤
 
-每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做。
+每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，所以两步都要改的 `set` 命令全部放在第 2 步，两步都要用的数据库字段全部放在第 1 步。
 
-- [ ] **1. 授权**：迁移（三个部分的表和列都在这一次加完）；`access` 和权限判断；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
-- [ ] **2. 直连**：`hub/direct.go`、`add`、`set --address`、状态和记录
-- [ ] **3. 通知**：`internal/notify`、启动参数、`set --alert-after`、`notify test`、发不出去时的提示
+- [ ] **1. 授权**：迁移（三个部分的表和列都在这一次加完，`store.Machine` 和 `MachineUpdate` 也一起加上读写它们的字段）；`access` 和权限判断；`grant`、`ungrant`、`person set`、`person add` 的选项、`keys` 的两种写法；登录时检查、`DropNotAllowed`；接入和修复按权限给公钥；第 2 期的网页在这一步就要按权限返回数据和拒绝操作
+- [ ] **2. 直连**：`hub/direct.go`、`add`、状态和记录；`set --address`、`set --alert-after`
+- [ ] **3. 通知**：`internal/notify`、启动参数、`notify test`、发不出去时的提示
 - [ ] **4. 网页**：按第 3 期的原型
 - [ ] **5. 交付**：文档；在虚拟机里从第 2 期的数据升级，照验收标准走一遍
 
@@ -333,13 +365,13 @@ webhook 收到的就是 `Message` 的 JSON。
 | 验收标准 | 步骤 | 怎么测 |
 |---|---|---|
 | 1 | 1、5 | 用第 2 期的数据库升级，比对升级前后每个命令的输出；旧程序打开新数据库时拒绝启动 |
-| 2 | 1、4 | 遍历命令表和路由表：以成员身份执行，要么在允许的名单里，要么被拒绝且数据库没有变化；输出、网页和错误里不出现他没有权限的机器名 |
-| 3 | 1 | 端到端：两个成员各登录两台机器，收回、改成成员、换分组、移除，只有该断的在 1 秒内断开；另测打开登录的途中被收回 |
+| 2 | 1、4 | 遍历命令表和路由表：以成员身份执行，要么在允许的名单里，要么被拒绝且数据库没有变化；输出、网页和错误里不出现他没有权限的机器名。没有权限的和不存在的机器，用真实的 ssh 登录、换个端口登录、执行 `show`，得到的输出除了名字都一样 |
+| 3 | 1 | 端到端：两个成员各登录两台机器，收回、改成成员、换分组、移除，只有该断的在 1 秒内断开；另测打开登录的途中被收回，以及改成成员之后，在早就建好的 SSH 连接和网页登录里继续操作 |
 | 4 | 1、5 | 端到端测 hop 一侧；虚拟机上接入一台带分组的机器，查看 `authorized_keys` |
 | 5 | 1、5 | 用 `poc/key-commands.sh` 的办法在 bash、zsh、dash 里跑生成的命令；虚拟机上用真实的命令走一遍装和删 |
-| 6 | 2 | 端到端：另起一个 sshd 当直连的机器；主机公钥不对、没给、给成私钥、地址连不上 |
-| 7 | 2 | 端到端停掉再启动 sshd；周期和重试用假时间 |
-| 8、9 | 3 | 假时间加假的发送方：10 分钟、12 小时、同时断开、错开几秒断开、恢复又断、重启、停 20 分钟、断开 5 分钟后 hop 停 20 分钟、发送失败再恢复 |
+| 6 | 2 | 端到端：另起一个 sshd 当直连的机器；主机公钥不对、没给、给成私钥、带 `@revoked` 的行、地址连不上；对方一个共同的算法都不给时，加不进去 |
+| 7 | 2 | 端到端停掉再启动 sshd，离线时登录和 `check` 当场恢复；周期和重试用假时间；一直离线的机器，重启 hop 后不多出在线记录 |
+| 8、9 | 3 | 假时间加假的发送方：10 分钟、12 小时、同时断开、错开几秒断开、恢复又断、重启、停 20 分钟、断开 5 分钟后 hop 停 20 分钟、发送失败再恢复、提醒到期的时刻 hop 停着、把到期日改成明天 |
 | 10 | 2 | 重跑第 1 期的越权用例，加上直连的机器 |
 
 - `access` 用属性测试，固定种子：随机的人、分组、机器和操作序列，结果和一份直接照规则写的 Go 实现一致；没有授权的成员永远没有任何机器；没有分组的机器不会因为分组授权被放开。
