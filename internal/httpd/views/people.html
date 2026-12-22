@@ -14,11 +14,11 @@
 
 {{define "keys"}}
 {{- if .Install}}<p><b>还要补装公钥。</b>{{.Need}}可以重复执行，已经有的会跳过。</p>{{template "command" (run "在你自己的电脑上执行" .Install)}}{{end}}
+{{- if not .Remove}}{{template "unreachable" .}}{{end}}
 {{- with .Later}}<p class="dim">{{.}}</p>{{end}}
-{{- if .Remove}}<p><b>还要删除公钥。</b>{{.Of}} 的公钥还留在{{.On}}上，在能直接访问到机器的网络里仍然可以登录。</p>{{template "command" (run "在你自己的电脑上执行" .Remove)}}{{end}}
-{{- template "unreachable" .}}{{end}}
+{{- if .Remove}}<p><b>还要删除公钥。</b>{{.Of}} 的公钥还留在{{.On}}上，在能直接访问到机器的网络里仍然可以登录。</p>{{template "command" (run "在你自己的电脑上执行" .Remove)}}{{template "unreachable" .}}{{end}}{{end}}
 
-{{define "unreachable"}}{{with .Unreachable}}<p class="dim">{{.}} 现在登录不了，会显示没有成功。等恢复后再执行一次。</p>{{end}}{{end}}
+{{define "unreachable"}}{{with .Unreachable}}<p class="dim">{{.}} 现在登录不了，{{if and $.Install $.Remove}}等能登录了，把上面两条命令再执行一次{{else}}等能登录了再执行一次{{end}}。</p>{{end}}{{end}}
 
 {{define "person"}}<div class="page" data-part="form" data-hold><form class="wide" method="post" action="/people/add"{{if not .KeyFor}} data-preview="name role group machine"{{end}} autocomplete="off" novalidate>
 {{- if .KeyFor}}<h1>给 {{.KeyFor}} 加一把公钥</h1><input type="hidden" name="key_for" value="{{.KeyFor}}">

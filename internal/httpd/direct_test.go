@@ -311,7 +311,7 @@ func TestAlertsThatDoNotArrive(t *testing.T) {
 			t.Error("the next poll takes the answer away")
 		}
 		alerts.trouble.Reason, alerts.trouble.Partly = "webhook 服务器返回 502（ntfy 正常）", true
-		wantText(t, "one of two", h.page(b, "/").part("bell").text(), "webhook 服务器返回 502（ntfy 正常）。修好之前，机器出了问题，只有正常的那一个会收到通知。", "!你收不到通知")
+		wantText(t, "one of two", h.page(b, "/").part("bell").text(), "通知从今天 12:40 起有一处一直发不出去。原因：webhook 服务器返回 502（ntfy 正常）。修好之前，机器出了问题，只有正常的那一个会收到通知。", "!你收不到通知")
 	})
 }
 

@@ -22,5 +22,9 @@ func AlertsFailing(trouble ops.AlertTrouble, now time.Time) string {
 
 // AlertsFailingSince is the same without the reason.
 func AlertsFailingSince(trouble ops.AlertTrouble, now time.Time) string {
-	return WhenAfter("通知从", trouble.Since, now) + " 起一直发不出去"
+	since := WhenAfter("通知从", trouble.Since, now) + " 起"
+	if trouble.Partly {
+		since += "有一处"
+	}
+	return since + "一直发不出去"
 }

@@ -416,7 +416,7 @@ func TestPeoplePage(t *testing.T) {
 			return page
 		}
 		first := answer("the first one", b.post("/people/add", "name", "carol", "key", keyLine(103, "carol@home")))
-		wantText(t, "a new person", first.part("news").text(), "已加入成员 carol", "carol 现在什么都登录不了。", "把 https://hop.example.com 发给 carol", "!grant", "!补装", "!现在登录不了，会显示没有成功")
+		wantText(t, "a new person", first.part("news").text(), "已加入成员 carol", "carol 现在什么都登录不了。", "把 https://hop.example.com 发给 carol", "!grant", "!补装", "!现在登录不了")
 		wantText(t, "the new person", first.all(class("person"))[1].text(), "carol成员2026-10-01 加入")
 
 		up := h.active("up", settingsOf("现场", "", ""))
@@ -442,7 +442,7 @@ func TestPeoplePage(t *testing.T) {
 		must(h.ops.EditAccess(h.ctx, h.alice, "carol", ops.AccessEdit{AddGroups: []string{"现场"}}))
 		group := []ops.Machine{h.machine("down"), h.machine("up")}
 		key := answer("another key", b.post("/people/add", "key_for", "carol", "key", keyLine(104, "carol@work"))).part("news")
-		wantText(t, "another key", key.text(), "已给 carol 加上这把公钥", "机器上有了这把公钥，carol 才能用它登录。", "down 现在登录不了", "!已加入", "!https", "!grant")
+		wantText(t, "another key", key.text(), "已给 carol 加上这把公钥", "机器上有了这把公钥，carol 才能用它登录。", "down 现在登录不了，等能登录了再执行一次。", "!已加入", "!https", "!grant")
 		if got := code(key, 0); got != words(ops.InstallKeysCommand("carol", group)) {
 			t.Errorf("command: %s", got)
 		}

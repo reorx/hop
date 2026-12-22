@@ -188,7 +188,7 @@ func TestTheFormForAccess(t *testing.T) {
 		}
 		// What can be installed on the machines is for all that dave may log in to, and
 		// only for those that have enrolled.
-		wantText(t, "keys", page.text(), "dave 登录不了其中某一台？", "root@dock-1.hop root@dock-2.hop root@lab-1.hop; do", "dock-2 现在登录不了", "!ctrl-9.hop")
+		wantText(t, "keys", page.text(), "dave 登录不了其中某一台？", "root@dock-1.hop root@dock-2.hop root@lab-1.hop; do", "dock-2 现在登录不了，等能登录了再执行一次。", "!ctrl-9.hop")
 
 		// Everything above changes with each tick.
 		sum := form.tick("group", "现场").untick("machine", "lab-1").preview()
@@ -230,7 +230,7 @@ func TestSavingAccess(t *testing.T) {
 		news := save(b.access("dave").tick("group", "现场").untick("machine", "lab-1"))
 		wantText(t, "another group instead of a machine", news.text(), "已保存 dave 的权限", "dave 现在能以 root 登录 2 台机器：ctrl-0、ctrl-1。ctrl-9 接入后也能登录，公钥会自动装上。",
 			"dave 不能再登录 lab-1。1 个正在进行的登录已经断开。", "还要补装公钥。机器上有了 dave 的公钥才能登录。", "ssh hop keys dave", "root@ctrl-0.hop root@ctrl-1.hop",
-			"以后接入到 现场 的机器会自动装上，不用再执行。", "还要删除公钥。dave 的公钥还留在 lab-1 上", "/ hop:dave", "ctrl-1 现在登录不了")
+			"以后接入到 现场 的机器会自动装上，不用再执行。", "还要删除公钥。dave 的公钥还留在 lab-1 上", "/ hop:dave", "ctrl-1 现在登录不了，等能登录了，把上面两条命令再执行一次。")
 		h.wantAccess("after that", "dave", store.RoleMember, "现场", "")
 		if l := h.machine("lab-1").Logins; len(l) != 1 || l[0].Person != "alice" {
 			t.Errorf("logged in to lab-1: %+v", l)
