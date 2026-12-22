@@ -1,0 +1,9 @@
+Created symlink /etc/systemd/system/multi-user.target.wants/hop-dial.service → /etc/systemd/system/hop-dial.service.
+logged in as root, service active
+restart scheduled, session still alive
+restarted: yes, service active
+logged in again
+sshd log of the periodic check:
+Connection closed by 127.0.0.1 port 47660 [preauth]
+Connection closed by 127.0.0.1 port 54330 [preauth]
+pam_unix(sshd:session): session closed for user root

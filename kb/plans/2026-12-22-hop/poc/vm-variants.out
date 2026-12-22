@@ -1,0 +1,22 @@
+dontaudit off: 0
+## direct-user: failed | domain= | user= | cmd=
+   hub sees: vm-a       active   online=false sessions=0
+   check: tunnel down: vm-a is not online
+   log: hop-try-direct-user.service: Failed at step EXEC spawning /usr/bin/ssh: Permission denied
+   log: hop-try-direct-user.service: Failed with result 'exit-code'.
+## direct-root: failed | domain= | user= | cmd=
+   hub sees: vm-a       active   online=false sessions=0
+   check: tunnel down: vm-a is not online
+   log: hop-try-direct-root.service: Failed with result 'exit-code'.
+## shell-exec: active | domain=system_u:system_r:initrc_t:s0 | user=hop-dial | cmd=ssh
+   hub sees: vm-a       active   online=true  sessions=0
+   check: tunnel up, sshd answers, host key ecdsa-sha2-nistp256 SHA256:EBIv+N37FWzb/6wqFhkQAW8gnITaIc0bn9futlT6t7U
+## sectx: failed | domain= | user= | cmd=
+   hub sees: vm-a       active   online=false sessions=0
+   check: tunnel down: vm-a is not online
+   log: hop-try-sectx.service: Failed at step EXEC spawning /usr/bin/ssh: Permission denied
+   log: hop-try-sectx.service: Failed with result 'exit-code'.
+## env-exec: active | domain=system_u:system_r:unconfined_service_t:s0 | user=hop-dial | cmd=ssh
+   hub sees: vm-a       active   online=true  sessions=0
+   check: tunnel up, sshd answers, host key ecdsa-sha2-nistp256 SHA256:EBIv+N37FWzb/6wqFhkQAW8gnITaIc0bn9futlT6t7U
+## denials

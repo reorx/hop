@@ -154,8 +154,10 @@ ssh 会显示 hop 给出的原因，这几句是英文，因为 ssh 会把中文
   - 接入码只存 SHA-256，用过之后保留，用来识别同一把密钥的重试。
 - **`people`**：`id`、`name`、`created_at`、`removed_at`
 - **`person_keys`**：`id`、`person_id`、`public_key`、`fingerprint`（唯一）、`comment`、`created_at`、`last_used_at`
+  - 移除一个人时保留 `people` 里的行（记录要引用），删掉他的公钥，以后能重新加回来。
+  - 同一把公钥不能既是机器的又是人的，登记机器和加人时都要查另一边。否则机器的密钥就能以人的身份操作 hop。
 - **`presence`**：`id`、`machine_id`、`online_at`、`offline_at`、`remote_ip`、`reason`（`closed` / `timeout` / `replaced` / `revoked` / `server_stop`）
-- **`sessions`**：`id`、`person_id`、`machine_id`、`started_at`、`ended_at`、`bytes_up`、`bytes_down`、`reason`
+- **`sessions`**：`id`、`person_id`、`machine_id`、`started_at`、`ended_at`、`bytes_up`、`bytes_down`、`reason`（`closed` / `kicked` / `revoked` / `person_removed` / `machine_offline` / `server_stop`）
 - **`events`**：`id`、`at`、`kind`、`person_id`、`machine_id`、`detail`（JSON）
 - **`meta`**：`key`、`value`。`last_alive` 每 30 秒更新一次，启动时用它给上次没写完的 `presence`、`sessions` 补上结束时间。
 
@@ -200,6 +202,8 @@ type Machine struct {
 	SSHD      *SSHD      `json:"sshd,omitempty"`
 	Sessions  []Session  `json:"sessions"`
 	System    *System    `json:"system,omitempty"` // hostname os arch ip
+
+	InviteExpiresAt *time.Time `json:"invite_expires_at,omitempty"` // 只有 invited 时有
 }
 type SSHD struct {
 	OK        bool      `json:"ok"`
@@ -213,6 +217,40 @@ type Session struct {
 ```
 
 `connecting` 是刚连上、第一次检查还没完成的几秒，文本里显示“刚连上，正在检查”。
+
+查询命令的最外层都是对象，以后加字段不影响已有用法：`ls` 是 `{"machines":[…]}`，`show` 是 `{"machine":{…},"events":[…]}`，`log` 是 `{"events":[…]}`，`person ls` 是 `{"people":[…]}`。错误的 `code` 有 `usage`、`not_found`、`internal`。
+
+```go
+type Event struct {
+	At      time.Time      `json:"at"`
+	Kind    string         `json:"kind"`
+	Machine string         `json:"machine,omitempty"`
+	Person  string         `json:"person,omitempty"` // 谁做的，或谁在登录；自动发生的没有
+	Detail  map[string]any `json:"detail,omitempty"`
+}
+type Person struct {
+	Name      string      `json:"name"`
+	CreatedAt time.Time   `json:"created_at"`
+	Keys      []PersonKey `json:"keys"`
+}
+type PersonKey struct {
+	Fingerprint string     `json:"fingerprint"`
+	Type        string     `json:"type"`
+	Comment     string     `json:"comment,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+}
+```
+
+| 类别 | `kind` |
+|---|---|
+| 接入和修改 | `invited` `enrolled` `code_mismatch` `confirmed` `refused` `updated` `revoked` `expired` |
+| 连接 | `online` `offline` `sshd_down` `sshd_up` `host_key_changed` `key_reused` |
+| 登录 | `login` `logout` `kicked` |
+| 人 | `person_added` `person_key_added` `person_removed`，被操作的人名在 `detail.name` |
+| hop | `started` `stopped` |
+
+`sshd_down` 和 `sshd_up` 要带准确时间：第 2 期的 7 天在线条靠它们画出“登录服务没响应”的时段。
 
 **服务器上的命令**：`hop init`（生成主机密钥和数据库，已存在就报错）、`hop serve`、`hop person add 名字 --key-file 文件`（加第一个人用）、`hop backup 目录`（数据库用 `VACUUM INTO`，连同主机密钥）、`hop version`。
 
@@ -232,7 +270,8 @@ type Link interface {
 ### 风险与待定
 
 - **旧系统的根证书**：老发行版可能不信任 HTTPS 证书，`curl` 会失败。验收时在目标机器上先试一次 `curl -I`。不行就把脚本用别的方式传过去执行，不要教人加 `-k`。
-- **SELinux**：systemd 启动的 `ssh` 能不能读 `/etc/hop` 下的密钥，没有验证。`--check` 要能指出是被 SELinux 拦的。
+- **SELinux**：在 AlmaLinux 9 上实测，systemd 直接执行 `/usr/bin/ssh` 会被拦（`203/EXEC`），经 `/usr/bin/env ssh` 启动就正常，读 `/etc/hop` 下的密钥、连非标准端口都没问题（[vm-variants.out](poc/vm-variants.out)）。更老的版本没有验证，`--check` 仍要能指出是被 SELinux 拦的。
+- **移除的人仍可能直接登录机器**：`person rm` 只管 hop 这一侧，他的公钥还留在机器的 `authorized_keys` 里，在能直接访问机器的网络里仍能登录。按安全承诺，hop 不能改机器上的文件，所以 `person rm` 的输出要提醒到机器上删掉注释为 `hop:人名` 的行。
 - **经 hop 登录后重跑脚本**：会重启自己正在用的连接。内容有变化时用 `systemd-run` 延迟 2 秒重启，没有变化就不重启。
 - **机器同时装着别的穿透工具**：它的卸载脚本可能删掉相同的公钥。登记时把公钥也存到 `/etc/hop/login_keys`，不带参数重跑就能补回。
 
@@ -240,72 +279,155 @@ type Link interface {
 
 ### 现状
 
-没有正式代码。[poc/main.go](poc/main.go) 里 `attach`、`open`、`patch`、`check` 对应下面 hub 和 sshd 的核心部分。SQLite 的打开方式和迁移照 `~/Code/hookploy/internal/store/store.go`（单连接、WAL、`migrations` 数组），命令行参数加环境变量的写法照 `~/Code/tinyhost/cmd/tinyhost-server/flags.go`。
+没有正式代码。[poc/main.go](poc/main.go) 里 `attach`、`open`、`patch`、`check` 对应下面 hub 和 sshd 的核心部分，换成 `x/crypto` v0.62.0 后重跑 `poc/test2.sh`，结果不变。SQLite 的打开方式和迁移照 `~/Code/hookploy/internal/store/store.go`（单连接、WAL、`migrations` 数组），命令行参数加环境变量的写法照 `~/Code/tinyhost/cmd/tinyhost-server/flags.go`。
 
 ### 逻辑变动
 
-**`names`**：`ParseHost` 去掉 `.hop` 后缀并转小写；`CheckCode` 取公钥 SHA-256 的前 80 位，用不含易混字符的 32 字符表编码；接入码 8 个随机字符，用同一个字符表。
+**版本**：Go 1.27.5（1.27.4 和 1.27.5 都修了 `net/http` 的安全问题）；`golang.org/x/crypto` v0.62.0（v0.59 之前，在连接刚断开时打开通道可能一直等不到结果，接线正好会碰到）；`modernc.org/sqlite` v1.64.0。
+
+**`names`**
+- `ParseHost` 去掉 `.hop` 后缀并转小写。`CheckCode` 取公钥 SHA-256 的前 80 位，用 32 字符表 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`（没有 I、O、0、1）编码；接入码 8 个随机字符，用同一个字符表。比对前都去掉连字符和空白、转成大写。
+- 人名可以用各国文字的字母、数字和 `-_.`，最长 31 个字符。空白和控制字符一律不收：人名会写进机器的 `authorized_keys`，混进换行就等于能加任意公钥。
+
+**`store`**
+- 每个迁移和它的 `user_version` 在同一个事务里提交。参考实现是分开写的，中途断电会把迁移重复执行一遍。
+- `hop.db` 先以 0600 建好再打开，SQLite 的 `-wal`、`-shm` 会沿用它的权限。
 
 **`hub`**
-- `Attach`：旧连接 5 秒内有回应就拒绝新的，记 `key_reused` 事件；没回应就关掉旧的再登记。登记前在锁内重新确认机器仍是 `active`，防止认证之后、登记之前刚好被吊销。
+- `Attach`：旧连接 5 秒内有回应就拒绝新的，记 `key_reused` 事件；没回应就关掉旧的再登记。登记前在锁内重新确认机器仍是 `active`，防止认证之后、登记之前刚好被吊销。同一台机器的多个新连接排队处理。被拒的一方每 10 秒重试一次，所以 `key_reused` 每台机器每小时最多记一条。
+- 人的连接也登记在这里，登记时同样在锁内重新确认这个人和这把公钥还在，`DropPerson` 靠它断开。
 - 每 15 秒探测一次，15 秒没回应就断开，即最多 30 秒判定离线。人的连接同样处理。
-- `Open`：给人和机器接线，双向复制，处理半关闭，统计字节数，登记到 `sessions`。
-- `DropMachine`、`DropSessions`、`DropPerson`：先改数据库再断开，顺序不能反。
+- `Open`：给人和机器接线，双向复制，处理半关闭，统计字节数，登记到 `sessions`。先打开机器一侧，成功后才接受人的通道，这样失败原因能随拒绝一起显示。限时 10 秒：机器刚断网时，要过最多 30 秒才会判定离线。
+- `Open` 因为机器那边连不上 sshd 而失败时，顺便触发一次检查，`ls` 马上就准。
+- `DropMachine`、`DropSessions`、`DropPerson`：先改数据库再断开，顺序不能反。不在数据库事务里调用 hub，数据库只有一个连接，会互相等死。
 
 **`sshd`**
 - 认证结果放进 `Permissions.Extensions`，后面只从那里取身份。`PublicKeyCallback` 被调用不代表对方持有这把密钥，回调里不能有副作用；`last_used_at` 在握手完成后更新。
-- `MaxAuthTries` 设 10。握手限时 20 秒；未认证的连接总数上限 100，单个 IP 上限 10；`enroll` 单个 IP 每分钟 10 次。
+- `MaxAuthTries` 设 10。握手限时 20 秒；未认证的连接总数上限 100，单个 IP 上限 10；`enroll` 单个 IP 每分钟 10 次。总数满了就关掉最早的那条，不拒绝新来的，否则 10 个地址各占 10 条就能让所有机器连不回来。
 - 转发 `forwarded-tcpip` 时，监听地址要原样用机器发来的字符串，否则客户端会拒绝。
 - `session`：接受 `pty-req`，有终端时换行用 `\r\n`；`env` 忽略；`shell` 等同于 `ls` 加帮助。
-- 拒绝通道的说明只用 ASCII，有测试保证。
+- 拒绝通道的说明只用 ASCII，有测试保证。PRD 里没列的几种：`vendor-b has not been enrolled yet`、`vendor-a has been revoked`、`vendor-a did not answer in time`、`only port 22 is available, use ssh -L for other ports`。
 
-**`ops`**：接入、确认、拒绝、吊销、到期、改属性、管理人，每个操作都写 `events`。到期每分钟检查一次，走吊销的同一条路径。
+**`ops`**
+- 接入、确认、拒绝、吊销、到期、改属性、管理人，每个操作都写 `events`。`revoke` 对还没用掉接入命令、等待确认的机器同样有效。
+- 到期走吊销的同一条路径。定时到最近的一个到期时间，最长等 1 分钟（防止系统时间被调过）。只按固定间隔每分钟查一次，满足不了验收标准 5 的 1 秒。
+- 机器的 `status` 和 `since` 按这个顺序判断：
 
-**检查 sshd**：连上 2 秒后、之后每 10 分钟、以及 `check` 时执行。用登记过的密钥类型去协商，比对主机密钥；不一致时记事件，`ls` 标出“主机密钥和接入时不同”，不阻止登录，由人的 ssh 自己拒绝。
+  | 条件 | `status` | `since` |
+  |---|---|---|
+  | 已吊销 | `revoked` | `revoked_at` |
+  | 接入命令没用过 | `invited` | `created_at`，重新生成接入命令时更新 |
+  | 等待确认 | `pending` | `enrolled_at` |
+  | 已放行，hub 里没有连接 | `offline` | 上次断开的时间；从没连上过就用 `confirmed_at` |
+  | 已放行，hub 里有连接 | hub 给的状态 | hub 给的时间 |
+
+**`cli`**
+- 核对码对不上时只说对不上，`show` 和 `--json` 也不给出 hop 算的核对码。看得到就会有人直接抄过来，等于没核对。
+- `person add` 收到私钥时拒绝，内容不保存也不写日志，并提示要用 `.pub` 文件。
+- 表格按显示宽度对齐，中文算两格。
+
+**检查 sshd**：连上 2 秒后、之后每 10 分钟、以及 `check` 时执行。用登记过的密钥类型去协商，比对主机密钥；不一致时记事件，`ls` 标出“主机密钥和接入时不同”，不阻止登录，由人的 ssh 自己拒绝。检查时接受旧算法，否则老系统会被误报成没响应；这一步不传任何机密。
 
 **`install.sh`**
+- 整个脚本包在一个函数里，最后一行才调用，下载到一半断掉就什么都不执行。脚本是从标准输入读进来的，里面会读标准输入的命令都要接 `</dev/null` 或自己的输入，否则会把脚本剩下的部分吃掉。
 - 前置检查：root、systemd、`curl`、`ssh`、`ssh-keygen`、本机 sshd 端口有监听且允许公钥登录、能连上 `--addr`。任何一项不过就退出，此前不写任何文件。
-- 文件：`/etc/hop/`（`id_ed25519`、`known_hosts`、`login_keys`）、系统用户 `hop`、`/etc/systemd/system/hop-dial.service`。hop 服务端自己的服务叫 `hop.service`，两者不重名。
-- 系统服务执行的命令，参数和端到端测试共用一个模板：
+- 新密钥先放在 `/etc/hop/` 里按接入码区分的临时位置，登记成功才换成正式的。hop 明确答复接入码无效就删掉，恢复成没动过的样子；连不上或没收到答复就留着，重跑同一条命令时用的还是这把，这样“登记成功但回应丢失”才能得到同样的结果。
+- 登录用户要等登记后才知道。它不存在或者不能用公钥登录时，机器上不留改动，并说明要对方重新生成一条带 `--user` 的命令。
+- 文件：`/etc/hop/`（`id_ed25519`、`known_hosts`、`login_keys`）、系统用户 `hop-dial`、`/etc/systemd/system/hop-dial.service`。私钥属于 root，`hop-dial` 只能读。hop 服务端自己的账号叫 `hop`、服务叫 `hop.service`，都不重名：hop 所在的服务器也可能被接入，重名的话 `--uninstall` 会删掉服务端的账号。
+- 系统服务执行的命令，参数和端到端测试共用一个模板。`ssh` 要经 `/usr/bin/env` 启动，原因见「风险与待定」的 SELinux；以后给服务加 `NoNewPrivileges` 之类的限制，也要在开着 SELinux 的系统上重新验证：
   ```
-  ssh -N -T -F /dev/null -i /etc/hop/id_ed25519 -p PORT
+  /usr/bin/env ssh -N -T -F /dev/null -i /etc/hop/id_ed25519 -p PORT
       -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes
       -o UserKnownHostsFile=/etc/hop/known_hosts -o GlobalKnownHostsFile=/dev/null
       -o ExitOnForwardFailure=yes -o ConnectTimeout=15
       -o ServerAliveInterval=15 -o ServerAliveCountMax=3
       -R 22:127.0.0.1:SSHD_PORT machine@HOST
   ```
-  `Restart=always`、`RestartSec=10`、`StartLimitIntervalSec=0`。
+  `Restart=always`、`RestartSec=10`、`StartLimitIntervalSec=0`。sshd 没有监听 127.0.0.1 时，转发目标换成它实际监听的地址。
 - 登录公钥追加到登录用户的 `authorized_keys`，行尾注释写 `hop:人名`；已有相同公钥就跳过，卸载时只删带这个注释的行。有 SELinux 时执行 `restorecon`。
+- 卸载时先删公钥和文件，停服务、删用户放在最后，交给 `systemd-run` 执行：经 hop 登录进来卸载时，停服务会切断自己这次登录。
 
 **`hop serve` 退出**：收到 SIGTERM 后写好 `presence` 和 `sessions` 的结束时间再关连接。
 
+**包之间的接口**：第 1 步先提交这些类型和能编译的空实现，第 2、3 步才能同时做。
+
+```go
+// internal/hub，第 2 步实现 Hub
+type State string // offline connecting online unresponsive
+type Check struct {
+	OK, HostKeyOK bool
+	At            time.Time
+}
+type Login struct {
+	PersonID  int64
+	Person    string
+	StartedAt time.Time
+}
+type Status struct {
+	State    State
+	Since    time.Time // offline 时是零值，由 ops 从 presence 取
+	RemoteIP string
+	Check    *Check
+	Logins   []Login
+}
+
+// internal/ops，第 3 步实现。Live 由 *hub.Hub 满足，ops 的测试用假的
+type Live interface {
+	Status(machineID int64) hub.Status
+	Check(ctx context.Context, machineID int64) (hub.Status, error) // 立刻检查一次
+	DropMachine(machineID int64, reason string)
+	DropSessions(machineID int64) int // 返回断开了几个登录
+	DropPerson(personID int64)
+}
+type EnrollRequest struct {
+	Code               string
+	Key                ssh.PublicKey
+	RemoteIP           string
+	Hostname, OS, Arch string
+	HostKeys           []string
+}
+type EnrollResult struct {
+	Name, User, CheckCode string
+	LoginKeys             []string
+}
+func (o *Ops) Enroll(ctx context.Context, r EnrollRequest) (EnrollResult, error) // 接入码无效时是 ErrInvalidCode
+
+// internal/cli，第 3 步实现。人执行 ssh hop <命令> 时由 sshd 调用，返回退出码
+type Request struct {
+	PersonID       int64
+	Person         string
+	Line           string // ssh 送来的原始命令行，没有命令时为空
+	TTY            bool   // 为真时，Stdout 和 Stderr 已经把 \n 换成 \r\n
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+}
+func (c *CLI) Run(ctx context.Context, r Request) int
+```
+
 ### 实施步骤
 
-- [ ] 骨架：`go.mod`（`github.com/reorx/hop`）、`mise.toml`（Go 1.27.3）、`Makefile`、版本号注入
-- [ ] `names` 和命令行拆分，带属性测试
-- [ ] `store`：表结构、迁移、权限、启动时补结束时间
-- [ ] `hub`：用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争
-- [ ] `sshd` 和端到端测试框架：用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝
-- [ ] `ops` 和 `cli`：全部命令，文本和 JSON 输出
-- [ ] 接入：`enroll`、`install.sh`、`httpd`
-- [ ] 检查 sshd、到期、清理、`backup`
-- [ ] 在一台 Linux 机器上跑端到端测试和安装脚本的完整流程
-- [ ] 写 `README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明和 `deploy/hop.service.example`
-- [ ] 在部署方的环境上线并完成验收（部署方自己的上线 plan）
+每一步做完都单独验证、单独提交。第 2、3 步在第 1 步之后可以同时做，其余按顺序。
+
+- [ ] **1. 骨架、名字规则、存储**：`go.mod`（`github.com/reorx/hop`）、`mise.toml`、`Makefile`、版本号注入；`names`，带属性测试；`store` 的表结构、迁移、权限、启动时补结束时间；`hop init`、`backup`、`version`；包之间的接口
+- [ ] **2. 接线**：`hub`，用内存里的假连接加 `synctest` 测替换、超时、断开、吊销竞争；`sshd` 和端到端测试框架，用真实 ssh 登录、scp、rsync、`-L`，以及越权的各种拒绝；检查 sshd；`hop serve`
+- [ ] **3. 操作和命令**：`ops` 和 `cli` 的全部命令，文本和 JSON 输出，命令行拆分带属性测试；到期、清理；`hop person add`
+- [ ] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载
+- [ ] **5. 交付**：`README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明、`deploy/hop.service.example`、`make dist`；照着部署说明在全新的虚拟机上从零部署一遍，逐条过验收标准
+- [ ] **6. 上线**：在部署方的环境上线并完成验收（部署方自己的上线 plan）
 
 ### 测试与验证
 
-| 验收标准 | 怎么测 |
-|---|---|
-| 1、3、4、5 | 端到端测试，覆盖 `poc/test.sh` 和 `poc/test2.sh` 的全部有效用例，另加：到期、移除人、确认码错误、认证后登记前被吊销 |
-| 2 | 端到端测 hop 一侧；脚本一侧在 Linux 上执行前后各列一次文件、用户、服务，比对一致 |
-| 6 | 端到端用暂停进程模拟断网；在 Linux 实机上用防火墙规则断网 5 分钟、重启、关网卡后开机各做一次 |
-| 7 | 端到端停掉测试用的 sshd，执行 `check`；10 分钟的周期用假时间测 |
-| 8 | 端到端强制结束 hop 再启动，检查 `presence` |
-| 9 | Linux 实机，装完卸载后比对 |
-| 10 | Linux 上用 `poc/load.go` 的做法模拟 100 台，记录内存 |
+| 验收标准 | 步骤 | 怎么测 |
+|---|---|---|
+| 1、3、4、5 | 2、3 | 端到端测试，覆盖 `poc/test.sh` 和 `poc/test2.sh` 的全部有效用例，另加：到期、移除人、确认码错误、认证后登记前被吊销 |
+| 1、2 | 4 | 端到端测 hop 一侧；脚本一侧在虚拟机上执行前后各列一次文件、用户、服务，比对一致 |
+| 6 | 2、4 | 端到端用暂停进程模拟断网；在虚拟机里用防火墙规则断网 5 分钟、重启、开机时没有网络各做一次 |
+| 7 | 2 | 端到端停掉测试用的 sshd，执行 `check`；10 分钟的周期用假时间测 |
+| 8 | 2 | 端到端强制结束 hop 再启动，检查 `presence` |
+| 9 | 4 | 虚拟机上装完卸载后比对，直接登录和经 hop 登录各卸载一次 |
+| 10 | 2 | Linux 虚拟机上用 `poc/load.go` 的做法模拟 100 台，记录内存 |
 
 - `--json` 输出用 golden 文件固定。
 - `install.sh` 过 `shellcheck`，并测试渲染时对 shell 特殊字符的转义。
 - 端到端测试在 macOS 和 Linux 都要能跑，只使用自己的 ssh 配置（`-F`），不读写 `~/.ssh`。给 Linux 用 `go test -c` 交叉编译后传过去执行。
+- Linux 用本机的一次性虚拟机（Lima，`limactl`），不碰真实的服务器，用完删除。实测建一台约 1 分半，虚拟机里重启 14 秒后可用。第 4 步要过四个系统：Debian 12（一般情况）、Ubuntu 24.04（sshd 由 socket 启动）、AlmaLinux 9（开着 SELinux）、AlmaLinux 8（较老的 OpenSSH 和 systemd）。
