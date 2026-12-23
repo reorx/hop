@@ -1,0 +1,53 @@
+# Builds the documentation and publishes it at https://reorx.github.io/hop/.
+# If the build fails, for example because of a broken link, the site stays as it is.
+name: docs
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - docs/**
+      - internal/httpd/static/** # docs/style/ links to the font and the icon there
+      - zensical.toml
+      - Makefile
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions: {}
+
+# One after the other. What is being published is not interrupted.
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pipx install uv
+      - run: make docs-site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/docs
+
+  # On its own, because only master may publish: a branch can be built by hand to see
+  # whether it is all right, and does not get any further.
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

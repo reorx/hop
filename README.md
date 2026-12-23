@@ -19,8 +19,8 @@ root@edge-node-01:~#
 也可以在浏览器里看和操作：
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/web-dark.png">
-  <img src="docs/screenshots/web-light.png" alt="hop 的网页：左边是按分组排的机器和它们最近 7 天的在线情况，右边是一台机器的详情">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-dark.png">
+  <img src="docs/images/web-light.png" alt="hop 的网页：左边是按分组排的机器和它们最近 7 天的在线情况，右边是一台机器的详情">
 </picture>
 
 示例里的机器和人都是虚构的。

@@ -1,0 +1,67 @@
+/* 文档站的样子跟着 hop 的网页走：黑、白、灰，直角，英文用 Archivo，红色只用在要小心的地方。
+   颜色抄自 internal/httpd/static/console.css，那边改了这里跟着改。 */
+
+@font-face{font-family:Archivo;src:url(archivo-latin.woff2) format("woff2");font-weight:400 800;font-stretch:100% 125%;font-display:swap}
+
+:root{
+  --md-text-font:Archivo,"PingFang SC","Noto Sans SC","Microsoft YaHei";
+  --md-code-font:ui-monospace,"SF Mono",Menlo,Consolas;
+}
+[data-md-color-scheme=default]{
+  --ink:#0b0b0b;--paper:#fff;--grey:#5f5f5f;--line:#d4d4d4;--soft:#f2f2f2;--red:#d6002a;
+}
+[data-md-color-scheme=slate]{
+  --ink:#f3f3f1;--paper:#0e0e0e;--grey:#a6a6a6;--line:#363636;--soft:#1b1b1b;--red:#ff5a70;
+}
+/* 写两个属性，才盖得过主题给每种主色设的链接颜色 */
+[data-md-color-scheme][data-md-color-primary]{
+  --md-default-fg-color:var(--ink);
+  --md-default-fg-color--light:var(--grey);
+  --md-default-fg-color--lighter:var(--line);
+  --md-default-fg-color--lightest:var(--soft);
+  --md-default-bg-color:var(--paper);
+  --md-primary-fg-color:var(--ink);
+  --md-accent-fg-color:var(--ink);
+  --md-accent-fg-color--transparent:var(--soft);
+  --md-typeset-a-color:var(--ink);
+  --md-code-bg-color:var(--soft);
+  --md-code-fg-color:var(--ink);
+  --md-code-hl-comment-color:var(--grey);
+  --md-code-hl-constant-color:var(--ink);
+  --md-code-hl-function-color:var(--ink);
+  --md-code-hl-keyword-color:var(--ink);
+  --md-code-hl-number-color:var(--ink);
+  --md-code-hl-operator-color:var(--ink);
+  --md-code-hl-punctuation-color:var(--ink);
+  --md-code-hl-special-color:var(--ink);
+  --md-code-hl-string-color:var(--ink);
+}
+
+/* 直角 */
+.md-typeset :is(code,pre,pre>code,img,table,.admonition,.md-clipboard),
+.md-nav__link,.md-search__button,.md-search__button::after,.md-top,.md-button{border-radius:0!important}
+
+/* 顶栏和标题 */
+.md-header{border-bottom:2px solid var(--ink);box-shadow:none!important;background:var(--paper)}
+.md-header__topic,.md-typeset :is(h1,h2,h3){font-weight:800;letter-spacing:0}
+.md-typeset :is(h1,h2){font-stretch:112%;color:var(--ink)}
+.md-typeset h1{font-size:1.5rem;margin-bottom:1rem}
+.md-typeset h2{font-size:1.1rem;padding-top:1.1rem;border-top:1px solid var(--line)}
+.md-typeset h3{font-size:.86rem}
+
+/* 正文 */
+.md-typeset a:not(.headerlink,.md-button){text-decoration:underline;text-underline-offset:3px}
+.md-typeset a:not(.headerlink,.md-button):hover{text-decoration-thickness:2px}
+.md-typeset img{border:1px solid var(--line)}
+.md-nav__link--active{font-weight:700;box-shadow:inset 3px 0 0 var(--ink)}
+
+/* 提示块：灰底，左边一条线。GitHub 的写法标题只有英文，这里换成中文 */
+.md-typeset .admonition.admonition{--mark:var(--ink);border:0;border-left:4px solid var(--mark);background:var(--soft);box-shadow:none}
+.md-typeset .admonition.admonition:is(.important,.warning,.caution){--mark:var(--red)}
+.md-typeset .admonition>.admonition-title{font-size:0;line-height:1.2rem;min-height:1.2rem;background:none}
+.md-typeset .admonition>.admonition-title::before{background-color:var(--mark)}
+.md-typeset .admonition>.admonition-title::after{font-size:.7rem;color:var(--mark);content:"说明"}
+.md-typeset .tip>.admonition-title::after{content:"提示"}
+.md-typeset .important>.admonition-title::after{content:"重要"}
+.md-typeset .warning>.admonition-title::after{content:"注意"}
+.md-typeset .caution>.admonition-title::after{content:"小心"}

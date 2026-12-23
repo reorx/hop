@@ -266,6 +266,7 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
     - 命令单独放一个 `sh` 代码块，不带 `$`；输出另放一块。
     - 页面之间用相对路径链接到 `.md` 文件。
     - `docs/` 里的每个 `.md` 都会发布，没写进目录的也会，而且严格模式不报。所以不放 `AGENTS.md` 和草稿。
+    - 实现时多查了几条，都是实测在网站和 GitHub 上显示不一样的：列表和表格前面空一行，提示块不带标题、不放在列表里，不用 `!!!`、`???`、`===`。
 
 #### 检查
 
@@ -312,7 +313,7 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
     ZENSICAL ?= uvx --exclude-newer 2026-12-23T00:00:00Z --from zensical==0.1.7 zensical
     ```
 
-- `docs-site` 执行 `$(ZENSICAL) build --clean --strict`；`docs` 先跑 `internal/docs` 的测试，再做 `docs-site`；`docs-serve` 执行 `$(ZENSICAL) serve`，它只提示坏链接，不会失败。
+- `docs-site` 执行 `$(ZENSICAL) build --clean --strict`；`docs` 先跑 `internal/docs` 的测试和“命令”页的测试，免得命令改了、这一页还是旧的，再做 `docs-site`；`docs-serve` 执行 `$(ZENSICAL) serve`，它只提示坏链接，不会失败。
 - `.gitignore` 加 `/.cache/`，Zensical 会在配置文件旁边建这个目录。
 - `.github/workflows/docs.yml`：
     - 推送到 `master`，并且改了 `docs/`、`internal/httpd/static/`、`zensical.toml`、`Makefile` 或它自己时运行，也能手动运行。连着推送时排队，不同时发布。
@@ -330,7 +331,7 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
 
 ### 实施步骤
 
-- [ ] **1. 骨架、检查和截图**：`zensical.toml`、样式、21 页的标题和一句说明、`internal/docs` 里和内容无关的检查、“命令”页的生成、`internal/demo` 和截图脚本、18 张截图、`make` 命令、发布的工作流、`kb/docs/docs-site.md`。做完 `make docs` 通过，本机能预览全部页面。
+- [x] **1. 骨架、检查和截图**：`zensical.toml`、样式、21 页的标题和一句说明、`internal/docs` 里和内容无关的检查、“命令”页的生成、`internal/demo` 和截图脚本、18 张截图、`make` 命令、发布的工作流、`kb/docs/docs-site.md`。做完 `make docs` 通过，本机能预览全部页面。
 - [ ] **2. 正文**：先写覆盖检查，看到它列出缺的项，再写 21 页正文、搬旧内容、精简 README、改引用、加 `LICENSE`。做完 `make docs`、`go vet ./...` 和改到的包的测试通过，照快速开始在全新的虚拟机上走通，把 README 和网站的样子交给用户看。
 - [ ] **3. 公开和发布**：用户看过 README 之后才推送。
     1. 重新扫描历史：全部提交的内容、文件名和提交信息，图片逐张看，再用 `gitleaks git` 找密钥。有一处真实信息就停下来问用户，不自己改历史。`gitleaks` 到 2026-12-23 报 5 处，逐条看过都不是真的密钥：`internal/ops/keys_test.go` 里私钥的开头一行，第 3 期原型里写明是示例的一段，`poc/test.out`、`test2.out` 里的公钥指纹。
