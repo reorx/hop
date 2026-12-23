@@ -62,6 +62,7 @@ ssh-keygen -R '[hop.example.com]:17300'
 
 - **谁能解决**：能接触到机器的人。
 - **怎么做**：机器恢复之后会自己连上，不用重新接入，过一会儿再登录就行。机器开着却一直离线，请对方在机器上 [检查](../machines/on-the-machine.md#检查哪里有问题)。
+- **机器重启过，却没有自己连上**：个别机器设不了开机自启，要有人在机器上启动一次。`ssh hop show vendor-a` 里会说“或者重启过”，管理员看到的还有要执行的命令，见 [机器重启之后](../machines/on-the-machine.md#机器重启之后)。
 
 ### `hop cannot reach vendor-a`
 

@@ -70,7 +70,7 @@ Are you sure you want to continue connecting (yes/no/[fingerprint])?
 ssh hop invite vendor-a
 ```
 
-它会输出一条命令，24 小时内有效，只能用一次。把命令发给能操作那台机器的人，请对方用 root 执行：
+它会输出一条命令，24 小时内有效，只能用一次。把命令发给能操作那台机器的人，请对方用 root 执行。没有 root 权限也能执行，屏幕上会问要不要改用自己的用户接入：
 
 ```sh
 curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
@@ -122,6 +122,8 @@ ssh hop known-hosts > ~/.ssh/known_hosts.hop
 ```sh
 ssh vendor-a.hop
 ```
+
+对方用自己的用户接入的，要写上用户名，例如 `ssh deploy@vendor-a.hop`。
 
 `scp`、`rsync`、`ssh -L` 都照常用，主机名写 `vendor-a.hop`。
 

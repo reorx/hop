@@ -2,7 +2,7 @@
 
 一个 Go 程序，让人用 `ssh 名字.hop` 登录分散在各处的服务器。连不进去的机器用系统自带的 `ssh -N -R` 拨入，人用系统自带的 `ssh` 经 `ProxyJump` 登录，hop 按名字把两边接起来。
 
-现状：三期都做完了，在一次性虚拟机里通过了验收，2026-12-23 部署到了一台真实的服务器（部署方的记录在部署方自己的仓库）。第 1 期是拨入与命令行，第 2 期是网页，第 3 期是管理员和成员、按分组和单台开放机器，直连（hop 主动连接能访问到的服务器），以及机器出了问题时发到手机上的通知。
+现状：三期都做完了，在一次性虚拟机里通过了验收，2026-12-23 部署到了一台真实的服务器（部署方的记录在部署方自己的仓库）。第 1 期是拨入与命令行，第 2 期是网页，第 3 期是管理员和成员、按分组和单台开放机器，直连（hop 主动连接能访问到的服务器），以及机器出了问题时发到手机上的通知。之后又让没有 root 权限的用户也能接入机器，测过了，还没有升级到那台服务器上。
 
 ## 代码在哪
 
@@ -10,7 +10,8 @@
 - `internal/ops` — 接入、确认、吊销等全部操作。`internal/cli`（`ssh hop` 的命令）和网页都只调用它，不绕过它直接改库或断连接。`timeline.go` 从连接记录算出每台机器的在线时段。
 - `internal/hub` — 在线连接表、接线、断开，不依赖 SSH 库，`direct.go` 是对直连机器的检查和重连；`internal/sshd` — SSH 监听和认证，把连接交给 `hub`、`cli`、`ops`。
 - `internal/store` — SQLite；`internal/names` — 名字、核对码的规则；`internal/text` — 中文写法。
-- `internal/install` — 安装脚本模板和机器拨入用的 ssh 参数；`internal/httpd` — HTTP：安装脚本、健康检查和网页。`gate.go` 是登录校验和全部地址，默认都要登录；`actions.go` 是对一台机器的操作，`forms.go` 是接入、加入和修改资料，`access.go` 是改权限，`bell.go` 是通知的提示；`views/` 是模板，`static/` 是样式、脚本和字体，都编进程序。
+- `internal/install` — 安装脚本模板和机器拨入用的 ssh 参数。脚本有两种装法，看执行它的人自己决定：root 加 systemd，装成系统服务，东西在 `/etc/hop`；其余的装在执行者的家目录 `~/.config/hop`，由里面的 `dial` 保持连接，开机时靠用户服务或定时任务启动它，都不行就要人启动。hop 里用 `Machine.Startup` 区分，前一种是空的，不要用“登录用户是不是 root”判断。
+- `internal/httpd` — HTTP：安装脚本、健康检查和网页。`gate.go` 是登录校验和全部地址，默认都要登录；`actions.go` 是对一台机器的操作，`forms.go` 是接入、加入和修改资料，`access.go` 是改权限，`bell.go` 是通知的提示；`views/` 是模板，`static/` 是样式、脚本和字体，都编进程序。
 - `internal/notify` — 通知：看机器的状态和新的事件，先记进 `alerts` 再发到 ntfy 或 webhook。文字在 `message.go`，每一种的样子在 `testdata/messages.txt`。
 - `internal/serve` — 把上面各部分组装成运行中的 hop，`hop serve` 和 `internal/e2e` 的端到端测试共用。
 - `deploy/` — systemd 服务和反向代理的配置示例。
@@ -20,7 +21,7 @@
 
 - `make test` — 全部静态检查和测试。只测一个包：`mise exec -- go test ./internal/store`
 - `scripts/e2e-linux.sh [Lima 模板]` — 在一次性的 Linux 虚拟机里跑端到端测试，默认 `debian-12`，约半分钟
-- `scripts/install-linux.sh [系统…]` — 在一次性虚拟机里测安装脚本，默认四个系统同时跑，约 17 分钟，只测 `debian-12` 约 6 分钟；改了 `internal/install/install.sh` 就要跑。加 `--slow` 测断网、重启、开机时没有网络
+- `scripts/install-linux.sh [系统…]` — 在一次性虚拟机里测安装脚本，默认四个系统同时跑，约 20 分钟，只测 `debian-12` 约 10 分钟；改了 `internal/install/install.sh` 就要跑。加 `--slow` 测断网、重启、开机时没有网络
 - `make build` — 编译本机用的 `dist/hop`
 - `make -j2 dist` — 编译部署用的 `dist/hop-linux-amd64`、`dist/hop-linux-arm64`，静态链接
 - `make docs` — 检查文档并把网站构建到 `dist/docs/`，几秒。`make docs-serve` 在本机预览，`make docs-shots` 重拍截图，约 20 秒，加 `SHOTS="log edit"` 只拍这几张
@@ -29,6 +30,7 @@
 
 - `kb/plans/2026-12-22-hop/index.md` — 总 plan：概念、状态、安全承诺、分期、关键决策。做任何一期之前先读。
 - `kb/plans/2026-12-22-hop/dial-in-cli.md` — 第 1 期的 spec，`web-console.md` 是第 2 期，`access-direct-alerts.md` 是第 3 期。
+- `kb/plans/2026-12-23-non-root-enroll/index.md` — 没有 root 权限也能接入：两种装法的关系、登记协议、机器上装的文件、接不进来的情况。改 `internal/install` 或登记之前先读。
 - `kb/plans/2026-12-22-hop/poc/` — 验证程序和实测结果，只作参考。
 - `kb/plans/2026-12-22-hop/mockups/console-phase3.html` — 网页的可点击原型，用户确认过，包括第 2 期的 `console.html` 里的全部内容。改界面或文案之前先看它。
 - `internal/httpd/static/app.js` 的开头 — 页面怎么自动更新，模板里的 `data-…` 属性是什么意思。改 `views/` 之前先读。

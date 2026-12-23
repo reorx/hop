@@ -2,11 +2,11 @@
 
 给管理员：机器有公网地址，或者和 hop 在同一个内网时，填一个地址就能加入，不用在机器上执行接入命令。
 
-由 hop 去连它。机器要有 OpenSSH，登录端口要让 hop 的服务器访问得到。
+由 hop 去连它。机器要有 OpenSSH，登录端口要让 hop 的服务器访问得到。加入和登录都不需要 root 权限，用你平时登录它的用户就行。
 
 ## 1. 让机器放过 hop 的地址
 
-经 hop 的登录，在机器看来都来自 hop 的服务器。一个人用错密钥试了几次，机器可能把这个地址挡住一阵，所有人都登录不了。所以最好先设置一下，再加入。
+经 hop 的登录，在机器看来都来自 hop 的服务器。一个人用错密钥试了几次，机器可能把这个地址挡住一阵，所有人都登录不了。所以最好先设置一下，再加入。这一步要用 root，没有 root 权限就跳过，照样能加入。
 
 在机器上用 root 执行 `ssh -V` 看版本。把下面的 `203.0.113.10` 换成 hop 服务器连它时用的地址。
 
@@ -48,6 +48,12 @@ systemctl reload fail2ban
 
 ```sh
 ssh root@cloud-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add cloud-1 cloud-1.example.com --group 现场
+```
+
+以 root 以外的用户登录的，两处都写上，例如 `deploy`：
+
+```sh
+ssh deploy@cloud-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add cloud-1 cloud-1.example.com --user deploy
 ```
 
 登录端口不是 22 的，地址写成 `cloud-1.example.com:2222`，前半段加上 `-p 2222`。

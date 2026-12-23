@@ -41,6 +41,7 @@
     ```
 
 - 从没有通知的版本升级上来的，想用的话 [打开它](alerts.md)。不打开就和以前一样。
+- 从只能用 root 接入机器的版本升级上来的，已经接入的机器什么都不用做。这次升级改了数据的格式，要退回去就得 [连同升级前的备份一起换回](#hop-启动不了)。旧版本不认识用普通用户接入的机器，退回之后它们都登录不了，直到再次升级、重新接入。
 
 ## 回退到旧版本
 
@@ -49,10 +50,11 @@
 ```sh
 install -m 755 /usr/local/bin/hop.old /usr/local/bin/hop
 systemctl restart hop
+sleep 3
 systemctl status hop --no-pager
 ```
 
-显示 `active (running)` 就完成了。
+显示 `active (running)` 就完成了。显示别的，就是启动不了，照下面做。
 
 ### hop 启动不了
 
@@ -76,7 +78,7 @@ systemctl start hop
 
 卸载会删掉主机密钥，以后重装，所有机器都要重新接入。还想保留的话，先 [备份一次](backup.md#备份一次) 并取回。
 
-1. 在接入过的每台机器上，用 root 执行卸载。先做这一步，域名和 hop 还在，命令才能用：
+1. 在接入过的每台机器上，用接入时的那个用户执行卸载，用错了它会说明该用谁。先做这一步，域名和 hop 还在，命令才能用：
 
     ```sh
     curl -fsSL https://hop.example.com/install.sh | bash -s -- --uninstall
