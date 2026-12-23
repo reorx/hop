@@ -175,6 +175,89 @@ tar tf hop-backup.tar
 
 通知的设置不在备份里，在 `/etc/hop.env`。换服务器时要自己带过去。
 
+### 定时备份，加密后传到别处
+
+手动备份容易忘。可以让服务器定时备份，并用 [age](https://age-encryption.org) 加密：服务器上只放公钥，拿到服务器或备份存放处的人都解不开。
+
+在自己的电脑上生成一对密钥，把公钥传到服务器。`hop-backup.key` 是私钥，丢了备份就打不开，另外存一份到密码管理器，不要和备份放在一起。`-pq=false` 生成传统格式的密钥，服务器上发行版自带的旧版 age 才认得；电脑上的 age 旧于 1.3 时去掉这个参数。
+
+```sh
+age-keygen -pq=false -o hop-backup.key
+age-keygen -y hop-backup.key > hop-backup.pub
+scp hop-backup.pub root@hop.example.com:/etc/hop-backup.pub
+```
+
+在服务器上装 age（Debian 和 Ubuntu 是 `apt-get install -y age`），用编辑器新建三个文件。
+
+`/usr/local/sbin/hop-backup-encrypted`，写好后执行 `chmod 755 /usr/local/sbin/hop-backup-encrypted`：
+
+```sh
+#!/bin/sh
+set -eu
+umask 077
+out=/var/backups/hop-encrypted
+work=$(mktemp -d /run/hop-backup.XXXXXX) # /run 是内存盘，明文不落硬盘
+trap 'rm -rf "${work:?}"' EXIT
+chown hop:hop "$work"
+cd /
+runuser -u hop -- /usr/local/bin/hop backup "$work/data" >/dev/null
+[ ! -f /etc/hop.env ] || cp /etc/hop.env "$work/data/hop.env"
+tar -C "$work/data" -cf "$work/backup.tar" .
+mkdir -p "$out"
+age -R /etc/hop-backup.pub -o "$out/$(date +%Y%m%d-%H%M%S).tar.age" "$work/backup.tar"
+find "$out" -name '*.tar.age' -mtime +30 -delete
+```
+
+`/etc/systemd/system/hop-backup.service`：
+
+```ini
+[Unit]
+Description=Encrypted backup of hop
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hop-backup-encrypted
+```
+
+`/etc/systemd/system/hop-backup.timer`：
+
+```ini
+[Unit]
+Description=Back up hop every six hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:45:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+打开定时，并马上做一次：
+
+```sh
+systemctl daemon-reload
+systemctl enable --now hop-backup.timer
+systemctl start hop-backup.service
+ls -l /var/backups/hop-encrypted
+```
+
+- **传到别处**：只放在服务器上不算备份。把 `/var/backups/hop-encrypted/` 里的文件传到另一台机器或对象存储。最好是让另一台机器来取，服务器上就不用放访问存储的凭据。
+- **失败了怎么发现**：备份停了 hop 不会告诉你。在存放备份的那一边看最新一份的时间，超过两个周期没有新的就报警，接到你现有的监控上。
+- **恢复**：在自己的电脑上解密成 `hop-backup.tar`，再照 [恢复，或者换一台服务器](#恢复或者换一台服务器) 做：
+
+  ```sh
+  age -d -i hop-backup.key 备份文件.tar.age > hop-backup.tar
+  ```
+
+  这种备份里带着通知设置 `hop.env`。解包到 `/var/lib/hop` 之后，在服务器上把它挪回原处，再启动 hop：
+
+  ```sh
+  [ ! -f /var/lib/hop/hop.env ] || { mv /var/lib/hop/hop.env /etc/hop.env; chown root:root /etc/hop.env; chmod 600 /etc/hop.env; }
+  ```
+
+  用完删掉电脑上解密出来的 `hop-backup.tar`，它是明文。
+
 ## 恢复，或者换一台服务器
 
 有备份就能在新服务器上恢复，机器不用重新接入，每个人的电脑也不用改。
