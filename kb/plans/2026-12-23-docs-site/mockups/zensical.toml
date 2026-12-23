@@ -31,7 +31,7 @@ nav = [
     { "部署 hop" = "deploy/install.md" },
     { "设置通知" = "deploy/alerts.md" },
     { "备份、恢复和换服务器" = "deploy/backup.md" },
-    { "升级和回退" = "deploy/upgrade.md" },
+    { "升级、回退和卸载" = "deploy/upgrade.md" },
   ] },
   { "参考" = [
     { "命令" = "reference/commands.md" },
