@@ -52,6 +52,14 @@ func (m Machine) ScriptUser() string {
 	return m.LoginUser
 }
 
+// WithoutRoot tells whether somebody without root has set the machine up. Then only
+// they can log in.
+func (m Machine) WithoutRoot() bool { return m.ScriptUser() != defaultUser }
+
+// StartedByHand tells whether the machine does not connect by itself after a restart:
+// somebody has to run StartCommand there, as ScriptUser.
+func (m Machine) StartedByHand() bool { return m.Startup == store.StartupManual }
+
 // Active tells whether the machine has been let in, connected or not.
 func (m Machine) Active() bool { return m.Status == store.StatusActive }
 

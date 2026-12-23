@@ -1,0 +1,21 @@
+$ ssh hop show by-hand  # carol
+by-hand
+
+状态      离线，今天 14:40 起
+分组      现场
+登录用户  deploy
+
+可能是关机、断网，或者重启过。一直没恢复，就告诉管理员。
+
+$ ssh hop show by-hand --json  # carol
+{
+  "machine": {
+    "name": "by-hand",
+    "status": "offline",
+    "since": "2026-12-22T06:40:00Z",
+    "group": "现场",
+    "mode": "dial",
+    "user": "deploy",
+    "sessions": []
+  }
+}

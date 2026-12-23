@@ -35,6 +35,7 @@ const publicURL = "https://hop.example.com" // what the pages say, not where the
 func main() {
 	listen := flag.String("listen", "127.0.0.1:7398", "where to serve the pages")
 	alertsFail := flag.Bool("alerts-fail", false, "alerts do not arrive")
+	withoutRoot := flag.Bool("without-root", false, "deploy has set up vendor-b and ctrl-1, without root. Nothing starts ctrl-1 after a restart")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -43,7 +44,7 @@ func main() {
 	dir := must(os.MkdirTemp("", "hop-demo"))
 	defer os.RemoveAll(dir)
 	st := must(store.Create(filepath.Join(dir, "hop.db")))
-	pages := newDemo(ctx, st, time.Now(), *alertsFail)
+	pages := newDemo(ctx, st, time.Now(), *alertsFail, *withoutRoot)
 	go func() { check(http.ListenAndServe(*listen, pages)) }()
 	fmt.Printf("http://%s/demo/login\n", *listen)
 	<-ctx.Done()
@@ -68,9 +69,9 @@ func afternoon(now time.Time) *time.Location {
 }
 
 // newDemo fills an empty database and serves the pages.
-func newDemo(ctx context.Context, st *store.Store, now time.Time, alertsFail bool) http.Handler {
+func newDemo(ctx context.Context, st *store.Store, now time.Time, alertsFail, withoutRoot bool) http.Handler {
 	live := newLive(st)
-	seed(ctx, st, live, now)
+	seed(ctx, st, live, now, withoutRoot)
 	o := ops.New(st, live, publicURL)
 	o.UseAlerts(alerts{fail: alertsFail, now: now})
 

@@ -1,0 +1,259 @@
+$ ssh hop show by-hand
+by-hand
+
+状态      可以登录，今天 10:00 起
+登录命令  ssh deploy@by-hand.hop
+上次检查  今天 10:00
+分组      现场
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-03
+来源地址  203.0.113.3
+开机自启  没有，重启后要有人在机器上启动一次
+接入时间  今天 10:00
+
+最近的记录
+今天 10:00  alice 生成了接入命令
+今天 10:00  机器用 deploy 执行了接入命令，等你确认
+今天 10:00  alice 核对通过，允许接入
+今天 10:00  连上 hop，来自 203.0.113.3
+
+$ ssh hop show by-service
+by-service
+
+状态      离线，今天 14:40 起
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-01
+来源地址  203.0.113.1
+接入时间  2026-12-20 10:00
+
+可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。
+机器开着却一直离线，请对方在机器上用 deploy 执行这条命令，它会说明问题在哪里：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+最近的记录
+2026-12-20 10:00  alice 生成了接入命令
+2026-12-20 10:00  机器用 deploy 执行了接入命令，等你确认
+2026-12-20 10:00  alice 核对通过，允许接入
+2026-12-20 10:00  连上 hop，来自 203.0.113.1
+今天 14:40        断开，机器没有回应
+
+$ ssh hop show by-cron
+by-cron
+
+状态      离线，今天 14:40 起
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-02
+来源地址  203.0.113.2
+接入时间  2026-12-20 10:00
+
+可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。
+机器开着却一直离线，请对方在机器上用 deploy 执行这条命令，它会说明问题在哪里：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+最近的记录
+2026-12-20 10:00  alice 生成了接入命令
+2026-12-20 10:00  机器用 deploy 执行了接入命令，等你确认
+2026-12-20 10:00  alice 核对通过，允许接入
+2026-12-20 10:00  连上 hop，来自 203.0.113.2
+今天 14:40        断开，机器没有回应
+
+$ ssh hop show by-hand
+by-hand
+
+状态      离线，今天 14:40 起
+分组      现场
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-03
+来源地址  203.0.113.3
+开机自启  没有，重启后要有人在机器上启动一次
+接入时间  2026-12-20 10:00
+
+可能是关机、断网，或者机器访问不了 hop。
+这台机器设不了开机自启。它重启过的话，请能操作它的人启动一次，不用重新接入。在机器上用 deploy 执行：
+  ~/.config/hop/dial
+没有重启过，或者启动了还是离线，用下面的命令查原因。在机器上用 deploy 执行：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+最近的记录
+2026-12-20 10:00  alice 生成了接入命令
+2026-12-20 10:00  机器用 deploy 执行了接入命令，等你确认
+2026-12-20 10:00  alice 核对通过，允许接入
+2026-12-20 10:00  连上 hop，来自 203.0.113.3
+今天 14:40        断开，机器没有回应
+
+$ ssh hop show no-systemd
+no-systemd
+
+状态      离线，今天 14:40 起
+谁能登录  alice（管理员）
+登录用户  root
+系统      Debian 12，x86_64
+主机名    edge-node-04
+来源地址  203.0.113.4
+开机自启  没有，重启后要有人在机器上启动一次
+接入时间  2026-12-20 10:00
+
+可能是关机、断网，或者机器访问不了 hop。
+这台机器设不了开机自启。它重启过的话，请能操作它的人启动一次，不用重新接入。在机器上用 root 执行：
+  ~/.config/hop/dial
+没有重启过，或者启动了还是离线，用下面的命令查原因。在机器上用 root 执行：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+最近的记录
+2026-12-20 10:00  alice 生成了接入命令
+2026-12-20 10:00  机器执行了接入命令，等你确认
+2026-12-20 10:00  alice 核对通过，允许接入
+2026-12-20 10:00  连上 hop，来自 203.0.113.4
+今天 14:40        断开，机器没有回应
+
+$ ssh hop show by-root
+by-root
+
+状态      离线，今天 14:40 起
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-05
+来源地址  203.0.113.5
+接入时间  2026-12-20 10:00
+
+可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。
+机器开着却一直离线，请对方在机器上执行这条命令，它会说明问题在哪里：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+最近的记录
+2026-12-20 10:00  alice 生成了接入命令
+2026-12-20 10:00  机器执行了接入命令，等你确认
+2026-12-20 10:00  alice 核对通过，允许接入
+2026-12-20 10:00  连上 hop，来自 203.0.113.5
+今天 14:40        断开，机器没有回应
+
+$ ssh hop show waiting
+waiting
+
+状态      等你确认，今天 14:51 登记
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-06
+来源地址  203.0.113.6
+接入时间  今天 14:51
+
+这台机器是用 deploy 接入的，放行后以 deploy 登录，不能以 root 登录。
+请对方把机器屏幕上的核对码发给你，然后执行：
+  ssh hop confirm waiting 核对码
+不是要接入的机器就拒绝它：
+  ssh hop refuse waiting
+系统和主机名是机器自己报的，只能参考，以核对码为准。
+
+最近的记录
+今天 14:51  alice 生成了接入命令
+今天 14:51  机器用 deploy 执行了接入命令，等你确认
+
+$ ssh hop show waiting-root
+waiting-root
+
+状态      等你确认，今天 14:51 登记
+谁能登录  alice（管理员）
+登录用户  root
+系统      Debian 12，x86_64
+主机名    edge-node-07
+来源地址  203.0.113.7
+接入时间  今天 14:51
+
+请对方把机器屏幕上的核对码发给你，然后执行：
+  ssh hop confirm waiting-root 核对码
+不是要接入的机器就拒绝它：
+  ssh hop refuse waiting-root
+系统和主机名是机器自己报的，只能参考，以核对码为准。
+
+最近的记录
+今天 14:51  alice 生成了接入命令
+今天 14:51  机器执行了接入命令，等你确认
+
+$ ssh hop show waiting-system
+waiting-system
+
+状态      等你确认，今天 14:51 登记
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-08
+来源地址  203.0.113.8
+接入时间  今天 14:51
+
+请对方把机器屏幕上的核对码发给你，然后执行：
+  ssh hop confirm waiting-system 核对码
+不是要接入的机器就拒绝它：
+  ssh hop refuse waiting-system
+系统和主机名是机器自己报的，只能参考，以核对码为准。
+
+最近的记录
+今天 14:51  alice 生成了接入命令
+今天 14:51  机器执行了接入命令，等你确认
+
+$ ssh hop show never
+never
+
+状态      已放行，等它连上来，今天 14:51 放行
+谁能登录  alice（管理员）
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-09
+来源地址  203.0.113.9
+接入时间  今天 14:51
+
+通常 10 秒内会连上。超过 1 分钟还没连上，请对方在机器上用 deploy 执行这条命令，它会说明问题在哪里：
+  curl -fsSL https://hop.example.com/install.sh | bash -s -- --check
+
+最近的记录
+今天 14:51  alice 生成了接入命令
+今天 14:51  机器用 deploy 执行了接入命令，等你确认
+今天 14:51  alice 核对通过，允许接入
+
+$ ssh hop show gone
+gone
+
+状态      已吊销，今天 14:51
+登录用户  deploy
+系统      Debian 12，x86_64
+主机名    edge-node-10
+来源地址  203.0.113.10
+接入时间  今天 14:51
+
+它的密钥已经永久作废。要重新接入：
+  ssh hop invite gone
+
+最近的记录
+今天 14:51  alice 生成了接入命令
+今天 14:51  机器用 deploy 执行了接入命令，等你确认
+今天 14:51  alice 核对通过，允许接入
+今天 14:51  alice 吊销了这台机器
+
+$ ssh hop log --since 1h
+今天 14:40  by-service      断开，机器没有回应
+今天 14:40  by-cron         断开，机器没有回应
+今天 14:40  by-hand         断开，机器没有回应
+今天 14:40  no-systemd      断开，机器没有回应
+今天 14:40  by-root         断开，机器没有回应
+今天 14:51  waiting         alice 生成了接入命令
+今天 14:51  waiting         机器用 deploy 执行了接入命令，等你确认
+今天 14:51  waiting-root    alice 生成了接入命令
+今天 14:51  waiting-root    机器执行了接入命令，等你确认
+今天 14:51  waiting-system  alice 生成了接入命令
+今天 14:51  waiting-system  机器执行了接入命令，等你确认
+今天 14:51  never           alice 生成了接入命令
+今天 14:51  never           机器用 deploy 执行了接入命令，等你确认
+今天 14:51  never           alice 核对通过，允许接入
+今天 14:51  gone            alice 生成了接入命令
+今天 14:51  gone            机器用 deploy 执行了接入命令，等你确认
+今天 14:51  gone            alice 核对通过，允许接入
+今天 14:51  gone            alice 吊销了这台机器

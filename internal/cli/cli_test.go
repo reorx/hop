@@ -114,6 +114,52 @@ func TestGoldenShow(t *testing.T) {
 	})
 }
 
+// Machines that were not set up as a system service by root, and next to them one
+// that was, for the same login user.
+func TestGoldenWithoutRoot(t *testing.T) {
+	inScene(t, func(s *scene) {
+		s.at("2026-12-20 10:00")
+		none, deploy := ops.InviteOptions{}, ops.InviteOptions{User: new("deploy")}
+		for name, m := range map[string]ops.Machine{
+			"by-service": s.activeOf("by-service", none, "deploy", store.StartupService),
+			"by-cron":    s.activeOf("by-cron", deploy, "deploy", store.StartupCron),
+			"by-hand":    s.activeOf("by-hand", settingsOf("现场", "", ""), "deploy", store.StartupManual),
+			"no-systemd": s.activeOf("no-systemd", none, "root", store.StartupManual),
+			"by-root":    s.active("by-root", deploy),
+		} {
+			if m.Name != name {
+				t.Fatalf("%s is %+v", name, m)
+			}
+			s.connect(m, hub.StateOnline, &hub.Check{OK: true, HostKeyOK: true, At: time.Now()})
+		}
+		s.say("show by-hand")
+		s.at("2026-12-22 14:40")
+		for _, name := range []string{"by-service", "by-cron", "by-hand", "no-systemd", "by-root"} {
+			s.disconnect(must(s.ops.Machine(s.ctx, s.alice, name)), store.ReasonTimeout)
+		}
+		s.at("2026-12-22 14:51")
+		s.pendingOf("waiting", none, "deploy", store.StartupService)
+		s.pendingOf("waiting-root", none, "root", store.StartupCron)
+		s.pending("waiting-system", deploy)
+		s.activeOf("never", none, "deploy", store.StartupCron)
+		s.activeOf("gone", none, "deploy", store.StartupManual)
+		must(s.ops.Revoke(s.ctx, s.alice, "gone"))
+		s.at(present)
+		for _, name := range []string{"by-service", "by-cron", "by-hand", "no-systemd", "by-root", "waiting", "waiting-root", "waiting-system", "never", "gone"} {
+			s.say("show " + name)
+		}
+		s.say("log --since 1h")
+		s.golden("without-root")
+		s.say("show by-hand --json")
+		s.say("show waiting --json")
+		s.golden("without-root-json")
+		must(s.ops.AddPerson(s.ctx, s.alice, "carol", []byte(keyLine(102, "")), ops.AccessEdit{AddGroups: []string{"现场"}}))
+		s.sayAs("carol", "show by-hand")
+		s.sayAs("carol", "show by-hand --json")
+		s.golden("without-root-member")
+	})
+}
+
 func TestGoldenInviteToConfirm(t *testing.T) {
 	inScene(t, func(s *scene) {
 		s.at(present)

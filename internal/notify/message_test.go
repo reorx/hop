@@ -76,6 +76,9 @@ func samples() []sample {
 	}
 
 	add("离线满 10 分钟", store.AlertOffline, of(machine("vendor-a", ops.StateOffline), "2026-12-22 14:50", none))
+	byHand := machine("ctrl-1", ops.StateOffline)
+	byHand.LoginUser, byHand.Startup = "deploy", store.StartupManual
+	add("设不了开机自启的机器离线", store.AlertOffline, of(byHand, "2026-12-22 14:50", none))
 	add("昨晚关机，设成 12 小时才通知的", store.AlertOffline, of(machine("vendor-a", ops.StateOffline), "2026-12-21 22:10", none))
 	add("直连的机器离线", store.AlertOffline, of(direct("web-1", ops.StateOffline), "2026-12-22 14:50", none))
 	add("登录服务没响应", store.AlertOffline, of(machine("ctrl-0", ops.StateUnresponsive), "2026-12-22 14:50", none))
@@ -147,6 +150,25 @@ func TestGoldenMessages(t *testing.T) {
 	}
 	if want := string(must(os.ReadFile(path))); got.String() != want {
 		t.Errorf("%s differs. If that is right, run the tests with -update.\ngot:\n%s\nwant:\n%s", path, got.String(), want)
+	}
+}
+
+// How a machine starts only matters if nothing starts it.
+func TestOnlyMachinesStartedByHandReadDifferently(t *testing.T) {
+	now := time.Now()
+	n := New(Config{PublicURL: "https://hop.example.com"}, nil, nil)
+	for _, state := range []struct {
+		ops.State
+		never, same bool
+	}{{ops.StateOffline, false, false}, {ops.StateOffline, true, true}, {ops.StateUnresponsive, false, true}} {
+		text := func(startup string) string {
+			m := ops.Machine{Machine: store.Machine{Name: "a", Mode: store.ModeDial, Startup: startup}, State: state.State, NeverConnected: state.never}
+			return n.compose(batch{store.AlertOffline, []item{{&alert{Alert: store.Alert{StartedAt: now, Detail: store.AlertDetail{Since: now}}}, m}}}, now).Text
+		}
+		usual := text("")
+		if text(store.StartupService) != usual || text(store.StartupCron) != usual || (text(store.StartupManual) == usual) != state.same {
+			t.Errorf("%+v: %q, %q, %q, %q", state, usual, text(store.StartupService), text(store.StartupCron), text(store.StartupManual))
+		}
 	}
 }
 

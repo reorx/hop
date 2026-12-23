@@ -129,7 +129,11 @@ func offline(i item, now time.Time) (title, body string) {
 	if m.Mode == store.ModeDirect {
 		return name + " 离线", begin + "hop 连不上它，可能是关机、断网，或者防火墙不让 hop 访问。\n" + later
 	}
-	return name + " 离线", begin + "可能是关机、断网，或者机器访问不了 hop。\n机器开着却一直离线，点开看怎么检查。" + later
+	what := "机器开着却一直离线，点开看怎么检查。"
+	if m.StartedByHand() {
+		what = "它设不了开机自启，重启过的话要有人在机器上启动一次，点开看怎么做。"
+	}
+	return name + " 离线", begin + text.MayBeOff + "\n" + what + later
 }
 
 // Situations in which nobody can log in to a machine, the way that they are listed.

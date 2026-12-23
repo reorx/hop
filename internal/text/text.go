@@ -120,6 +120,9 @@ func Event(e store.Event) string {
 	case store.EventInvited:
 		return who + "生成了接入命令"
 	case store.EventEnrolled:
+		if user := detail(e, "user"); user != "" && user != "root" { // it is not there if root has set up a system service
+			return "机器用 " + user + " 执行了接入命令，等你确认"
+		}
 		return "机器执行了接入命令，等你确认"
 	case store.EventCodeMismatch:
 		return who + "填的核对码对不上，没有放行"

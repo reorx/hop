@@ -252,6 +252,7 @@ legend{margin-bottom:8px;padding:0;font-weight:600;font-size:15px}
   .ev{grid-template-columns:minmax(0,1fr)}
   .filters label{flex:1 1 40%}
   .cmd:not(.big){flex-direction:column}
+  .cmd:not(.big) code{align-self:stretch}
   .cmd:not(.big) button{border-left:0;border-top:2px solid var(--bg)}
 }
 @media (prefers-reduced-motion:no-preference){.dot.conn{animation:turn 1.2s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}}

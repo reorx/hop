@@ -38,6 +38,7 @@ type login struct {
 type machine struct {
 	name, group, note string
 	user              string // root if empty
+	startup           string // of one that user has set up, without root
 	until             string // a date
 	alertAfter        time.Duration
 	address           string // of one that hop connects to
@@ -115,7 +116,11 @@ func (s *seeder) event(hours float64, kind string, person, machine int64, detail
 	check(s.store.AddEvent(s.ctx, store.NewEvent{At: s.at(hours), Kind: kind, PersonID: person, MachineID: machine, Detail: detail}))
 }
 
-func seed(ctx context.Context, st *store.Store, l *live, at time.Time) {
+// setUpWithoutRoot are the machines that deploy has set up if the demo is asked for
+// that, with how they start.
+var setUpWithoutRoot = map[string]string{"vendor-b": store.StartupService, "ctrl-1": store.StartupManual}
+
+func seed(ctx context.Context, st *store.Store, l *live, at time.Time, withoutRoot bool) {
 	s := &seeder{ctx: ctx, store: st, live: l, people: map[string]int64{},
 		week: time.Date(at.Year(), at.Month(), at.Day()-6, 0, 0, 0, 0, time.Local)}
 	started := map[string]any{"version": "0.1.0"}
@@ -125,6 +130,9 @@ func seed(ctx context.Context, st *store.Store, l *live, at time.Time) {
 	s.event(1.01, store.EventStarted, 0, 0, started)
 	s.event(157, store.EventWebLogin, s.people["alice"], 0, map[string]any{"ip": "198.51.100.7"})
 	for i, m := range machines(at) {
+		if startup := setUpWithoutRoot[m.name]; withoutRoot && startup != "" {
+			m.user, m.startup = "deploy", startup
+		}
 		if m.address != "" {
 			s.addDirect(byte(i), m)
 		} else {
@@ -220,8 +228,12 @@ func (s *seeder) addDialIn(i byte, m machine) {
 	if m.confirmed == 0 {
 		enrolled = 158.85
 	}
-	must(s.store.Enroll(s.ctx, store.Enrollment{CodeHash: in.CodeHash, Key: key(i + 1), HostKeys: []ssh.PublicKey{key(200 + i)},
-		Hostname: m.host, OS: m.os, Arch: m.arch, IP: m.ip}, s.at(enrolled)))
+	report := store.Enrollment{CodeHash: in.CodeHash, Key: key(i + 1), HostKeys: []ssh.PublicKey{key(200 + i)},
+		Hostname: m.host, OS: m.os, Arch: m.arch, IP: m.ip}
+	if m.startup != "" {
+		report.User, report.Startup = m.user, m.startup
+	}
+	must(s.store.Enroll(s.ctx, report, s.at(enrolled)))
 	if m.confirmed == 0 {
 		return
 	}

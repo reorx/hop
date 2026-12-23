@@ -3,6 +3,8 @@ $ ssh hop invite vendor-b --group 供应商 --until 2027-03-31 --note 机房 3 �
 
   curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
 
+对方没有 root 权限也能执行，屏幕上会问要不要改用自己的用户接入。
+
 执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
 
   ssh hop confirm vendor-b 核对码
@@ -15,7 +17,7 @@ $ ssh hop invite vendor-b --group 供应商 --until 2027-03-31 --note 机房 3 �
 接入后能登录的人：alice（管理员）。
 
 $ ssh hop invite vendor-b --user ubuntu --until never
-请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
+请对方在机器上用 ubuntu 执行这条命令，不需要 root 权限。24 小时内有效，只能用一次：
 
   curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
 
@@ -35,6 +37,8 @@ $ ssh hop invite vendor-c
 请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
 
   curl -fsSL https://hop.example.com/install.sh | bash -s -- 7F3K-92QD
+
+对方没有 root 权限也能执行，屏幕上会问要不要改用自己的用户接入。
 
 执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
 

@@ -13,6 +13,10 @@ func (o *Ops) ScriptCommand(arg string) string {
 	return "curl -fsSL " + o.publicURL + "/install.sh | bash -s -- " + arg
 }
 
+// StartCommand is what to run on a machine that is StartedByHand. The install script
+// has put the program there.
+const StartCommand = "~/.config/hop/dial"
+
 // HostKeysCommand is what people run on their own computer to get the public host
 // keys of a machine, over a connection that they trust already. address is host or
 // host:port.

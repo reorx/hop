@@ -32,16 +32,20 @@ func (c *CLI) invite(ctx context.Context, in call) (result, error) {
 		return result{}, err
 	}
 	m := invitation.Machine
+	begin, anybody := "请对方"+text.RunAs(m.LoginUser)+"这条命令，不需要 root 权限。", ""
+	if m.LoginUser == "root" {
+		begin, anybody = "请对方"+text.RunAs(m.LoginUser)+"这条命令，", text.AnybodyCan+"\n\n"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `请对方在机器上用 root 执行这条命令，24 小时内有效，只能用一次：
+	fmt.Fprintf(&b, `%s24 小时内有效，只能用一次：
 
   %s
 
-执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
+%s执行完，机器屏幕上会显示核对码。请对方把它发给你，然后执行：
 
   ssh hop confirm %s 核对码
 
-`, invitation.Command, m.Name)
+`, begin, invitation.Command, anybody, m.Name)
 	if invitation.Replaced {
 		fmt.Fprintf(&b, "之前给 %s 的接入命令已经作废。没写的选项沿用上次的。\n", m.Name)
 	}

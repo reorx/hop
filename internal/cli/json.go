@@ -60,6 +60,7 @@ type jsonSystem struct {
 	OS       string `json:"os,omitempty"`
 	Arch     string `json:"arch,omitempty"`
 	IP       string `json:"ip,omitempty"`
+	Startup  string `json:"startup,omitempty"` // service cron manual; missing if it is a system service
 }
 
 type jsonEvent struct {
@@ -115,7 +116,7 @@ func machineToJSON(m ops.Machine) jsonMachine {
 		j.Sessions = append(j.Sessions, jsonSession{l.Person, jsonTime(l.StartedAt)})
 	}
 	if m.EnrolledAt != nil && !m.Direct() { // members are not told, and a direct one has not told hop
-		j.System = &jsonSystem{m.Hostname, m.OS, m.Arch, m.IP}
+		j.System = &jsonSystem{m.Hostname, m.OS, m.Arch, m.IP, m.Startup}
 	}
 	if m.State == ops.StateInvited {
 		j.InviteExpiresAt = jsonTimePtr(m.InviteExpiresAt)

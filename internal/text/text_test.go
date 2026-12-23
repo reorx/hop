@@ -94,6 +94,9 @@ func TestEvent(t *testing.T) {
 	}{
 		{store.EventInvited, "alice", map[string]any{"user": "root"}, "alice 生成了接入命令"},
 		{store.EventEnrolled, "", map[string]any{"ip": "192.0.2.1"}, "机器执行了接入命令，等你确认"},
+		{store.EventEnrolled, "", map[string]any{"ip": "192.0.2.1", "user": "deploy", "startup": "service"}, "机器用 deploy 执行了接入命令，等你确认"},
+		{store.EventEnrolled, "", map[string]any{"ip": "192.0.2.1", "user": "deploy", "startup": "manual", "instead_of": "root"}, "机器用 deploy 执行了接入命令，等你确认"},
+		{store.EventEnrolled, "", map[string]any{"ip": "192.0.2.1", "user": "root", "startup": "cron"}, "机器执行了接入命令，等你确认"},
 		{store.EventCodeMismatch, "alice", nil, "alice 填的核对码对不上，没有放行"},
 		{store.EventConfirmed, "alice", nil, "alice 核对通过，允许接入"},
 		{store.EventRefused, "alice", nil, "alice 拒绝了这次接入"},

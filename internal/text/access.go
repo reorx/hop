@@ -205,6 +205,8 @@ func AdviceForMembers(m ops.Machine) string {
 		return "hop 连不上它，可能是关机或断网。恢复之后，登录时 hop 会马上重新连接。" + orAsk
 	case m.State == ops.StateOffline && m.NeverConnected:
 		return "它刚接入，通常 10 秒内会连上。一直没连上，就告诉管理员。"
+	case m.State == ops.StateOffline && m.StartedByHand():
+		return "可能是关机、断网，或者重启过。" + orAsk
 	case m.State == ops.StateOffline:
 		return "可能是关机或断网，恢复后会自动连上。" + orAsk
 	}

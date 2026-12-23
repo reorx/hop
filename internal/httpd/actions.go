@@ -210,17 +210,24 @@ func (s *site) inviteAgain(w http.ResponseWriter, r *http.Request, who ops.WebSe
 }
 
 func fresh(in ops.Invitation) func(*detail) {
-	return func(d *detail) { d.Fresh = &freshCommand{Command: in.Command, Letter: letter(in.Command)} }
+	return func(d *detail) {
+		d.Fresh = &freshCommand{Command: in.Command, Letter: letter(in.Command, in.Machine.LoginUser)}
+	}
 }
 
-// letter is what to send to whoever is at the machine.
-func letter(command string) string {
-	return fmt.Sprintf(`请在要接入的机器上，用 root 执行下面这条命令：
+// letter is what to send to whoever is at the machine, which others will log in to as
+// user.
+func letter(command, user string) string {
+	begin, end := "请用 "+user+" 登录要接入的机器，执行下面这条命令，不需要 root 权限：", ""
+	if user == "root" {
+		begin, end = "请在要接入的机器上，用 root 执行下面这条命令：", "\n没有 root 权限的话，用你自己的用户执行也行，按屏幕上的提示选。"
+	}
+	return fmt.Sprintf(`%s
 
 %s
 
 执行完，屏幕上会显示一个 16 位的核对码，请把它发给我。
-这条命令 24 小时内有效，只能用一次。`, command)
+这条命令 24 小时内有效，只能用一次。%s`, begin, command, end)
 }
 
 func (s *site) confirm(w http.ResponseWriter, r *http.Request, who ops.WebSession, m ops.Machine) error {

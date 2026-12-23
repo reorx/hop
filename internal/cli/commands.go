@@ -62,7 +62,7 @@ var flagHelp = map[string]string{
 	"qr":    "--qr             连同二维码一起输出，用手机扫",
 	"group": "--group 组       分组，不能有空格。写 - 是没有分组",
 	"until": "--until 日期     到期日，例如 2027-03-31，当天结束时自动吊销。写 never 是一直有效",
-	"user":  "--user 用户      登录这台机器用哪个用户，默认 root。机器禁止 root 登录时用",
+	"user":  "--user 用户      登录这台机器用哪个用户，默认 root。没有 root 权限，或者机器禁止 root 登录时用",
 	"note":  "--note 备注      要放在最后，后面的内容全部算备注",
 	"since": "--since 时间     从什么时候起：30m、12h、7d 是多久以前，也可以写日期。默认 7d",
 
@@ -112,7 +112,7 @@ func init() { // not an initializer, because the help refers back to sections
 		}},
 		{sectionMachine, []*command{
 			{name: "invite", params: []string{"名字"}, flags: []string{"group", "until", "user", "note"}, usage: "名字 [--group 组] [--until 日期] [--user 用户] [--note 备注]", summary: "生成接入命令", run: (*CLI).invite,
-				about: "生成一条接入命令，24 小时内有效，只能用一次。对方在机器上用 root 执行后，把屏幕上的核对码发给你。\n名字以后用来登录，只能用字母、数字和连字符，接入后不能改。\n对还没执行接入命令的机器再次使用，会换一条新命令，旧的作废，没写的选项沿用上次的。"},
+				about: "生成一条接入命令，24 小时内有效，只能用一次。对方在机器上执行后，把屏幕上的核对码发给你。\n名字以后用来登录，只能用字母、数字和连字符，接入后不能改。\n对还没执行接入命令的机器再次使用，会换一条新命令，旧的作废，没写的选项沿用上次的。"},
 			{name: "add", params: []string{"名字", "地址"}, flags: []string{"group", "until", "user", "note"}, usage: "名字 地址 [--group 组] [--until 日期] [--user 用户] [--note 备注] < 主机公钥", summary: "加入 hop 能直接访问到的机器", run: (*CLI).add,
 				about: "加入一台 hop 能直接访问到的机器，不用在机器上执行接入命令。在你自己的电脑上执行，前半段取来机器的主机公钥，hop 连一次，比对一致才加入：\n  " +
 					ops.AddCommand("web-1", "root", "web-1.example.com") + "\n以前登录过这台机器的，前半段也可以换成本机记住的那一份：\n  ssh-keygen -F web-1.example.com | ssh hop add web-1 web-1.example.com\n端口不是 22 时，地址写成 web-1.example.com:2222。"},

@@ -57,7 +57,7 @@ ssh hop ls --json | jq -r '.machines[] | select(.status != "online") | .name'
 | `expires_at` | 到这一刻自动吊销。没有就是一直有效 |
 | `sshd` | 最近一次检查登录服务的结果。`host_key_ok` 是 `false`、同时 `ok` 是 `true`，说明主机密钥变了；`refused` 是机器暂时拒绝登录时的原话；`unreachable` 是 `true` 说明 hop 没连上它 |
 | `sessions` | 正在进行的登录 |
-| `system` | 接入时机器自己报的，只有 `dial` 的有 |
+| `system` | 接入时机器自己报的，只有 `dial` 的有。`startup` 是机器重启后靠什么连回来：`service` 是用户服务，`cron` 是定时任务，`manual` 是要有人在机器上启动一次。用 root 装成系统服务的，没有 `startup` |
 | `alert_after` | 登录不了多久才通知，如 `12h`、`90m`、`never`。没有就是用默认的 |
 | `invite_expires_at` | 接入命令什么时候过期，只有 `invited` 的有 |
 
@@ -132,7 +132,7 @@ ssh hop ls --json | jq -r '.machines[] | select(.status != "online") | .name'
 | kind | 什么事 | detail |
 |---|---|---|
 | `invited` | 生成了接入命令 | `user`，设了的话有 `group`、`expires_at` |
-| `enrolled` | 机器执行了接入命令，等管理员确认 | `ip`、`hostname`、`os`、`arch` |
+| `enrolled` | 机器执行了接入命令，等管理员确认 | `ip`、`hostname`、`os`、`arch`。不是用 root 装成系统服务的，还有 `user`（用哪个用户接入的）和 `startup`；登录用户因此从 root 改成了这个用户的，还有 `instead_of`，值是 `root` |
 | `code_mismatch` | 填的核对码对不上，没有放行 | |
 | `confirmed` | 核对通过，允许接入 | |
 | `refused` | 拒绝了这次接入 | |

@@ -196,6 +196,21 @@ func (s *scene) pending(name string, o ops.InviteOptions) (check string) {
 	})).CheckCode
 }
 
+// pendingOf is a machine that user has set up without root, or without systemd.
+func (s *scene) pendingOf(name string, o ops.InviteOptions, user, startup string) (check string) {
+	s.t.Helper()
+	s.next++
+	return must(s.ops.Enroll(s.ctx, ops.EnrollRequest{
+		Code: s.invite(name, o), Key: testKey(s.next), RemoteIP: fmt.Sprintf("203.0.113.%d", s.next), Hostname: fmt.Sprintf("edge-node-%02d", s.next),
+		OS: "Debian 12", Arch: "x86_64", HostKeys: []string{keyLine(200+s.next, "")}, User: user, Startup: startup, InsteadOf: "root",
+	})).CheckCode
+}
+
+func (s *scene) activeOf(name string, o ops.InviteOptions, user, startup string) ops.Machine {
+	s.t.Helper()
+	return must(s.ops.Confirm(s.ctx, s.alice, name, s.pendingOf(name, o, user, startup))).Machine
+}
+
 func (s *scene) active(name string, o ops.InviteOptions) ops.Machine {
 	s.t.Helper()
 	return must(s.ops.Confirm(s.ctx, s.alice, name, s.pending(name, o))).Machine

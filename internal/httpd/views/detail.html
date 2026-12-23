@@ -14,14 +14,15 @@
 {{define "cancel"}}<a class="btn" href="{{.To}}" data-soft>取消</a>{{end}}
 
 {{define "invited"}}
-{{- if .Fresh}}<div data-part="invited" data-keep><section><h3>把这条命令发给对方</h3>{{template "command" (run "在机器上用 root 执行" .Fresh.Command)}}<div class="acts"><button type="button" data-copy="{{.Fresh.Letter}}">连同说明一起复制</button></div>
-<p>24 小时内有效，只能用一次。<b>命令只显示这一次</b>，离开这个页面后要重新生成。</p></section>
+{{- if .Fresh}}<div data-part="invited" data-keep><section><h3>把这条命令发给对方</h3>{{template "command" (run .InviteAs .Fresh.Command)}}<div class="acts"><button type="button" data-copy="{{.Fresh.Letter}}">连同说明一起复制</button></div>
+{{if .ForRoot}}<p>{{.AnybodyCan}}</p>
+{{end}}<p>24 小时内有效，只能用一次。<b>命令只显示这一次</b>，离开这个页面后要重新生成。</p></section>
 <section><h3>接下来</h3><ol><li>对方执行后，机器上会显示一个核对码。</li><li>这个页面会自动变成核对页面，把对方发来的核对码填进去。</li><li>对上了，机器约 10 秒后自动连上。</li></ol></section></div>
 {{- else}}<div data-part="invited"><section><p>{{if .Expired}}24 小时内没有机器执行这条命令，它已经失效。重新生成一条发给对方。{{else}}命令已经生成过，还没有机器执行。命令只在生成时显示一次，找不到了可以重新生成，旧的那条会作废。{{end}}</p>{{template "error" .Errors.invite}}
 <form class="acts" method="post" action="{{.Do "invite"}}">{{template "id" .}}<button{{if .Expired}} class="pri"{{end}}>重新生成接入命令</button></form></section></div>
 {{- end}}{{end}}
 
-{{define "pending"}}<div data-part="pending"><section><h3>填对方发来的核对码</h3><p>执行命令的那台机器，屏幕上会显示 16 位核对码。由 hop 比对，对上了才放行。</p>
+{{define "pending"}}<div data-part="pending"><section><h3>填对方发来的核对码</h3><p>执行命令的那台机器，屏幕上会显示 16 位核对码。由 hop 比对，对上了才放行。</p>{{with .OnlyAs}}<p>{{.Before}}<b>{{.Stress}}</b>{{.After}}</p>{{end}}
 <form method="post" action="{{.Do "confirm"}}" novalidate>{{template "id" .}}<input class="code" id="code" name="code" aria-label="对方发来的核对码" value="{{.Typed}}" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"{{if .Errors.code}} aria-invalid="true"{{end}}>{{template "error" .Errors.code}}{{template "error" .Errors.confirm}}
 <div class="acts"><button class="pri">核对并允许接入</button>{{if ne .Ask "refuse"}}<a class="btn warn" href="{{.To "ask" "refuse"}}" data-soft>不是要接入的机器</a>{{end}}</div></form>
 {{- if eq .Ask "refuse"}}<div class="alert" data-asking tabindex="-1"><b>拒绝这台机器？</b><p>它的密钥会永久作废。要接入正确的机器，重新生成一条命令。</p>{{with .GrantsGo}}<p>{{.}}</p>{{end}}{{template "error" .Errors.refuse}}<form class="acts" method="post" action="{{.Do "refuse"}}">{{template "id" .}}<button class="warn pri">拒绝</button>{{template "cancel" .}}</form></div>{{end}}
@@ -39,7 +40,8 @@
 {{- else}}<p>机器和 hop 之间的连接正常，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行。</p>{{end}}
 {{- else if eq .Status.Dot "off"}}
 {{- if .Machine.NeverConnected}}<p>通常 10 秒内会连上，页面会自动更新。超过 1 分钟还没连上，用下面的命令查原因：</p>
-{{- else}}<p>可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。机器开着却一直离线，用下面的命令查原因：</p>{{end}}{{template "command" (run "在机器上用 root 执行" .Diagnose)}}
+{{- else if .Machine.StartedByHand}}<p>{{.MayBeOff}}</p><p>{{with .StartAgain}}{{.Before}}<b>{{.Stress}}</b>{{.After}}{{end}}：</p>{{template "command" (run .CheckAs .StartCommand)}}<p>{{.StillOffline}}：</p>
+{{- else}}<p>{{.MayBeOff}}恢复之后会自己连上，不用重新接入。机器开着却一直离线，用下面的命令查原因：</p>{{end}}{{template "command" (run .CheckAs .Diagnose)}}
 {{- end}}</div>
 {{template "checked" .}}
 <div data-part="week">{{if .Week}}<section><h3>最近 7 天</h3><div class="week">{{range .Week}}<span>{{.Day}}</span>{{.Strip}}{{end}}
@@ -64,7 +66,7 @@
 
 {{define "about"}}<div data-part="about"><section><div class="who"><h3>资料</h3>{{if not .Member}}<a class="btn small" href="{{.To "edit" "1"}}" data-soft>修改</a>{{end}}</div><dl>
 <dt>分组</dt><dd>{{or .Machine.Group "没有分组"}}</dd>{{with .Machine.Note}}<dt>备注</dt><dd>{{.}}</dd>{{end}}<dt>到期</dt><dd>{{with .ExpiresOn}}{{.}} 结束时{{if $.Member}}停用{{else}}自动吊销{{end}}{{else}}一直有效{{end}}</dd>
-<dt>登录用户</dt><dd>{{.Machine.LoginUser}}</dd>{{with .Address}}<dt>地址</dt><dd>{{.}}</dd>{{end}}{{with .System}}<dt>系统</dt><dd>{{.}}</dd>{{end}}{{with .Machine.Hostname}}<dt>主机名</dt><dd>{{.}}</dd>{{end}}{{with .Machine.IP}}<dt>来源地址</dt><dd>{{.}}</dd>{{end}}{{with .EnrolledOn}}<dt>{{$.Joined}}时间</dt><dd>{{.}}</dd>{{end}}{{with .Alert}}<dt>通知</dt><dd>{{.}}</dd>{{end}}</dl></section></div>{{end}}
+<dt>登录用户</dt><dd>{{.Machine.LoginUser}}</dd>{{with .Address}}<dt>地址</dt><dd>{{.}}</dd>{{end}}{{with .System}}<dt>系统</dt><dd>{{.}}</dd>{{end}}{{with .Machine.Hostname}}<dt>主机名</dt><dd>{{.}}</dd>{{end}}{{with .Machine.IP}}<dt>来源地址</dt><dd>{{.}}</dd>{{end}}{{with .Autostart}}<dt>开机自启</dt><dd>{{.}}</dd>{{end}}{{with .EnrolledOn}}<dt>{{$.Joined}}时间</dt><dd>{{.}}</dd>{{end}}{{with .Alert}}<dt>通知</dt><dd>{{.}}</dd>{{end}}</dl></section></div>{{end}}
 
 {{define "recent"}}<div data-part="recent">{{if .Recent}}<section><div class="who"><h3>最近的记录</h3><a class="dim" href="{{.Log}}">这台机器的全部记录</a></div><ul class="plain">{{range .Recent}}<li class="ev"><time>{{.Time}}</time><span>{{.Text}}</span></li>{{end}}</ul></section>{{end}}</div>{{end}}
 

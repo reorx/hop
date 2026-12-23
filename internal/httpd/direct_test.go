@@ -30,7 +30,7 @@ func TestAddingAMachineOnTheWeb(t *testing.T) {
 		must(h.ops.AddPerson(h.ctx, h.alice, "carol", []byte(keyLine(102, "")), ops.AccessEdit{AddGroups: []string{"现场"}}))
 
 		usual, direct := h.page(b, "/new"), h.page(b, "/new?how=direct")
-		wantText(t, "the usual form", usual.part("side").text(), "hop 能直接连到这台机器吗？", "不能，或者不确定", "机器要能访问外网，系统是带 systemd 的 Linux。", "生成接入命令", "!主机公钥", "!连接并加入")
+		wantText(t, "the usual form", usual.part("side").text(), "hop 能直接连到这台机器吗？", "不能，或者不确定", "机器要能访问外网，系统是 Linux。", "生成接入命令", "!主机公钥", "!连接并加入")
 		wantText(t, "the form for an address", direct.part("side").text(), "hop 能直接连到这台机器吗？", "域名或 IP。端口不是 22 时写在后面", "hop 用它确认连到的就是这台机器", "连接并加入",
 			"ssh root@地址 'cat /etc/ssh/ssh_host_*_key.pub'", "!生成接入命令", "!systemd")
 		for how, page := range map[string]node{"dial": usual, "direct": direct} {

@@ -516,6 +516,32 @@ func (d *detail) TriesAgain() bool {
 
 func (d *detail) StillReachable() string { return text.StillReachable }
 
+// ForRoot tells whether the invite command is for root to run.
+func (d *detail) ForRoot() bool { return d.Machine.LoginUser == "root" }
+
+// InviteAs says who runs the invite command, and CheckAs who runs the others.
+func (d *detail) InviteAs() string {
+	if d.ForRoot() {
+		return text.RunAs(d.Machine.LoginUser)
+	}
+	return text.RunAs(d.Machine.LoginUser) + "，不需要 root 权限"
+}
+func (d *detail) CheckAs() string { return text.RunAs(d.Machine.ScriptUser()) }
+
+func (d *detail) AnybodyCan() string        { return text.AnybodyCan }
+func (d *detail) OnlyAs() *text.Stressed    { return text.OnlyAs(d.Machine) }
+func (d *detail) MayBeOff() string          { return text.MayBeOff }
+func (d *detail) StartAgain() text.Stressed { return text.StartAgain }
+func (d *detail) StartCommand() string      { return ops.StartCommand }
+func (d *detail) StillOffline() string      { return text.StillOffline }
+
+func (d *detail) Autostart() string {
+	if d.Member { // they cannot do anything about it
+		return ""
+	}
+	return text.Autostart(d.Machine)
+}
+
 // NextCheck is only known for a machine that hop connects to.
 func (d *detail) NextCheck() string {
 	if !d.Machine.Direct() || d.Member {

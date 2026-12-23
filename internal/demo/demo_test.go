@@ -22,7 +22,7 @@ import (
 var shown = map[string][]string{
 	"alice": {"/", "/m/vendor-a", "/m/vendor-b", "/m/vendor-c", "/m/ctrl-1", "/m/cloud-1", "/m/cloud-2", "/m/cloud-1?edit=1", "/m/db-1?ask=revoke",
 		"/new", "/new?how=direct", "/people", "/people/new", "/people/access?name=王工", "/log"},
-	"王工": {"/", "/m/relay-1"},
+	"王工": {"/", "/m/relay-1", "/m/ctrl-1"},
 }
 
 // visit logs in and returns what the pages say.
@@ -64,20 +64,36 @@ func visit(t *testing.T, pages http.Handler, name string) map[string]string {
 	return out
 }
 
-// all are the pages for everybody, of a demo that starts now.
-func all(t *testing.T, alertsFail bool) map[string]string {
+// all are the pages for everybody, of a demo that starts now. unusual turns on all
+// that the demo only shows when it is asked for.
+func all(t *testing.T, unusual bool) map[string]string {
 	t.Helper()
 	before := time.Local
 	time.Local = afternoon(time.Now())
 	defer func() { time.Local = before }()
 	st := must(store.Create(filepath.Join(t.TempDir(), "hop.db")))
 	t.Cleanup(func() { check(st.Close()) })
-	pages := newDemo(context.Background(), st, time.Now(), alertsFail)
+	pages := newDemo(context.Background(), st, time.Now(), unusual, unusual)
 	out := visit(t, pages, "alice")
 	for address, body := range visit(t, pages, "王工") {
 		out[address] = body
 	}
 	return out
+}
+
+func TestWithoutRoot(t *testing.T) {
+	const byHand, start = "设不了开机自启", "~/.config/hop/dial"
+	for _, asked := range []bool{false, true} {
+		pages := all(t, asked)
+		for address, want := range map[string]string{"alice /m/vendor-b": "这台机器是用 deploy 接入的", "alice /m/ctrl-1": start, "王工 /m/ctrl-1": "或者重启过"} {
+			if strings.Contains(pages[address], want) != asked {
+				t.Errorf("%s says %q: %v", address, want, !asked)
+			}
+		}
+		if strings.Contains(pages["王工 /m/ctrl-1"], start) || strings.Contains(pages["王工 /m/ctrl-1"], byHand) {
+			t.Error("a member sees how to start a machine")
+		}
+	}
 }
 
 var (

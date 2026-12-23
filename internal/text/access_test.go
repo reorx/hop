@@ -64,6 +64,7 @@ func TestAdviceForMembers(t *testing.T) {
 		{Machine: direct, State: ops.StateUnresponsive, Check: &hub.Check{}},
 		{Machine: direct, State: ops.StateOnline, Check: &hub.Check{Unreachable: true}},
 		{State: ops.StateOffline}, {State: ops.StateOffline, NeverConnected: true},
+		{Machine: store.Machine{LoginUser: "deploy", Startup: store.StartupManual}, State: ops.StateOffline},
 		{State: ops.StateUnresponsive}, {State: ops.StateUnresponsive, Check: &hub.Check{Refused: "Not allowed at this time"}},
 		{State: ops.StateOnline, Check: &hub.Check{OK: true}},
 	} {

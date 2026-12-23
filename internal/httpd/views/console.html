@@ -3,7 +3,7 @@
 {{- if .Form}}<div class="page narrow">{{template "new" .Form}}</div>
 {{- else if .Nothing}}<div class="page"><h1>{{.Nothing.Title}}</h1><p>{{.Nothing.About}}</p></div>
 {{- else}}<div class="page"><h1>还没有机器</h1><p>接入第一台只要三步：</p>
-<ol><li>给它起个名字，生成一条接入命令。</li><li>请能操作那台机器的人用 root 执行，再把屏幕上的核对码发给你。</li><li>把核对码填进来。对上之后，就能用 <code>ssh 名字.hop</code> 登录。</li></ol>
+<ol><li>给它起个名字，生成一条接入命令。</li><li>请能操作那台机器的人执行，再把屏幕上的核对码发给你。</li><li>把核对码填进来。对上之后，就能用 <code>ssh 名字.hop</code> 登录。</li></ol>
 <p>hop 能直接连到的机器，填地址就能加入，不用在机器上执行命令。</p><div class="acts"><a class="btn pri" href="/new">接入第一台机器</a></div></div>
 {{- end}}
 {{- else}}<div class="two{{if .Open}} open{{end}}">{{template "list" .List}}

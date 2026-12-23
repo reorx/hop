@@ -59,7 +59,7 @@ func noMachines(revoked int) string {
 	}
 	return begin + `
 1. 给它起个名字，以后用来登录，例如 vendor-a。执行 ssh hop invite vendor-a，得到一条接入命令。
-2. 请能操作那台机器的人用 root 执行它，再把屏幕上的核对码发给你。
+2. 请能操作那台机器的人执行，再把屏幕上的核对码发给你。
 3. 执行 ssh hop confirm vendor-a 核对码。约 10 秒后就能登录：ssh vendor-a.hop
 
 hop 能直接访问到的机器更简单，不用在机器上执行命令。查看用法：ssh hop help add
@@ -118,7 +118,7 @@ func (c *CLI) show(ctx context.Context, in call) (result, error) {
 	}
 	now := time.Now()
 	if in.member {
-		t := m.Name + "\n\n" + text.Table(c.details(m, nil, now), nil) + paragraph(text.AdviceForMembers(m))
+		t := m.Name + "\n\n" + text.Table(c.details(m, nil, now, true), nil) + paragraph(text.AdviceForMembers(m))
 		return result{text: t, json: jsonShow{Machine: machineToJSON(m)}}, nil
 	}
 	access, err := c.ops.WhoMayLogin(ctx, in.PersonID, m.ID)
@@ -130,7 +130,7 @@ func (c *CLI) show(ctx context.Context, in call) (result, error) {
 		return result{}, err
 	}
 	slices.Reverse(events)
-	t := m.Name + "\n\n" + text.Table(c.details(m, access, now), nil) + paragraph(c.advice(m, now))
+	t := m.Name + "\n\n" + text.Table(c.details(m, access, now, false), nil) + paragraph(c.advice(m, now))
 	if len(events) > 0 {
 		t += "\n最近的记录\n" + eventTable(events, now, false)
 	}
@@ -145,7 +145,7 @@ func paragraph(t string) string {
 	return "\n" + t + "\n"
 }
 
-func (c *CLI) details(m ops.Machine, access []ops.PersonMachine, now time.Time) [][]string {
+func (c *CLI) details(m ops.Machine, access []ops.PersonMachine, now time.Time, member bool) [][]string {
 	var rows [][]string
 	add := func(name, value string) {
 		if value = ops.OneLine(value); strings.TrimSpace(value) != "" {
@@ -195,6 +195,9 @@ func (c *CLI) details(m ops.Machine, access []ops.PersonMachine, now time.Time) 
 	add("系统", strings.Trim(m.OS+"，"+m.Arch, "，"))
 	add("主机名", m.Hostname)
 	add("来源地址", m.IP)
+	if !member {
+		add("开机自启", text.Autostart(m))
+	}
 	switch {
 	case m.EnrolledAt != nil && m.Direct():
 		add("加入时间", text.When(*m.EnrolledAt, now))
@@ -221,7 +224,10 @@ func (c *CLI) advice(m ops.Machine, now time.Time) string {
   ssh hop revoke %s
   ssh hop invite %s`, m.Name, m.Name)
 	}
-	diagnose := "  " + c.ops.ScriptCommand("--check")
+	run, diagnose := "请对方在机器上执行这条命令", "  "+c.ops.ScriptCommand("--check")
+	if m.WithoutRoot() {
+		run = "请对方" + text.RunAs(m.ScriptUser()) + "这条命令"
+	}
 	switch m.State {
 	case ops.StateInvited:
 		if m.InviteExpired(now) {
@@ -229,7 +235,11 @@ func (c *CLI) advice(m ops.Machine, now time.Time) string {
 		}
 		return "接入命令在" + text.When(*m.InviteExpiresAt, now) + " 前有效。命令找不到了就重新生成，旧的会作废：\n  ssh hop invite " + m.Name
 	case ops.StatePending:
-		return fmt.Sprintf(`请对方把机器屏幕上的核对码发给你，然后执行：
+		only := ""
+		if s := text.OnlyAs(m); s != nil {
+			only = s.String() + "\n"
+		}
+		return only + fmt.Sprintf(`请对方把机器屏幕上的核对码发给你，然后执行：
   ssh hop confirm %s 核对码
 不是要接入的机器就拒绝它：
   ssh hop refuse %s
@@ -241,9 +251,13 @@ func (c *CLI) advice(m ops.Machine, now time.Time) string {
 		return "机器和 hop 之间的连接正常，但机器上的 sshd 没有回应，所以登录不了。请能接触到机器的人检查 sshd 是否在运行。\n修好后立刻检查一次：\n  ssh hop check " + m.Name
 	case ops.StateOffline:
 		if m.NeverConnected {
-			return "通常 10 秒内会连上。超过 1 分钟还没连上，请对方在机器上执行这条命令，它会说明问题在哪里：\n" + diagnose
+			return "通常 10 秒内会连上。超过 1 分钟还没连上，" + run + "，它会说明问题在哪里：\n" + diagnose
 		}
-		return "可能是关机、断网，或者机器访问不了 hop。恢复之后会自己连上，不用重新接入。\n机器开着却一直离线，请对方在机器上执行这条命令，它会说明问题在哪里：\n" + diagnose
+		if m.StartedByHand() {
+			as := "。" + text.RunAs(m.ScriptUser()) + "：\n"
+			return text.MayBeOff + "\n" + text.StartAgain.String() + as + "  " + ops.StartCommand + "\n" + text.StillOffline + as + diagnose
+		}
+		return text.MayBeOff + "恢复之后会自己连上，不用重新接入。\n机器开着却一直离线，" + run + "，它会说明问题在哪里：\n" + diagnose
 	case ops.StateRevoked:
 		return "它的密钥已经永久作废。要重新接入：\n  ssh hop invite " + m.Name
 	}
