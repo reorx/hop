@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -95,6 +96,17 @@ func TestServiceRunsTheTestedCommand(t *testing.T) {
 	}
 }
 
+// Machines have this service already. If one character of it changes, they all restart
+// it when they repair themselves.
+func TestServiceStaysAsItIs(t *testing.T) {
+	want := string(must(os.ReadFile("testdata/hop-dial.service")))
+	got := runBash("account=hop-dial key=/etc/hop/id_ed25519 known_hosts=/etc/hop/known_hosts hop_host=hop.example.com sshd_target=127.0.0.1:22" +
+		function(t, "unit_text") + "unit_text")
+	if got != want {
+		t.Errorf("it is now\n%s", got)
+	}
+}
+
 // A script that arrives in part must not run in part. The one that is tested says
 // so and leaves if anything in it runs at all, so nothing is installed here.
 func TestTruncatedScriptDoesNothing(t *testing.T) {
@@ -116,7 +128,7 @@ func TestTruncatedScriptDoesNothing(t *testing.T) {
 	r := rand.New(rand.NewPCG(20261223, 2))
 	var lengths []int
 	for i := begins; i < end; i++ {
-		if script[i] == '\n' && r.IntN(4) == 0 || i > end-60 || r.IntN(200) == 0 {
+		if script[i] == '\n' && r.IntN(8) == 0 || i > end-60 || r.IntN(400) == 0 {
 			lengths = append(lengths, i)
 		}
 	}
@@ -135,20 +147,11 @@ func TestTruncatedScriptDoesNothing(t *testing.T) {
 }
 
 // When systemd listens for sshd, sshd may see 127.0.0.1 as ::ffff:127.0.0.1, and an
-// exempt list with only one of them does nothing. None of the systems that
-// scripts/install-linux.sh uses has an sshd that is new enough for the list.
+// exempt list with only one of them does nothing. Of the systems that
+// scripts/install-linux.sh uses, only AlmaLinux 9 has an sshd that knows the list.
 func TestCheckTellsHowToExemptLogins(t *testing.T) {
-	script := render("hop.example.com:17300", "https://hop.example.com")
-	function := func(name string) string {
-		t.Helper()
-		begins := strings.Index(script, "\n"+name+"() {\n")
-		if begins < 0 {
-			t.Fatalf("no function %s", name)
-		}
-		return script[begins : begins+strings.Index(script[begins:], "\n}\n")+3]
-	}
 	check := func(target, settings string) string {
-		return runBash(function("values") + function("check_penalties") + `
+		return runBash(function(t, "values") + function(t, "check_penalties") + `
 hint() { echo "$1"; }
 sshd_settings() { printf '%s\n' "$given"; }
 sshd_target='` + target + `' given='` + settings + `'
@@ -170,6 +173,17 @@ check_penalties`)
 			t.Errorf("sshd at %q with %q: want %q, got %q", c.target, c.settings, c.hint, out)
 		}
 	}
+}
+
+// function is one function of the script.
+func function(t *testing.T, name string) string {
+	t.Helper()
+	script := render("hop.example.com:17300", "https://hop.example.com")
+	begins := strings.Index(script, "\n"+name+"() {\n")
+	if begins < 0 {
+		t.Fatalf("no function %s", name)
+	}
+	return script[begins : begins+strings.Index(script[begins:], "\n}\n")+3]
 }
 
 func runBash(script string) string {

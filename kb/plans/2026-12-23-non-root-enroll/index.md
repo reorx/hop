@@ -371,7 +371,7 @@ hop 的回答：
 第 1、2 步改的文件不重叠，登记协议以上面的表为准，可以同时做。第 2 步只有“问要用哪个用户接入”和报告怎么启动要等第 1 步的登记协议，其余的今天的 hop 就够用。每一步自己验证自己的结果：脚本要在真的机器上跑过才算写完，所以虚拟机测试和脚本放在同一步。
 
 - [x] **1. 服务端和文字**：先是登记协议（`internal/store`、`internal/ops`、`internal/sshd`），单独提交；再是文字（`internal/text`、`internal/cli`、`internal/httpd`、`internal/notify`），和 `docs/reference/commands.md`、`docs/reference/json.md`。先写测试
-- [ ] **2. 脚本和虚拟机测试**：`internal/install`、`internal/e2e/install_test.go`、`vm_test.go`、`scripts/install-linux.sh`。先在一台 Debian 12 虚拟机上走通接入、检查、修复、卸载，再让四个系统全过，加上重启
+- [x] **2. 脚本和虚拟机测试**：`internal/install`、`internal/e2e/install_test.go`、`vm_test.go`、`scripts/install-linux.sh`。先在一台 Debian 12 虚拟机上走通接入、检查、修复、卸载，再让四个系统全过，加上重启
 - [ ] **3. 文档、截图，照着做一遍**：`docs/` 的其余页面、`README.md`、`AGENTS.md`。在全新的虚拟机上照着“在机器上执行接入命令”那一页，用普通用户做一遍；再对照验收标准逐条给出结果
 - [ ] **4. 升级线上的 hop**：准备好之后，动手之前再问用户一次。升级前备份，升级后请用户用一台没有 root 权限的机器走一遍
 - [ ] **5. 推送**：动手之前另外问用户。推送就会公开，文档站跟着更新。最好在用户用自己的机器试过之后，发现的问题可以先改好

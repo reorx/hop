@@ -376,8 +376,10 @@ func TestVMFailuresLeaveNothing(t *testing.T) {
 		{name: "used", command: w.script(used), says: []string{invalid}},
 		{name: "never given out", command: w.script(names.NewInviteCode()), says: []string{invalid}},
 		{name: "not a code", command: w.script("7F3K-92Q"), says: []string{"接入码是 8 个字母和数字"}},
-		{name: "not root", command: "runuser -u nobody -- bash -c '" + w.script(good) + "'", says: []string{"要用 root 执行", "sudo bash"}},
-		{name: "no systemd", command: "unshare -m bash -c 'mount -t tmpfs none /run/systemd; " + w.script(good) + "'", says: []string{"没有使用 systemd"}},
+		// There is more about these two in install_user_test.go.
+		{name: "not root", command: "runuser -u nobody -- bash -c '" + w.script(good) + "'", says: []string{"nobody"}},
+		{name: "no systemd", command: "unshare -m bash -c 'mount -t tmpfs none /run/systemd; " + w.script(invitation("nosystemd", "nobody", tomorrow)) + "'",
+			says: []string{"这台机器没有使用 systemd，所以只能由 nobody 自己接入，请用 nobody 执行同一条命令"}},
 		{name: "no such user", command: w.script(invitation("nouser", "somebody", tomorrow)), says: []string{"没有 somebody 这个用户", "ssh hop refuse nouser", "ssh hop invite nouser --user"}},
 		{name: "user without a shell", command: w.script(invitation("noshell", "nobody", tomorrow)), says: []string{"用户 nobody 不能登录"}},
 	}
@@ -577,8 +579,7 @@ func (w *vmWorld) reboot() {
 	id := w.mustRoot("cat /proc/sys/kernel/random/boot_id")
 	w.root("systemctl reboot")
 	for deadline := time.Now().Add(vmPatience); ; time.Sleep(time.Second) {
-		exit := append(w.login[:len(w.login)-1:len(w.login)-1], "-O", "exit", w.login[len(w.login)-1])
-		runProgram(w.T, "", exit...) // the shared connection does not notice that it is dead
+		w.forgetLogin()
 		r := runProgramFor(w.T, time.Minute, "", append(w.login[:len(w.login):len(w.login)], "cat", "/proc/sys/kernel/random/boot_id")...)
 		if r.code == 0 && r.stdout != id {
 			return

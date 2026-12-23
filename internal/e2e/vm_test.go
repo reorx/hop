@@ -14,7 +14,8 @@ import (
 	"github.com/reorx/hop/internal/store"
 )
 
-// The tests in install_test.go run the install script on a real Linux, as root.
+// The tests in install_test.go run the install script on a real Linux, as root, and
+// those in install_user_test.go as somebody else, see vm_user_test.go.
 // scripts/install-linux.sh makes a virtual machine for that and names it in
 // HOP_E2E_VM: the command that logs in to it, such as "ssh -F file name". The user
 // there may use sudo without a password. hop itself runs on this computer.
@@ -47,6 +48,7 @@ func newVMWorld(t *testing.T) *vmWorld {
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("the service:\n%s", w.root("systemctl status hop-dial; journalctl -u hop-dial -n 30 -o cat; ls -la /etc/hop; cat /etc/hop/state").stdout)
+			t.Logf("in home directories:\n%s", w.root("cd /home; tail -n 50 */.config/hop/state */.config/hop/log; ls -la */.ssh */.config/hop; ps -ef | grep -E 'hop|machine@'").stdout)
 		}
 		w.mustRoot(wipe)
 	})
@@ -63,6 +65,25 @@ rm -rf /etc/hop /etc/systemd/system/hop-dial.service
 systemctl daemon-reload; systemctl reset-failed hop-dial 2>/dev/null
 ! getent passwd hop-dial >/dev/null || userdel hop-dial
 for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do [ ! -e "$f" ] || sed -i '/ hop:[^ ]*$/d' "$f"; done
+pkill -KILL -f '^/bin/sh /root/.config/hop/dial'; pkill -KILL -f ' -i /root/.config/hop/id_ed25519 '
+rm -rf /root/.config/hop
+! crontab -l 2>/dev/null | grep -q /.config/hop/dial || crontab -r
+[ ! -e /etc/polkit-1/rules.d/00-hop-test.rules ] || { rm /etc/polkit-1/rules.d/00-hop-test.rules; systemctl restart polkit; }
+if [ -e /tmp/cron.deny ]; then cat /tmp/cron.deny >/etc/cron.deny; rm /tmp/cron.deny; elif [ -e /tmp/no-cron.deny ]; then rm -f /etc/cron.deny /tmp/no-cron.deny; fi
+[ ! -e /etc/systemd/logind.conf.d/hop-test.conf ] || { rm /etc/systemd/logind.conf.d/hop-test.conf; rmdir /etc/systemd/logind.conf.d 2>/dev/null; systemctl restart systemd-logind; }
+` + removeUsers
+
+// removeUsers is for those that vmWorld.user has made.
+const removeUsers = `
+for name in deploy maria; do
+  id=$(id -u $name 2>/dev/null) || continue
+  crontab -r -u $name 2>/dev/null
+  rm -f /var/lib/systemd/linger/$name
+  loginctl terminate-user $name 2>/dev/null
+  systemctl stop user@$id.service 2>/dev/null
+  for i in $(seq 1 50); do pkill -KILL -u $name || break; sleep 0.1; done
+  userdel -r $name 2>/dev/null
+done
 true`
 
 // noProxy undoes that Lima gives the virtual machine the proxy of this computer.
@@ -169,11 +190,17 @@ func (w *vmWorld) snapshot() string {
 	return w.mustRoot(`
 {
   find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log \
-    -o -path /var/cache -o -path /var/lib -o -path /etc/.pwd.lock -o -path /var/spool/anacron -o -path /root/.cache \) -prune -o -type d -printf '%M %u:%g - %p\n' -o -printf '%M %u:%g %s %p %l\n'
+    -o -path /var/cache -o -path /var/lib -o -path /etc/.pwd.lock -o -path /var/spool/anacron -o -path /var/spool/cron \
+    -o -path /root/.cache -o -path '*/.config/hop/log' \) -prune -o -type d -printf '%M %u:%g - %p\n' -o -printf '%M %u:%g %s %p %l\n'
   find /var/lib -maxdepth 1 -printf '%M %u:%g %p\n'
-  find /etc /root /home /var/spool -xdev \( -path /var/spool/anacron -o -path /root/.cache \) -prune -o -type f -exec sha256sum {} +
+  find /var/lib/systemd/linger -type f 2>/dev/null
+  find /var/spool/cron -printf '%M %u:%g %p\n' 2>/dev/null
+  find /etc /root /home /var/spool -xdev \( -path /var/spool/anacron -o -path /var/spool/cron -o -path /root/.cache -o -path '*/.config/hop/log' \) -prune -o -type f -exec sha256sum {} +
 } | grep -vE ' /etc/(passwd|shadow|group|gshadow|subuid|subgid)-( |$)' | sort -k 4
 getent passwd; getent group
+for name in root deploy maria; do crontab -l -u $name 2>/dev/null | sed "s/^/crontab of $name: /"; done # the file has the time in it
+ps -eo user,args | grep -E '^[^ ]+ +/bin/sh .*\.config/hop/dial --foreground$' | sort -u
+ls -d /tmp/hop.* /run/hop.* 2>/dev/null
 systemctl list-unit-files --no-legend --no-pager | awk '{print $1, $2}' | grep -v '^session-' | sort
 systemctl list-units --all --no-legend --no-pager --plain | grep hop-
 find /etc/systemd /run/systemd/system /run/systemd/transient -name '*hop*'
@@ -221,6 +248,36 @@ systemctl restart ssh 2>/dev/null || systemctl restart sshd`
 	})
 	w.Cleanup(restore)
 	return restore
+}
+
+// hasPenalties is whether the machine's sshd turns away everybody from an address with
+// too many connections that did not log in. OpenSSH has that since 9.8.
+func (w *vmWorld) hasPenalties() bool {
+	w.Helper()
+	return w.root("sshd -T | grep -q '^persourcepenalties .*noauth'").code == 0
+}
+
+// forgive makes sshd forget those connections.
+func (w *vmWorld) forgive() {
+	w.Helper()
+	if w.hasPenalties() {
+		w.mustRoot("systemctl reset-failed sshd ssh 2>/dev/null; systemctl restart sshd 2>/dev/null || systemctl restart ssh")
+	}
+}
+
+// restartHop makes hop forget how often a machine has asked: it answers ten times a minute.
+func (w *vmWorld) restartHop() {
+	w.Helper()
+	w.process.kill()
+	w.startProcess()
+}
+
+// forgetLogin ends the connection that all logins as root share. After a reboot it
+// does not notice by itself that it is dead.
+func (w *vmWorld) forgetLogin() {
+	w.Helper()
+	exit := append(w.login[:len(w.login)-1:len(w.login)-1], "-O", "exit", w.login[len(w.login)-1])
+	runProgram(w.T, "", exit...)
 }
 
 // relay stands between the machine and hop, so that a test can break the

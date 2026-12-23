@@ -1,0 +1,14 @@
+[Unit]
+Description=Keeps this machine connected to hop
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=hop-dial
+ExecStart=/usr/bin/env ssh -N -T -F /dev/null -i /etc/hop/id_ed25519 -p 17300 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/hop/known_hosts -o GlobalKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -R 22:127.0.0.1:22 machine@hop.example.com
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
