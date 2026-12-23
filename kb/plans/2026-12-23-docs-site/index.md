@@ -9,7 +9,7 @@ tags:
 
 # hop 的文档和文档站
 
-**状态**：草稿，等用户确认。还有三件事要用户定：用哪个文档系统、仓库公不公开、用什么许可证，见 [风险与待定](#风险与待定)。文中先按推荐的写。
+**状态**：用户 2026-12-23 已确认，按 [实施步骤](#实施步骤) 开发。
 
 ## PRD
 
@@ -86,7 +86,7 @@ hop 的三期开发都做完了，也已经部署到一台真实的服务器，�
 
 和 hop 的网页是同一套样子：黑白灰、直角、同一种字体，红色只用在要小心的地方。左边是目录，右边是这一页的小标题，上方能搜索，也能切换浅色、深色和跟随系统。命令有复制按钮，页面底部有上一页和下一页。
 
-下面是用推荐的文档系统真实构建出来的。
+下面是真实构建出来的。
 
 **桌面，浅色**。看左侧的分组和页面名字，能不能一眼找到要看的那一页。
 
@@ -157,7 +157,7 @@ README 是 GitHub 上的门面，只留是什么、示例和截图、能做什�
 
 | 决策 | 为什么 | 没有选的 |
 |---|---|---|
-| 文档系统用 Zensical（**等确认**） | 两年内的新系统里最受欢迎，只写普通 Markdown，不用建前端项目。数据、试用结果和截图对比见 [文档系统选哪一个](research/doc-systems.md) | Blume：更新，默认更好看，但要写 MDX、装 666 个包。Starlight、Fumadocs：更成熟，2023 年开始的 |
+| 文档系统用 Zensical | 两年内的新系统里最受欢迎，只写普通 Markdown，不用建前端项目。数据、试用结果和截图对比见 [文档系统选哪一个](research/doc-systems.md) | Blume：更新，默认更好看，但要写 MDX、装 666 个包。Starlight、Fumadocs：更成熟，2023 年开始的 |
 | 使用者文档只有 `docs/` 一份，`kb/` 只放内部文档 | 留两份会各改各的。`kb/docs/` 现有的两份本来就是写给使用者的 | 让网站直接读 `kb/docs/`：以后写的内部文档会被一起发布出去 |
 | 只用 GitHub 也能显示的 Markdown，不用选项卡、`!!!` 提示块和图标 | 在 GitHub 上能直接看，以后换文档系统也不用重写正文 | 用 Zensical 特有的写法：排版选择多，但换不走 |
 | 用 `uvx` 运行，版本和依赖的截止日期写在 `Makefile` 一处 | 本机和 GitHub 上用的完全一样，也不给 Go 项目加 Python 的项目文件 | 官方模板里的 `pip install zensical`：每次装最新的，哪天坏了不知道为什么 |
@@ -204,15 +204,15 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
 - `make docs`：检查文档并构建到 `dist/docs/`，有问题就失败。`make docs-site`：只构建，发布时用。`make docs-serve`：在本机预览，改了文件页面自己刷新。`make docs-shots`：重拍截图。
 - 每一页的网址跟着文件名走，如 `docs/login/setup.md` 是 `https://reorx.github.io/hop/login/setup/`，全部文件名见 [zensical.toml](mockups/zensical.toml)。公开以后不再改名，改了别人存的链接就失效。
 - `mise exec -- go test ./internal/cli -update` 会一起重写“命令”这一页。
-- 新文件 `LICENSE`（**等确认**）。
+- 新文件 `LICENSE`：MIT，署名写 `Copyright (c) 2026 Reorx`，和用户别的仓库一致。
 
 ### 风险与待定
 
-**等用户定的三件事**
+**用户定的三件事**
 
-1. **文档系统**：推荐 Zensical。
-2. **仓库公不公开**：仓库现在没有推送到任何地方，GitHub 上也还没有 `reorx/hop`。免费账号只有公开的仓库能用 GitHub Pages，私有仓库要付费套餐，而且网站仍然是公开的。推荐公开，连同完整的提交历史。2026-12-23 扫过全部提交的内容和提交信息，没有真实的服务器地址、域名、内部主机名和客户名（图片没有扫，都是用虚构数据拍的）。公开之后，别人还能看到 `kb/` 里的方案和调研、提交信息里的 agent 会话编号，以及提交用的邮箱，它已经在用户别的公开仓库里。
-3. **许可证**：推荐 MIT。用户写了许可证的 25 个公开仓库里，21 个用的就是它。不写许可证，别人看得到代码，但没有权利使用。
+1. **文档系统**用 Zensical。
+2. **仓库公开**：文档写完后建公开仓库 `reorx/hop`，连同完整的提交历史一起推送，再打开 GitHub Pages。免费账号只有公开的仓库能用 Pages。2026-12-23 扫过全部提交的内容和提交信息，没有真实的服务器地址、域名、内部主机名和客户名，也没有真的密钥；图片没有逐张看。公开之后，别人还能看到 `kb/` 里的方案和调研、提交信息里的 agent 会话编号，以及提交用的邮箱，它已经在用户别的公开仓库里。
+3. **许可证**用 MIT。
 
 **风险**
 
@@ -279,7 +279,7 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
 #### 截图
 
 - `_demo` 搬成 `internal/demo`，只用来拍截图，不编进 hop，网址改成 `https://hop.example.com`。
-- `scripts/docs-shots.sh [名字…]` 启动它，用 `agent-browser` 拍浅色和深色，存进 `docs/images/`。宽度按正文，约 700 px，不然表单在正文里字太小；2 倍像素，每张不超过 150 KB。没装需要的工具时说明装什么。
+- `scripts/docs-shots.sh [名字…]` 启动它，用 `agent-browser` 拍浅色和深色，存进 `docs/images/`。宽度按正文，约 700 px：再宽，缩进正文里字就太小；网页在 860 px 以下是单栏，只剩正在讲的那一部分，正好。`web` 要看到左右两栏，用 1100 px；`phone` 用 390 px，两张并排。2 倍像素，每张不超过 150 KB。没装需要的工具时说明装什么。
 - README 的两张图也放进 `docs/images/`，删掉 `docs/screenshots/`。
 - 18 张，括号里是 A12-1 的编号：
 
@@ -316,8 +316,9 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
 - `.gitignore` 加 `/.cache/`，Zensical 会在配置文件旁边建这个目录。
 - `.github/workflows/docs.yml`：
     - 推送到 `master`，并且改了 `docs/`、`internal/httpd/static/`、`zensical.toml`、`Makefile` 或它自己时运行，也能手动运行。连着推送时排队，不同时发布。
-    - 权限只有 `contents: read`、`pages: write`、`id-token: write`，环境是 `github-pages`。
-    - 依次是 `actions/checkout@v7`、`pipx install uv`、`make docs-site`、`actions/configure-pages@v6`、`actions/upload-pages-artifact@v5`（`path: dist/docs`）、`actions/deploy-pages@v5`。GitHub 的构建机自带 `pipx`，没有 `uv`；这样不用引入 GitHub 以外的动作。
+    - 分成两个任务。`build`：`actions/checkout@v7`、`pipx install uv`、`make docs-site`、`actions/upload-pages-artifact@v5`（`path: dist/docs`），权限只有 `contents: read`。`deploy`：等 `build` 成功后执行 `actions/deploy-pages@v5`，环境是 `github-pages`，权限只有 `pages: write`、`id-token: write`。
+    - 分成两个，是因为 GitHub 默认只让主分支发布到 `github-pages` 环境。这样坏链接可以在临时分支上试，`build` 失败就到不了 `deploy`，不用往 `master` 推一个坏的提交。
+    - GitHub 的构建机自带 `pipx`，没有 `uv`；这样装不用引入 GitHub 以外的动作。
 
 #### 其他文件
 
@@ -325,13 +326,18 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
 - `kb/docs/deploy.md`、`kb/docs/your-computer.md` 以搬的时候 `master` 上的内容为准，搬完删掉，「现状」里列的引用都改过来。
 - `AGENTS.md`「文档」一节改成：`docs/` 写给使用 hop 的人，每个文件都会发布；改什么代码要同步哪一页；`kb/docs/docs-site.md` 什么时候读。「代码在哪」加 `internal/docs`、`internal/demo`，「常用命令」加 `make docs`。
 - 部署 hop 的第 1 步改成先从 GitHub 取代码。
-- 加 `LICENSE`，用哪一种等用户定。
+- 加 `LICENSE`。
 
 ### 实施步骤
 
 - [ ] **1. 骨架、检查和截图**：`zensical.toml`、样式、21 页的标题和一句说明、`internal/docs` 里和内容无关的检查、“命令”页的生成、`internal/demo` 和截图脚本、18 张截图、`make` 命令、发布的工作流、`kb/docs/docs-site.md`。做完 `make docs` 通过，本机能预览全部页面。
-- [ ] **2. 正文**：先写覆盖检查，看到它列出缺的项，再写 21 页正文、搬旧内容、精简 README、改引用、加 `LICENSE`。做完 `make docs` 和 `make test` 通过，照快速开始在全新的虚拟机上走通。
-- [ ] **3. 公开和发布**：用户同意后才做。重新扫描历史，建 GitHub 仓库，推送，把 Pages 的来源设成 GitHub Actions 并手动运行一次，检查线上的网站。
+- [ ] **2. 正文**：先写覆盖检查，看到它列出缺的项，再写 21 页正文、搬旧内容、精简 README、改引用、加 `LICENSE`。做完 `make docs` 和 `make test` 通过，照快速开始在全新的虚拟机上走通，把 README 和网站的样子交给用户看。
+- [ ] **3. 公开和发布**：用户看过 README 之后才推送。
+    1. 重新扫描历史：全部提交的内容、文件名和提交信息，图片逐张看，再用 `gitleaks git` 找密钥。有一处真实信息就停下来问用户，不自己改历史。`gitleaks` 到 2026-12-23 报 5 处，逐条看过都不是真的密钥：`internal/ops/keys_test.go` 里私钥的开头一行，第 3 期原型里写明是示例的一段，`poc/test.out`、`test2.out` 里的公钥指纹。
+    2. 建公开仓库，只推送 `master`。
+    3. 把 Pages 的来源设成 GitHub Actions（`gh api -X POST repos/reorx/hop/pages -f build_type=workflow`），手动运行一次工作流。
+    4. 检查线上的网站和 GitHub 上的显示，照部署说明从 GitHub 取一次代码并编译。
+    5. `AGENTS.md` 里“仓库以后可能公开”改成已经公开，写明推送就会公开、文档会立刻上线。
 
 ### 测试与验证
 
@@ -343,7 +349,7 @@ hop 的程序、数据库和配置都不变，变的是仓库里的文档。
 | 4 都查得到 | `internal/docs` 的覆盖测试；每一类临时删一条，确认测试失败并说出缺的那一条 |
 | 5 搜索 | 在构建出来的网站上搜这 4 个词，看第一条结果 |
 | 6 显示和复制 | Chrome 里看 1280 和 390 宽、浅色和深色，点一次复制；记下全部请求，没有别的域名 |
-| 7 自动发布 | 步骤 3 在线上各做一次：正常改动、坏链接 |
+| 7 自动发布 | 步骤 3 在线上各做一次：推送一处真实的文档改动，看网站多久更新；在临时分支上放一个坏链接并手动运行，`build` 失败、`deploy` 没有执行、网站不变，再删掉分支 |
 | 8 在 GitHub 上看 | 本机先用 `gh markdown-preview` 看有代表性的几页，推送后在 GitHub 上再看 |
 | 9 README 搬走的内容 | 对照「旧内容搬到哪里」逐行找 |
-| 10 没有真实信息 | 推送前扫 `git log --all -p` 和全部提交信息，逐张看图片。要找的词从部署方自己的仓库里取，不写进这个仓库 |
+| 10 没有真实信息 | 推送前照步骤 3 的第 1 条扫描。要找的词从部署方自己的仓库里取，不写进这个仓库 |
