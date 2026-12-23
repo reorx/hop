@@ -58,7 +58,7 @@ ssh hop person add bob --group 现场 --machine vendor-a < bob.pub
 命令行里是：
 
 ```sh
-ssh hop grant bob --group 学校
+ssh hop grant bob --group 现场
 ssh hop grant bob --machine vendor-a --machine ctrl-1
 ```
 
