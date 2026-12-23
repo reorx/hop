@@ -285,7 +285,7 @@ type Link interface {
 
 ### 现状
 
-第 1 到 5 步已经实现，只剩上线。代码在哪、测试怎么跑见 `AGENTS.md`，部署见 `kb/docs/deploy.md`。
+第 1 到 6 步都已完成。代码在哪、测试怎么跑见 `AGENTS.md`，部署见 `kb/docs/deploy.md`。
 
 ### 逻辑变动
 
@@ -461,7 +461,7 @@ func cli.New(o *ops.Ops) *cli.CLI
 - [x] **3. 操作和命令**：`ops` 和 `cli` 的全部命令，文本和 JSON 输出，命令行拆分带属性测试；到期、清理；`hop person add`
 - [x] **4. 接入**：`enroll`、`install.sh`、`httpd`；在 Linux 虚拟机里走完接入、修复、体检、断网、重启、卸载
 - [x] **5. 交付**：`README.md`、`AGENTS.md`、`kb/docs/` 里的部署说明、`deploy/hop.service.example`、`make dist`；照着部署说明在全新的虚拟机上从零部署一遍，逐条过验收标准
-- [ ] **6. 上线**：在部署方的环境上线并完成验收（部署方自己的上线 plan）
+- [x] **6. 上线**：在部署方的环境上线并完成验收（部署方自己的上线 plan）
 
 ### 测试与验证
 
