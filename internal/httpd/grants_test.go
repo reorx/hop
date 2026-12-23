@@ -170,7 +170,7 @@ func TestTheFormForAccess(t *testing.T) {
 	inHop(t, func(h *hop) {
 		h.team()
 		b := h.loggedIn(h.alice)
-		must2(h.ops.Update(h.ctx, h.alice, "lab-1", ops.Settings{Group: new("实验室")}))
+		must2(h.ops.Update(h.ctx, h.alice, "lab-1", ops.Settings{Group: new("库房")}))
 		h.active("loose", ops.InviteOptions{})
 		must(h.ops.EditAccess(h.ctx, h.alice, "dave", ops.AccessEdit{AddGroups: []string{"码头"}}))
 
@@ -179,7 +179,7 @@ func TestTheFormForAccess(t *testing.T) {
 			"整个分组，包括以后加入的机器", "没有分组的机器", "ctrl-9 还没接入", "保存后，dave 能以 root 登录 3 台机器：dock-1、dock-2、lab-1。", "!比现在", "!命令行里是", "!old-nas", "!还没有机器")
 		form := b.access("dave")
 		for box, want := range map[[2]string]bool{
-			{"role", "member"}: true, {"role", "admin"}: false, {"group", "码头"}: true, {"group", "现场"}: false, {"group", "实验室"}: false,
+			{"role", "member"}: true, {"role", "admin"}: false, {"group", "码头"}: true, {"group", "现场"}: false, {"group", "库房"}: false,
 			{"machine", "lab-1"}: true, {"machine", "ctrl-0"}: false, {"machine", "loose"}: false,
 		} {
 			if form.box(box[0], box[1]).on != want {
@@ -342,10 +342,10 @@ func TestSingleGrantsBelowAGroupStay(t *testing.T) {
 	inHop(t, func(h *hop) {
 		h.team()
 		b := h.loggedIn(h.alice)
-		must2(h.ops.Update(h.ctx, h.alice, "lab-1", ops.Settings{Group: new("实验室")}))
-		h.active("lab-2", settingsOf("实验室", "", ""))
-		b.access("dave").tick("group", "实验室").save()
-		h.wantAccess("the group as well", "dave", store.RoleMember, "实验室", "lab-1")
+		must2(h.ops.Update(h.ctx, h.alice, "lab-1", ops.Settings{Group: new("库房")}))
+		h.active("lab-2", settingsOf("库房", "", ""))
+		b.access("dave").tick("group", "库房").save()
+		h.wantAccess("the group as well", "dave", store.RoleMember, "库房", "lab-1")
 
 		// Without the script, the boxes are sent like all others.
 		open := b.access("dave")
@@ -358,21 +358,21 @@ func TestSingleGrantsBelowAGroupStay(t *testing.T) {
 				fields = append(fields, one.name, one.value)
 			}
 		}
-		b.post("/people/access", append(fields, "machine", "lab-2 实验室")...)
-		h.wantAccess("without the script", "dave", store.RoleMember, "实验室", "lab-1")
+		b.post("/people/access", append(fields, "machine", "lab-2 库房")...)
+		h.wantAccess("without the script", "dave", store.RoleMember, "库房", "lab-1")
 
 		open = b.access("dave").tick("group", "现场")
 		must2(h.ops.Update(h.ctx, h.alice, "lab-1", ops.Settings{Group: new("别处")}))
 		open.save()
-		h.wantAccess("moved in the meantime", "dave", store.RoleMember, "实验室 现场", "lab-1")
-		sum := b.access("dave").untick("group", "实验室", "现场").preview()["sum"]
+		h.wantAccess("moved in the meantime", "dave", store.RoleMember, "库房 现场", "lab-1")
+		sum := b.access("dave").untick("group", "库房", "现场").preview()["sum"]
 		wantText(t, "what is left", sum.text(), "保存后，dave 能以 root 登录 lab-1。")
 
 		// A group that has lost its machines can still be taken away, and be ticked
 		// again before that is saved.
 		must2(h.ops.Update(h.ctx, h.alice, "lab-2", ops.Settings{Group: new("")}))
-		wantText(t, "a group without machines", h.page(b, accessPage("dave")).text(), "实验室 整个分组")
-		b.access("dave").untick("group", "实验室").save()
+		wantText(t, "a group without machines", h.page(b, accessPage("dave")).text(), "库房 整个分组")
+		b.access("dave").untick("group", "库房").save()
 		h.wantAccess("a group without machines", "dave", store.RoleMember, "现场", "lab-1")
 	})
 }

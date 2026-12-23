@@ -133,7 +133,7 @@ func sortedKeys[K comparable](set map[K]bool, compare func(a, b K) int) []K {
 	return slices.SortedFunc(maps.Keys(set), compare)
 }
 
-var modelGroups = []string{"east", "west", "学校现场"}
+var modelGroups = []string{"east", "west", "现场"}
 
 // edit changes the model like EditAccess, and says how many events that makes.
 func (p *modelPerson) edit(e AccessEdit) (events int) {

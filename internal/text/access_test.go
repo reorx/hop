@@ -12,7 +12,7 @@ import (
 
 func on(user string, enrolled bool, machines ...string) (out []ops.PersonMachine) {
 	for _, m := range machines {
-		out = append(out, ops.PersonMachine{Person: "alice", Machine: m, Via: store.ViaGroup, Group: "学校现场", User: user, Enrolled: enrolled})
+		out = append(out, ops.PersonMachine{Person: "alice", Machine: m, Via: store.ViaGroup, Group: "现场", User: user, Enrolled: enrolled})
 	}
 	return out
 }

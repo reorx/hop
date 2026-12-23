@@ -34,9 +34,9 @@ $ ssh hop grant 王工 --machine lab-1 --machine Dock-1.hop
     echo "$pub" | ssh $m 'while read -r t k n; do grep -qs "^[[:blank:]]*[^#[:blank:]].*$k" ~/.ssh/authorized_keys || printf "\n%s\n" "$t $k $n" >> ~/.ssh/authorized_keys; done' && echo "$m 已装好" || echo "$m 没装上"
   done
 
-$ ssh hop grant dave --group 学校
-已给 dave 开放分组 学校。dave 现在能以 ubuntu 登录 lab-1。cam-1 接入后也能登录，公钥会自动装上。
-以后接入到 学校 的机器会自动装上公钥。
+$ ssh hop grant dave --group 库房
+已给 dave 开放分组 库房。dave 现在能以 ubuntu 登录 lab-1。cam-1 接入后也能登录，公钥会自动装上。
+以后接入到 库房 的机器会自动装上公钥。
 
 $ ssh hop grant dave --machine cam-1
 已给 dave 开放 cam-1。dave 现在能以 ubuntu 登录 lab-1。cam-1 接入后也能登录，公钥会自动装上。

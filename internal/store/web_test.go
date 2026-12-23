@@ -92,9 +92,9 @@ func TestCleanupDeletesUnusedWebSessions(t *testing.T) {
 // What the programs of the first two phases wrote, in the columns they had.
 const earlierRows = `
 INSERT INTO machines (id, name, group_name, note, status, login_user, invite_hash, invite_expires_at, public_key, fingerprint, host_keys, hostname, os, arch, enrolled_ip, expires_at, created_at, enrolled_at, confirmed_at, revoked_at, revoke_reason) VALUES
-	(1, 'vendor-a', '学校现场', '机房 3 楼', 'active', 'root', 'h1', '2026-03-02T08:30:00.000Z', 'ssh-ed25519 AAAA', 'SHA256:m1', 'ssh-ed25519 BBBB', 'node-1', 'Debian 12', 'x86_64', '192.0.2.10', '2027-03-01T08:30:00.000Z', '2026-03-01T08:30:00.000Z', '2026-03-01T08:31:00.000Z', '2026-03-01T08:32:00.000Z', NULL, ''),
+	(1, 'vendor-a', '现场', '机房 3 楼', 'active', 'root', 'h1', '2026-03-02T08:30:00.000Z', 'ssh-ed25519 AAAA', 'SHA256:m1', 'ssh-ed25519 BBBB', 'node-1', 'Debian 12', 'x86_64', '192.0.2.10', '2027-03-01T08:30:00.000Z', '2026-03-01T08:30:00.000Z', '2026-03-01T08:31:00.000Z', '2026-03-01T08:32:00.000Z', NULL, ''),
 	(2, 'vendor-b', '', '', 'invited', 'ubuntu', 'h2', '2026-03-02T08:30:00.000Z', NULL, NULL, '', '', '', '', '', NULL, '2026-03-01T08:30:00.000Z', NULL, NULL, NULL, ''),
-	(3, 'old', '学校现场', '', 'revoked', 'root', 'h3', '2026-03-02T08:30:00.000Z', 'ssh-ed25519 CCCC', 'SHA256:m3', 'ssh-ed25519 DDDD', 'node-3', 'Debian 12', 'x86_64', '192.0.2.11', NULL, '2026-03-01T08:30:00.000Z', '2026-03-01T08:31:00.000Z', '2026-03-01T08:32:00.000Z', '2026-03-01T08:33:00.000Z', 'manual');
+	(3, 'old', '现场', '', 'revoked', 'root', 'h3', '2026-03-02T08:30:00.000Z', 'ssh-ed25519 CCCC', 'SHA256:m3', 'ssh-ed25519 DDDD', 'node-3', 'Debian 12', 'x86_64', '192.0.2.11', NULL, '2026-03-01T08:30:00.000Z', '2026-03-01T08:31:00.000Z', '2026-03-01T08:32:00.000Z', '2026-03-01T08:33:00.000Z', 'manual');
 INSERT INTO people (id, name, created_at, removed_at) VALUES
 	(1, 'alice', '2026-03-01T08:30:00.000Z', NULL), (2, 'bob', '2026-03-01T08:30:00.000Z', NULL), (3, 'gone', '2026-03-01T08:30:00.000Z', '2026-03-01T09:30:00.000Z');
 INSERT INTO person_keys (person_id, public_key, fingerprint, comment, created_at, last_used_at) VALUES

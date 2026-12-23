@@ -1,12 +1,12 @@
-$ ssh hop grant dave --group 学 校
+$ ssh hop grant dave --group 库 房
 [stderr]
-多余的内容：校。每个分组前面都要写 --group，每台机器前面都要写 --machine
+多余的内容：房。每个分组前面都要写 --group，每台机器前面都要写 --machine
 查看用法：ssh hop help grant
 [exit 2]
 
-$ ssh hop grant dave --group 学效
+$ ssh hop grant dave --group 库方
 [stderr]
-没有叫 学效 的分组。现有的分组：学校、现场、码头
+没有叫 库方 的分组。现有的分组：库房、现场、码头
 机器的分组这样设：ssh hop set 机器 --group 组
 [exit 1]
 

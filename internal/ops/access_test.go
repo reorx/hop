@@ -77,14 +77,14 @@ func TestGrantingAndTakingAway(t *testing.T) {
 		for i, name := range []string{"cam-1", "relay-1", "relay-2"} {
 			w.active(name, byte(i+1))
 		}
-		w.into("relay-1", "学校现场")
-		w.into("relay-2", "学校现场")
-		w.invite("later", InviteOptions{Settings: Settings{Group: new("学校现场")}, User: new("ubuntu")})
+		w.into("relay-1", "现场")
+		w.into("relay-2", "现场")
+		w.invite("later", InviteOptions{Settings: Settings{Group: new("现场")}, User: new("ubuntu")})
 		bob := w.person("bob", 101, AccessEdit{})
 		carol := w.person("carol", 102, AccessEdit{})
 		w.connect(w.machine("relay-1").ID, hub.StateOnline)
 
-		w.wantChange("a group", w.edit("bob", AccessEdit{AddGroups: []string{"学校现场"}}), wantChange{
+		w.wantChange("a group", w.edit("bob", AccessEdit{AddGroups: []string{"现场"}}), wantChange{
 			now:     "bob later group as ubuntu later, bob relay-1 group, bob relay-2 group",
 			gained:  "bob later group as ubuntu later, bob relay-1 group, bob relay-2 group",
 			install: "bob: root@relay-1.hop root@relay-2.hop", unreachable: "relay-2",
@@ -102,7 +102,7 @@ func TestGrantingAndTakingAway(t *testing.T) {
 		w.edit("carol", AccessEdit{AddMachines: []string{"relay-1"}})
 		w.connect(w.machine("relay-1").ID, hub.StateOnline, login(bob, "bob"), login(carol, "carol"), login(w.alice, "alice"))
 		w.connect(w.machine("relay-2").ID, hub.StateOnline, login(bob, "bob"), login(bob, "bob"))
-		w.wantChange("the group", w.edit("bob", AccessEdit{DropGroups: []string{"学校现场"}}), wantChange{
+		w.wantChange("the group", w.edit("bob", AccessEdit{DropGroups: []string{"现场"}}), wantChange{
 			now:  "bob cam-1 machine, bob relay-1 machine",
 			lost: "bob later group as ubuntu later, bob relay-2 group", still: "bob relay-1 machine",
 			dropped: "bob relay-2 group, bob relay-2 group",
@@ -122,13 +122,13 @@ func TestChangingTheRole(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
 		w.active("cam-1", 1)
 		w.active("relay-1", 2)
-		w.into("relay-1", "学校现场")
+		w.into("relay-1", "现场")
 		bob := w.person("bob", 101, asAdmin)
 		for _, name := range []string{"cam-1", "relay-1"} {
 			w.connect(w.machine(name).ID, hub.StateOnline, hub.Login{PersonID: bob, Person: "bob"})
 		}
 		// The login that stays allowed does not end in between.
-		w.wantChange("a member with a group", w.edit("bob", AccessEdit{Role: store.RoleMember, AddGroups: []string{"学校现场"}}), wantChange{
+		w.wantChange("a member with a group", w.edit("bob", AccessEdit{Role: store.RoleMember, AddGroups: []string{"现场"}}), wantChange{
 			now: "bob relay-1 group", lost: "bob cam-1 admin", dropped: "bob cam-1 admin",
 			install: "bob: root@relay-1.hop", remove: `/ hop:bob\$/d: root@cam-1.hop`,
 		})
@@ -302,7 +302,7 @@ func TestPreviewsTellWhatHappens(t *testing.T) {
 }
 
 func previewAndDo(w *world, random *rand.Rand) {
-	groups, machines, people := []string{"east", "west", "学校现场", ""}, []string{"m0", "m1", "m2", "m3", "m4"}, []string{"bob", "carol", "dave"}
+	groups, machines, people := []string{"east", "west", "现场", ""}, []string{"m0", "m1", "m2", "m3", "m4"}, []string{"bob", "carol", "dave"}
 	for i, name := range machines {
 		if i < 3 {
 			w.active(name, byte(i+1))

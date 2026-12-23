@@ -53,8 +53,8 @@ $ ssh hop person add grace --admin --group 码头 < grace.pub
 查看用法：ssh hop help person add
 [exit 2]
 
-$ ssh hop person add grace --group 学校 < grace.pub
+$ ssh hop person add grace --group 库房 < grace.pub
 [stderr]
-没有叫 学校 的分组。现有的分组：现场、码头
+没有叫 库房 的分组。现有的分组：现场、码头
 机器的分组这样设：ssh hop set 机器 --group 组
 [exit 1]
