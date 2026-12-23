@@ -156,7 +156,7 @@ ssh -i /root/.ssh/hop-backup -o IdentitiesOnly=yes -o BatchMode=yes root@hop.exa
   [[ $name =~ ^[0-9]{8}-[0-9]{6}\.tar\.age$ ]]
   cat >"$out/.part"
   [ "$(sha256sum <"$out/.part")" = "$sum  -" ] # 对得上才算收完整了，只看 ssh 有没有报错不够
-  mv "$out/.part" "$out/$name"
+  [ -e "$out/$name" ] || mv "$out/.part" "$out/$name" # 取过的不再写一遍，文件的修改时间才看得出备份停了
 }
 ```
 
@@ -175,7 +175,7 @@ ls -l /var/backups/hop-from-server
 15 1-23/6 * * * /usr/local/sbin/hop-backup-fetch
 ```
 
-文件名是服务器备份的时间。**备份停了 hop 不会告诉你**，所以在这台机器上看最新一份的时间，超过 12 小时没有新的就报警，接到你现有的监控上。旧的备份在这里不会自动删除。
+文件名是服务器备份的时间。**备份停了 hop 不会告诉你**，所以在这台机器上看最新一份的修改时间，超过 13 小时没有新的，就是连着两次没有取到，应该报警。把它接到你现有的监控上。旧的备份在这里不会自动删除。
 
 ### 4. 解密
 
