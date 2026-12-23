@@ -14,7 +14,7 @@
 - `internal/notify` — 通知：看机器的状态和新的事件，先记进 `alerts` 再发到 ntfy 或 webhook。文字在 `message.go`，每一种的样子在 `testdata/messages.txt`。
 - `internal/serve` — 把上面各部分组装成运行中的 hop，`hop serve` 和 `internal/e2e` 的端到端测试共用。
 - `deploy/` — systemd 服务和反向代理的配置示例。
-- `docs/`、`zensical.toml` — 文档站，`docs/` 里的每个 `.md` 都会发布，草稿和内部说明不放进去。`internal/docs` 只有测试，检查目录、写法和截图；`internal/demo` 是拍截图用的示例，真实的页面加虚构的数据，不编进 hop。
+- `docs/`、`zensical.toml` — 文档站，`docs/` 里的每个 `.md` 都会发布，草稿和内部说明不放进去。`internal/docs` 只有测试，检查目录、写法、截图和内容有没有漏；`internal/demo` 是拍截图用的示例，真实的页面加虚构的数据，不编进 hop。
 
 ## 常用命令
 
@@ -35,10 +35,24 @@
 
 ## 文档
 
-- `README.md` — 只写给使用 hop 的人。开发信息放本文件或 `kb/docs/`；改了使用者能感知的行为或限制，同步改它。
-- `kb/docs/deploy.md` — 部署、备份、恢复、升级、回退，打开通知，加入直连的机器，人和公钥的日常维护。改 `hop` 的启动参数、数据目录、`deploy/`、数据库格式之前先读，改完同步。改了里面的命令，要在全新的虚拟机上照着执行一遍。
-- `kb/docs/your-computer.md` — 每个人怎么配置自己的电脑，登录不上时怎么办。改 ssh 配置的写法、`known-hosts`、登录失败的英文说明时同步。
-- `kb/docs/docs-site.md` — 文档站怎么写、预览、重拍截图、升级 Zensical、发布。改 `docs/`、`zensical.toml`、`internal/demo` 之前先读。改了网页的样子，照它重拍用到的截图。
+`docs/` 写给使用 hop 的人，每个 `.md` 都会发布到 <https://reorx.github.io/hop/>；开发信息放本文件或 `kb/docs/`。改之前先读 `kb/docs/docs-site.md`：怎么写、预览、重拍截图、升级 Zensical、发布。
+
+改了使用者能感知的行为或限制，在同一个提交里改对应的页面：
+
+| 改了什么 | 同步哪里 |
+|---|---|
+| 机器的状态，登录失败的英文说明，启动设置，通知，记录的种类 | `make docs` 会说出缺哪一句、该写进哪一页 |
+| `ssh hop` 的命令和输出 | `docs/reference/commands.md` 重新生成，见「约定」；用到它的页面里的输出 |
+| 网页的样子和文案 | 引用了这些字的页面，`make docs-shots` 重拍截图 |
+| `internal/install` | `docs/machines/on-the-machine.md` |
+| 直连的检查和重连 | `docs/machines/direct.md`、`docs/machines/status.md` |
+| ssh 配置的写法、`known-hosts` | `docs/login/setup.md`、`docs/quick-start.md` |
+| 启动参数、数据目录、数据库格式、`deploy/` | `docs/deploy/` 里的 `install.md`、`backup.md`、`upgrade.md` |
+| `--json` 和 webhook 的格式 | `docs/reference/json.md` |
+| 谁能看到、能做什么，能防住什么 | `docs/people/access.md`、`docs/reference/security.md` |
+| 主要功能和限制 | `README.md`，它只留概要，细节在文档站 |
+
+改了页面里的命令，要在全新的虚拟机上照着执行一遍。
 
 ## 约束
 

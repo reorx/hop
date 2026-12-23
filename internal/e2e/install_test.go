@@ -201,7 +201,7 @@ func TestVMKeysFollowAccess(t *testing.T) {
 	want("granted a machine", "alice", "dave", "erin")
 	dave.run(login, "id -un").want(t, 0, "root")
 
-	// kb/docs/deploy.md tells how to let a key in through hop only.
+	// docs/people/keys.md tells how to let a key in through hop only.
 	w.mustRoot(`sed -i 's/^\(ssh-ed25519 .* hop:dave\)$/from="127.0.0.1" \1/' /root/.ssh/authorized_keys; grep -q '^from="127.0.0.1" .* hop:dave$' /root/.ssh/authorized_keys`)
 	dave.run(login, "id -un").want(t, 0, "root")
 	paste("grant dave --machine vendor-b", 1)

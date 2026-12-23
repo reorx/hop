@@ -249,7 +249,7 @@ func (s *site) showLoginAs(w http.ResponseWriter, r *http.Request, code int, add
 	s.show(w, r, code, "login", frame{Title: "登录", Address: address}, v)
 }
 
-// sshConfig is the same as in kb/docs/your-computer.md.
+// sshConfig is the same as in docs/login/setup.md.
 func (s *site) sshConfig() string {
 	return fmt.Sprintf(`Host hop
   HostName %s

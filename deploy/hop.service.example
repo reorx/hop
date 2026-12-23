@@ -1,4 +1,4 @@
-# hop 的系统服务。用法见 kb/docs/deploy.md。
+# hop 的系统服务。用法见 docs/deploy/install.md。
 # 复制成 /etc/systemd/system/hop.service，把两处 hop.example.com 改成自己的域名。
 
 [Unit]
@@ -9,7 +9,7 @@ StartLimitIntervalSec=0
 
 [Service]
 User=hop
-# 通知的设置，写法见 kb/docs/deploy.md 的「通知」。没有这个文件就不发通知。
+# 通知的设置，写法见 docs/deploy/alerts.md。没有这个文件就不发通知。
 EnvironmentFile=-/etc/hop.env
 ExecStart=/usr/local/bin/hop serve --addr hop.example.com:17300 --public-url https://hop.example.com
 Restart=always

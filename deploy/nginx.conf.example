@@ -1,4 +1,4 @@
-# hop 前面的反向代理，用 nginx。证书要自己准备。用法见 kb/docs/deploy.md。
+# hop 前面的反向代理，用 nginx。证书要自己准备。用法见 docs/deploy/install.md。
 # 复制成 /etc/nginx/conf.d/hop.conf，把 hop.example.com 改成自己的域名，证书改成自己的路径。
 
 server {

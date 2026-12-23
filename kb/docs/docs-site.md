@@ -26,7 +26,7 @@ tags:
 
 需要先装好 `uv`（`brew install uv`）。Zensical 不用装，第一次执行时自动下载。
 
-想看在 GitHub 上是什么样子，用 `gh markdown-preview docs/quick-start.md`。它是 `gh` 的扩展，用 `gh extension install yusukebe/gh-markdown-preview` 安装，会把这一页的内容发给 GitHub 转换。
+想看在 GitHub 上是什么样子，用 `gh markdown-preview docs/quick-start.md`。它是 `gh` 的扩展，用 `gh extension install yusukebe/gh-markdown-preview` 安装，会把这一页的内容发给 GitHub 转换。它和 GitHub 有两处不同，不用管：浅色和深色两张图会一起显示，路径以 `../` 开头的图片显示不出来。
 
 ### 加一页、改名、删除
 
@@ -63,6 +63,22 @@ tags:
 ![记录：接入、上下线和登录](../images/log-dark.png#gh-dark-mode-only)
 ```
 
+## 哪些内容不能漏
+
+有五类内容必须逐条写到，由 `internal/docs/coverage_test.go` 检查。代码里多了一种、改了文字，`make docs` 就失败，并说出缺哪一句、来自哪个文件、该写进哪一页：
+
+| 内容 | 写在哪 | 怎样算写到了 |
+|---|---|---|
+| 机器的状态 | `machines/status.md` | 第一列叫“状态”的表里有这一行 |
+| 登录失败的英文提示 | `login/troubleshooting.md` | 有一个小标题就是这句话，放在反引号里，机器名写 `vendor-a` |
+| 启动参数和环境变量 | `reference/settings.md` | 第一列叫“设置”的表里，参数和环境变量两个名字都有 |
+| 通知的种类 | `deploy/alerts.md` | 第一列叫“写法”的表里有这一行 |
+| 记录的种类 | `reference/json.md` | 第一列叫 `kind` 的表里有这一行 |
+
+反过来，代码里已经没有的，页面上还留着，也不通过。检查只看有没有写到，写得对不对要自己看。
+
+它按名字找代码里的函数和常量。改了那边的名字，检查会失败并说出找不到哪一个，在 `coverage_test.go` 里跟着改。
+
 ## “命令”这一页
 
 `docs/reference/commands.md` 由程序从 `ssh hop` 的命令表生成，不要手改。改了命令之后执行：
@@ -91,7 +107,7 @@ make docs-shots SHOTS="log edit"
 - 示例里总是下午 3 点，数据每次都一样。同一天重拍，文件一模一样；换一天，只有日期不同。所以没有改到的图不用重拍，免得仓库里白白多出一批图片。
 - 拍完逐张看一遍再提交：有没有切掉半行字，缩进正文之后字看不看得清。
 
-加一张：在脚本的 `all` 里加名字，在 `shoot` 里写打开哪个地址、点什么、拍到哪里为止，再把两行图片写进页面。没有页面用到的图片，检查不通过。
+加一张：在脚本的 `all` 里加名字，在 `shoot` 里写打开哪个地址、点什么、拍到哪里为止，再把两行图片写进页面。没有页面用到的图片，检查不通过。首页的示意图 `how-it-works-light.svg` 和 `-dark.svg` 是手工画的，两张只有颜色不同，要一起改。
 
 - 宽度用默认的 700 px，和正文一样宽，字不会缩小。要同时看到左右两栏才用 1100 px。
 - 每张不超过 150 KB，超过时脚本会失败，少拍一点就行。
@@ -124,7 +140,8 @@ Zensical 还没到 1.0，小版本也可能改写法。不需要新功能时可�
 ## 相关文件
 
 - `zensical.toml` — 目录、搜索、配色等全部配置
-- `internal/docs/check_test.go` — 每一条检查，`docs_test.go` 里有每一条通过和不通过的例子
+- `internal/docs/check_test.go` — 写法的每一条检查，`docs_test.go` 里有每一条通过和不通过的例子
+- `internal/docs/coverage_test.go` — 五类内容有没有漏
 - `internal/cli/docs_test.go` — 生成“命令”这一页
 - `internal/demo/`、`scripts/docs-shots.sh` — 示例数据和拍截图
 - `kb/plans/2026-12-23-docs-site/index.md` — 为什么选 Zensical，每一页要讲什么

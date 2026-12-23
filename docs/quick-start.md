@@ -53,7 +53,7 @@ ED25519 key fingerprint is SHA256:Hb6t5ic9gLkAE7zGzzLysIxNbroZ8K8yWfgUkZNbyEE.
 Are you sure you want to continue connecting (yes/no/[fingerprint])?
 ```
 
-看到“还没有机器”，或者机器的列表，就设置好了。看到别的，见 [设置自己的电脑](login/setup.md)。
+看到“还没有机器”和怎么接入第一台的说明，或者机器的列表，就设置好了。看到别的，见 [设置自己的电脑](login/setup.md#3-核对-hop-的主机密钥)。
 
 ## 3. 接入机器
 
@@ -105,7 +105,7 @@ ssh hop confirm vendor-a K7QF-2MXA-9DTE-T4VN
 ssh root@cloud-1.example.com 'cat /etc/ssh/ssh_host_*_key.pub' | ssh hop add cloud-1 cloud-1.example.com
 ```
 
-hop 会先连一次，主机公钥一致才加入。输出里有一条**补装公钥的命令**，粘贴到自己的电脑上执行。
+hop 会先连一次，主机公钥一致才加入。输出里还有两条命令，按顺序在自己的电脑上执行：先取回主机密钥，再执行最后那条**补装公钥的命令**。
 
 这样的机器最好先设置一下，免得一个人登录失败连累别人，见 [加入 hop 能直接连到的机器](machines/direct.md)。
 

@@ -55,6 +55,10 @@
 .md-typeset img{border:1px solid var(--line)}
 .md-nav__link--active{font-weight:700;box-shadow:inset 3px 0 0 var(--ink)}
 
+/* 表格里的参数、文件名不从中间断开，第一列放得下时不换行 */
+.md-typeset table:not([class]) code{word-break:normal}
+@media (min-width:60em){.md-typeset table:not([class]) td:first-child code{white-space:nowrap}}
+
 /* 提示块：灰底，左边一条线。GitHub 的写法标题只有英文，这里换成中文 */
 .md-typeset .admonition.admonition{--mark:var(--ink);border:0;border-left:4px solid var(--mark);background:var(--soft);box-shadow:none}
 .md-typeset .admonition.admonition:is(.important,.warning,.caution){--mark:var(--red)}
