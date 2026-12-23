@@ -177,7 +177,7 @@ tar tf hop-backup.tar
 
 ### 定时备份，加密后传到别处
 
-手动备份容易忘。可以让服务器定时备份，并用 [age](https://age-encryption.org) 加密：服务器上只放公钥，拿到服务器或备份存放处的人都解不开。
+手动备份容易忘。可以让服务器定时备份，并用 [age](https://age-encryption.org) 加密：服务器上只放公钥，备份被人拿到也打不开。它保护的是存放备份的地方，能用 root 登录服务器的人本来就能读到 hop 的数据。
 
 在自己的电脑上生成一对密钥，把公钥传到服务器。`hop-backup.key` 是私钥，丢了备份就打不开，另外存一份到密码管理器，不要和备份放在一起。`-pq=false` 生成传统格式的密钥，服务器上发行版自带的旧版 age 才认得；电脑上的 age 旧于 1.3 时去掉这个参数。
 
@@ -197,14 +197,15 @@ set -eu
 umask 077
 out=/var/backups/hop-encrypted
 work=$(mktemp -d /run/hop-backup.XXXXXX) # /run 是内存盘，明文不落硬盘
-trap 'rm -rf "${work:?}"' EXIT
+trap 'rm -rf "${work:?}" "${out:?}/.part"' EXIT
 chown hop:hop "$work"
 cd /
 runuser -u hop -- /usr/local/bin/hop backup "$work/data" >/dev/null
 [ ! -f /etc/hop.env ] || cp /etc/hop.env "$work/data/hop.env"
 tar -C "$work/data" -cf "$work/backup.tar" .
 mkdir -p "$out"
-age -R /etc/hop-backup.pub -o "$out/$(date +%Y%m%d-%H%M%S).tar.age" "$work/backup.tar"
+age -R /etc/hop-backup.pub -o "$out/.part" "$work/backup.tar"
+mv "$out/.part" "$out/$(date +%Y%m%d-%H%M%S).tar.age" # 写完才改名，磁盘写满时不会留下解不开的备份
 find "$out" -name '*.tar.age' -mtime +30 -delete
 ```
 
@@ -250,13 +251,15 @@ ls -l /var/backups/hop-encrypted
   age -d -i hop-backup.key 备份文件.tar.age > hop-backup.tar
   ```
 
+  新版 age 解密时会先显示一行 warning，说以后可能被量子计算机解开，不影响恢复。
+
   这种备份里带着通知设置 `hop.env`。解包到 `/var/lib/hop` 之后，在服务器上把它挪回原处，再启动 hop：
 
   ```sh
   [ ! -f /var/lib/hop/hop.env ] || { mv /var/lib/hop/hop.env /etc/hop.env; chown root:root /etc/hop.env; chmod 600 /etc/hop.env; }
   ```
 
-  用完删掉电脑上解密出来的 `hop-backup.tar`，它是明文。
+  用完删掉电脑上解密出来的 `hop-backup.tar`，它是明文。换了服务器的，要在新服务器上再设置一次定时备份。
 
 ## 恢复，或者换一台服务器
 
@@ -384,7 +387,16 @@ systemctl start hop
    rm -rf /usr/local/bin/hop /usr/local/bin/hop.old /var/lib/hop /var/backups/hop /etc/hop.env
    ```
 
-3. 从反向代理的配置里去掉 hop 那一段，让它重新读取配置（Caddy 是 `systemctl reload caddy`），再收回防火墙和安全组里的 17300 端口。
+3. 设置过 [定时备份](#定时备份加密后传到别处) 的，再删掉它。`/var/backups/hop-encrypted` 里还要保留的备份先取走：
+
+   ```sh
+   systemctl disable --now hop-backup.timer
+   rm /etc/systemd/system/hop-backup.service /etc/systemd/system/hop-backup.timer
+   systemctl daemon-reload
+   rm -rf /usr/local/sbin/hop-backup-encrypted /etc/hop-backup.pub /var/backups/hop-encrypted
+   ```
+
+4. 从反向代理的配置里去掉 hop 那一段，让它重新读取配置（Caddy 是 `systemctl reload caddy`），再收回防火墙和安全组里的 17300 端口。
 
 ## 主机密钥丢了会怎样
 
