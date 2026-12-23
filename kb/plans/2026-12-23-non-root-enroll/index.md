@@ -9,7 +9,7 @@ tags:
 
 # 没有 root 权限也能接入机器
 
-**状态**：等用户确认。
+**状态**：用户 2026-12-23 已确认，按 [实施步骤](#实施步骤) 开发。
 
 ## PRD
 
@@ -304,7 +304,7 @@ hop 的回答：
 
 ### 风险与待定
 
-- **推送和上线都要用户同意**。推送就会公开；升级线上的 hop，正在用的登录都会断开，机器约 10 秒后自己连回来，之后可以重新登录。
+- **推送和上线都要用户同意**，动手之前各再问一次。推送就会公开；升级线上的 hop，正在用的登录都会断开，机器约 10 秒后自己连回来，之后可以重新登录。
 - **机器的规矩要机器的主人说了算**。普通用户也能接入之后，有人可能没跟机器的管理员打招呼就接了进来。hop 这边仍然要管理员核对才放行；文档里写明先征得机器主人的同意。
 - **机器的 hop 密钥放在家目录里**，能登录这个用户的人都读得到。拿到它最多冒充这台机器连到 hop，看不到别人登录的内容，主机密钥对不上时 ssh 会警告。用 root 接入、以 root 登录的机器，现在也是这样。写进 `docs/reference/security.md`。
 - **家目录在开机时还没有挂载**（网络盘，或者登录时才解密的），用户服务起不来，要等这个用户登录一次。没有单独处理，`--check` 能看出程序没有在运行。
@@ -340,6 +340,7 @@ hop 的回答：
 - 开头判断装在哪里：root 而且有 systemd，和现在一样；否则装在家目录。去掉 `need_root` 和 `need_systemd`。`dir`、`key`、`known_hosts`、`state` 等变量按这个设；家目录从 `getent passwd` 取，不用 `HOME`，`su` 过来时它可能是别人的。
 - 装在家目录时：
   - **程序**：要有 `ssh`、`ssh-keygen`、`ssh-keyscan`、`timeout`、`flock`、`setsid`、`getent`、`sha256sum`。不要求 `sshd` 命令在 `PATH` 里，也不要求 `useradd`、`runuser`。临时目录用 `mktemp -d`，写不了 `/run`。
+  - **用户名**：不合 `ops` 的 `checkUser` 的，例如域用户 `deploy@example.com`，登记之前就说明 hop 不支持这样的用户名，不改动机器。
   - **找 sshd**：依次试 `SSH_CONNECTION` 里的端口、22、`ss -ltnH` 列出的其他端口，先试 `127.0.0.1`。能回 `SSH-` 开头的，还要通过下面的试登录才算数：别的程序也可能带 SSH 服务，例如代码托管。
   - **主机公钥**：`ssh-keyscan` 从选中的端口取，sshd 实际出示什么就登记什么。
   - **试登录**：生成一把临时密钥，在 `authorized_keys` 末尾加一行 `restrict,command="echo …"`，用 `-o LogLevel=VERBOSE` 登录一次，再删掉这一行；脚本中途退出也要删掉。输出里有 `partial success`，说明公钥被接受了，还要别的验证，算通过，提醒一句。
@@ -367,14 +368,13 @@ hop 的回答：
 
 ### 实施步骤
 
-第 1、2 步改的文件不重叠，登记协议以上面的表为准，可以同时做；第 3 步起要等前两步都完成。
+第 1、2 步改的文件不重叠，登记协议以上面的表为准，可以同时做。第 2 步只有“问要用哪个用户接入”和报告怎么启动要等第 1 步的登记协议，其余的今天的 hop 就够用。每一步自己验证自己的结果：脚本要在真的机器上跑过才算写完，所以虚拟机测试和脚本放在同一步。
 
-- [ ] **1. 服务端和文字**：`internal/store`、`internal/ops`、`internal/sshd`、`internal/text`、`internal/cli`、`internal/httpd`、`internal/notify`，和 `docs/reference/commands.md`、`docs/reference/json.md`。先写测试
-- [ ] **2. 脚本**：`internal/install`。先在一台 Debian 12 虚拟机上走通接入、检查、修复、卸载
-- [ ] **3. 虚拟机测试**：`internal/e2e/install_test.go`、`vm_test.go`，四个系统全过，加上重启
-- [ ] **4. 文档和截图**：`docs/`、`README.md`、`AGENTS.md`。在全新的虚拟机上照着“在机器上执行接入命令”那一页，用普通用户做一遍
-- [ ] **5. 升级线上的 hop**：先得到用户同意。升级前备份，升级后请用户用一台没有 root 权限的机器走一遍
-- [ ] **6. 推送**：另外得到用户同意。推送就会公开，文档站跟着更新
+- [ ] **1. 服务端和文字**：先是登记协议（`internal/store`、`internal/ops`、`internal/sshd`），单独提交；再是文字（`internal/text`、`internal/cli`、`internal/httpd`、`internal/notify`），和 `docs/reference/commands.md`、`docs/reference/json.md`。先写测试
+- [ ] **2. 脚本和虚拟机测试**：`internal/install`、`internal/e2e/install_test.go`、`vm_test.go`、`scripts/install-linux.sh`。先在一台 Debian 12 虚拟机上走通接入、检查、修复、卸载，再让四个系统全过，加上重启
+- [ ] **3. 文档、截图，照着做一遍**：`docs/` 的其余页面、`README.md`、`AGENTS.md`。在全新的虚拟机上照着“在机器上执行接入命令”那一页，用普通用户做一遍；再对照验收标准逐条给出结果
+- [ ] **4. 升级线上的 hop**：准备好之后，动手之前再问用户一次。升级前备份，升级后请用户用一台没有 root 权限的机器走一遍
+- [ ] **5. 推送**：动手之前另外问用户。推送就会公开，文档站跟着更新。最好在用户用自己的机器试过之后，发现的问题可以先改好
 
 ### 测试与验证
 
