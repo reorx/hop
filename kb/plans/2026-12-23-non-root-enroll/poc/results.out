@@ -1,0 +1,177 @@
+======== A user service, then a reboot that nobody helps along (an earlier version of the prototype) ========
+################ debian-12, systemd
+sshd: 127.0.0.1:22
+host keys: ssh-rsa ecdsa-sha2-nistp256 ssh-ed25519 
+trial login: works
+kept up by: systemd
+check: X7ZR-S6B2-S8P4-5F6P
+核对通过，已放行 sd-debian-12。约 10 秒后它会自动连上，之后就能登录：
+login works after 11 s: deploy on lima-hop-nonroot-debian-12, up 264 s
+--- rebooting, nobody logs in to it
+login works after 4 s: deploy on lima-hop-nonroot-debian-12, up 3 s
+it is a new boot
+sessions: 5 1000 deploy ;
+    PID    PPID USER     COMMAND
+    386     373 deploy   ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_ed25519 -p 17399 -o IdentitiesO
+################ ubuntu-24.04, systemd
+sshd: 127.0.0.1:22
+host keys: ecdsa-sha2-nistp256 ssh-rsa ssh-ed25519 
+trial login: works
+kept up by: systemd
+check: B2ZG-5FXQ-FMRN-ZUP6
+核对通过，已放行 sd-ubuntu-24-04。约 10 秒后它会自动连上，之后就能登录：
+login works after 11 s: deploy on lima-hop-nonroot-ubuntu-24-04, up 277 s
+--- rebooting, nobody logs in to it
+login works after 6 s: deploy on lima-hop-nonroot-ubuntu-24-04, up 6 s
+it is a new boot
+sessions: 5 1000 deploy - - active no -;
+    PID    PPID USER     COMMAND
+    775     695 deploy   ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_ed25519 -p 17399 -o IdentitiesO
+################ almalinux-9, systemd
+sshd: 127.0.0.1:22
+host keys: ssh-rsa ecdsa-sha2-nistp256 ssh-ed25519 
+trial login: works
+kept up by: systemd
+check: RLUF-U3KP-K2QQ-CJSR
+核对通过，已放行 sd-almalinux-9。约 10 秒后它会自动连上，之后就能登录：
+login works after 12 s: deploy on lima-hop-nonroot-almalinux-9, up 300 s
+--- rebooting, nobody logs in to it
+login works after 10 s: deploy on lima-hop-nonroot-almalinux-9, up 6 s
+it is a new boot
+sessions: 6 1000 deploy n/a active no ;
+    PID    PPID USER     COMMAND
+   1034    1012 deploy   ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_ed25519 -p 17399 -o IdentitiesO
+
+======== cron instead, then a reboot (the same earlier version) ========
+################ auto-debian-12
+before: deploy
+    PID    PPID COMMAND
+   1102       1 /bin/sh /home/deploy/.config/hop/dial
+   1110    1102 ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_
+after the reboot, 7 s later: deploy, up 4 s
+    PID    PPID COMMAND
+    361       1 /usr/sbin/cron -f
+    369     361 /usr/sbin/CRON -f
+    379     377 /bin/sh /home/deploy/.config/hop/dial
+    382     379 ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_
+people logged in: 0
+################ cron-ubuntu-24-04
+before: deploy
+    PID    PPID COMMAND
+   1565       1 /bin/sh /home/deploy/.config/hop/dial
+   1573    1565 ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_
+after the reboot, 7 s later: deploy, up 5 s
+    PID    PPID COMMAND
+    618       1 /usr/sbin/cron -f -P
+    621     618 /usr/sbin/CRON -f -P
+    683     654 /bin/sh /home/deploy/.config/hop/dial
+    694     683 ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_
+people logged in: 0
+################ cron-almalinux-9
+before: deploy
+    PID    PPID COMMAND
+   1541       1 /bin/sh /home/deploy/.config/hop/dial
+   1549    1541 ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_
+after the reboot, 9 s later: deploy, up 5 s
+    PID    PPID COMMAND
+   1010       1 /usr/sbin/crond -n
+   1014    1010 /usr/sbin/CROND -n
+   1039    1038 /bin/sh /home/deploy/.config/hop/dial
+   1041    1039 ssh -N -T -F /dev/null -i /home/deploy/.config/hop/id_
+people logged in: 0
+
+======== The cases that are less common ========
+################ debian
+polkit: none
+came through sshd: port 22
+listening ports that anybody sees: 22 5355 
+trial login at 127.0.0.1:22: works
+XDG_RUNTIME_DIR was set
+no linger: Could not enable linger: Access denied
+no crontab: You (deploy) are not allowed to use this program (crontab)
+started at boot by: nobody
+check: 2PZ8-ECBL-KFSH-PCK3
+核对通过，已放行 again-debian。约 10 秒后它会自动连上，之后就能登录：
+=> login through hop works after 11 s: deploy, up 644 s
+logged in there: 0
+    PID    PPID COMMAND
+    946       1 /bin/sh /home/deploy/.config/hop/dial
+    953     946 ssh -N -T -F /dev/null -i /home/deploy/.conf
+--- sshd -T as an ordinary user
+without a key: sshd: no hostkeys available -- exiting.
+with one: port 22;pubkeyauthentication yes;authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2;
+--- starting it again through the login that it carries
+in 2 s: the program
+=> login through hop works after 1 s: deploy, up 649 s
+--- a reboot
+it is a new boot: yes
+again-debian
+
+状态      离线，今天 19:05 起
+谁能登录  alice（管理员）
+somebody logs in and starts it by hand
+a second one says: already running
+=> login through hop works after 0 s: deploy, up 13 s
+################ ubuntu
+HOME after su: /home/deploy, after sudo -u: /home/deploy
+came another way: no SSH_CONNECTION
+listening ports that anybody sees: 22 
+trial login at 127.0.0.1:22: works
+XDG_RUNTIME_DIR was not set
+started at boot by: service
+check: JQDY-MY4L-EMAC-485X
+核对通过，已放行 again-ubuntu。约 10 秒后它会自动连上，之后就能登录：
+=> login through hop works after 11 s: deploy, up 646 s
+Linger=yes
+active
+--- sshd -T as an ordinary user
+without a key: sshd: no hostkeys available -- exiting.
+with one: port 22;pubkeyauthentication yes;authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2;
+--- starting it again through the login that it carries
+in 2 s: the service
+=> login through hop works after 0 s: deploy, up 650 s
+################ almalinux
+active active 
+--- sshd that wants a key and a password
+trial login at 127.0.0.1:2222: the key is accepted, it asks for more: deploy@127.0.0.1: Permission denied (password).
+FAIL: hop said no, exit code 3
+--- no systemd, no cron, port 2223
+0
+came through sshd: port 2223
+listening ports that anybody sees: 22 111 2222 2223 
+trial login at 127.0.0.1:2223: works
+XDG_RUNTIME_DIR was not set
+no systemd here
+no crontab: You (deploy) are not allowed to use this program (crontab)
+started at boot by: nobody
+check: EP6M-CDFE-8PLT-EGR3
+核对通过，已放行 again-alma。约 10 秒后它会自动连上，之后就能登录：
+=> login through hop works after 11 s: deploy, up 644 s
+port here: 2223
+    PID    PPID COMMAND
+   1983       1 /bin/sh /home/deploy/.config/hop/dial
+   1990    1983 ssh -N -T -F /dev/null -i /home/deploy/.conf
+--- sshd -T as an ordinary user
+without a key: /etc/ssh/sshd_config: Permission denied
+with one: /etc/ssh/sshd_config: Permission denied;
+--- starting it again through the login that it carries
+in 2 s: the program
+=> login through hop works after 0 s: deploy, up 649 s
+
+======== AlmaLinux 8, emulated ========
+[19:06:04] making the machine
+PRETTY_NAME="AlmaLinux 8.10 (Cerulean Leopard)"
+4.18.0-553.124.4.el8_10.aarch64
+[19:07:16] it runs
+systemd systemd 239 (239-82.el8_10.16), OpenSSH_8.0p1, OpenSSL 1.1.1k  FIPS 25 Mar 2021, SELinux Enforcing, crond active
+[19:07:18] enrolling as deploy
+came through sshd: port 22
+listening ports that anybody sees: 22 111 
+trial login at 127.0.0.1:22: works
+XDG_RUNTIME_DIR was set
+started at boot by: service
+check: WHU7-546R-E688-QW2D
+核对通过，已放行 alma8。约 10 秒后它会自动连上，之后就能登录：
+[19:07:25] login through hop works: deploy, Linger=yes, service active
+[19:07:25] a reboot
+[19:08:11] back after 45 s: deploy, up 33 s, people logged in: 0
