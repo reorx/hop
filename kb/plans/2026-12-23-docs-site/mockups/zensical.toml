@@ -1,0 +1,89 @@
+# hop 的文档站。本机预览：make docs-serve；构建并检查坏链接：make docs。
+
+[project]
+site_name = "hop"
+site_url = "https://reorx.github.io/hop/"
+site_description = "用 ssh 名字.hop 登录分散在各处的服务器"
+site_dir = "dist/docs"
+extra_css = ["style/hop.css"]
+# 不写 repo_url：主题会让读者的浏览器去请求 GitHub 的接口。
+nav = [
+  { "首页" = "index.md" },
+  { "快速开始" = "quick-start.md" },
+  { "登录机器" = [
+    { "设置自己的电脑" = "login/setup.md" },
+    { "登录和传文件" = "login/connect.md" },
+    { "使用网页" = "login/web.md" },
+    { "登录不上时" = "login/troubleshooting.md" },
+  ] },
+  { "管理机器" = [
+    { "接入从外面连不进去的机器" = "machines/enroll.md" },
+    { "加入 hop 能直接连到的机器" = "machines/direct.md" },
+    { "机器的状态和记录" = "machines/status.md" },
+    { "修改、断开和吊销" = "machines/manage.md" },
+    { "在机器上执行接入命令" = "machines/on-the-machine.md" },
+  ] },
+  { "管理人" = [
+    { "加人和开放机器" = "people/access.md" },
+    { "机器上的公钥" = "people/keys.md" },
+  ] },
+  { "部署和维护" = [
+    { "部署 hop" = "deploy/install.md" },
+    { "设置通知" = "deploy/alerts.md" },
+    { "备份、恢复和换服务器" = "deploy/backup.md" },
+    { "升级和回退" = "deploy/upgrade.md" },
+  ] },
+  { "参考" = [
+    { "命令" = "reference/commands.md" },
+    { "服务器设置" = "reference/settings.md" },
+    { "JSON 和 webhook" = "reference/json.md" },
+    { "安全和限制" = "reference/security.md" },
+  ] },
+]
+
+[project.theme]
+language = "zh"
+font = false # 不从 Google 加载字体，字体在 style/hop.css 里
+logo = "style/icon.svg"
+favicon = "style/icon.svg"
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.sections",
+  "navigation.top",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "现在跟随系统，点一下换成浅色"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "现在是浅色，点一下换成深色"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "现在是深色，点一下跟随系统"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/reorx/hop"
+name = "GitHub 上的 hop"
+
+[project.markdown_extensions]
+attr_list = {}
+toc.permalink = true
+# 默认会把标题里的中文从锚点里去掉
+toc.slugify.object = "pymdownx.slugs.slugify"
+toc.slugify.kwds.case = "lower"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+# GitHub 的提示块：> [!NOTE]
+pymdownx.quotes.callouts = true
