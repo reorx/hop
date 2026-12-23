@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/reorx/hop/internal/ops"
+	"github.com/reorx/hop/internal/store"
 )
 
 const (
@@ -34,16 +36,17 @@ const (
 	enrollInvalidCode = 3
 	enrollKeyInUse    = 4
 	enrollTooOften    = 5
+	enrollOtherUser   = 6 // the answer has the name and the user of the invitation
 )
 
 // Enroller is what machines can ask for before anybody has let them in; *ops.Ops.
 type Enroller interface {
 	Enroll(ctx context.Context, r ops.EnrollRequest) (ops.EnrollResult, error)
-	LoginKeys(ctx context.Context, key ssh.PublicKey) (ops.EnrollResult, error)
+	LoginKeys(ctx context.Context, key ssh.PublicKey, startup string) (ops.EnrollResult, error)
 }
 
-// serveEnroll answers one command: an invite code, or keys. The key of the
-// connection says which machine it is.
+// serveEnroll answers one command: an invite code with a report as its input, or
+// keys. The key of the connection says which machine it is.
 func (s *Server) serveEnroll(ctx context.Context, conn *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request, key ssh.PublicKey) {
 	go refuseRequests(reqs)
 	allowed := s.enrolling.allow(sourceOf(conn.RemoteAddr()), time.Now())
@@ -84,6 +87,7 @@ func (s *Server) enrollSession(ctx context.Context, conn *ssh.ServerConn, c ssh.
 func (s *Server) enroll(ctx context.Context, channel ssh.Channel, command string, key ssh.PublicKey, ip string) int {
 	result, err := s.register(ctx, channel, command, key, ip)
 	var inUse *ops.KeyInUseError
+	var otherUser *store.OtherUserError
 	var malformed malformedReport
 	switch {
 	case err == nil:
@@ -95,7 +99,11 @@ func (s *Server) enroll(ctx context.Context, channel ssh.Channel, command string
 	case errors.As(err, &inUse):
 		fmt.Fprintln(channel.Stderr(), "this key belongs to somebody else")
 		return enrollKeyInUse
-	case errors.As(err, &malformed), errors.Is(err, ops.ErrHostKeys):
+	case errors.As(err, &otherUser):
+		io.WriteString(channel, enrollAnswer(ops.EnrollResult{Name: otherUser.Name, User: otherUser.User}))
+		fmt.Fprintln(channel.Stderr(), err)
+		return enrollOtherUser
+	case errors.As(err, &malformed), errors.Is(err, ops.ErrHostKeys), errors.Is(err, ops.ErrOwnUser), errors.Is(err, ops.ErrStartup):
 		fmt.Fprintln(channel.Stderr(), err)
 		return enrollMalformed
 	}
@@ -106,7 +114,11 @@ func (s *Server) enroll(ctx context.Context, channel ssh.Channel, command string
 
 func (s *Server) register(ctx context.Context, input io.Reader, command string, key ssh.PublicKey, ip string) (ops.EnrollResult, error) {
 	if command == commandKeys {
-		return s.Enroller.LoginKeys(ctx, key)
+		startup, err := parseStartup(input)
+		if err != nil {
+			return ops.EnrollResult{}, err
+		}
+		return s.Enroller.LoginKeys(ctx, key, startup)
 	}
 	r, err := parseReport(input)
 	if err != nil {
@@ -120,40 +132,57 @@ type malformedReport string
 
 func (m malformedReport) Error() string { return string(m) }
 
-// parseReport reads what a machine says about itself: lines of a key, a space
-// and a value.
+// parseReport reads what a machine says about itself. Which of the values make sense
+// together is up to ops.
 func parseReport(input io.Reader) (r ops.EnrollRequest, err error) {
-	text, err := io.ReadAll(io.LimitReader(input, maxReport+1))
-	if err != nil {
+	needed := map[string]*string{"hostname": &r.Hostname, "os": &r.OS, "arch": &r.Arch}
+	once := map[string]*string{"user": &r.User, "startup": &r.Startup, "instead-of": &r.InsteadOf}
+	maps.Copy(once, needed)
+	if err := parseLines(input, once, map[string]*[]string{"host-key": &r.HostKeys}); err != nil {
 		return r, err
 	}
-	if len(text) > maxReport {
-		return r, malformedReport("the report is longer than 16 KB")
-	}
-	once := map[string]*string{"hostname": &r.Hostname, "os": &r.OS, "arch": &r.Arch}
-	for line := range strings.Lines(string(text)) {
-		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
-		value = strings.TrimSpace(value)
-		field := once[key]
-		switch {
-		case key != "host-key" && field == nil:
-			return r, malformedReport(fmt.Sprintf("the report has a line that starts with %.20q", key))
-		case value == "":
-			return r, malformedReport("the report has no value for " + key)
-		case key == "host-key":
-			r.HostKeys = append(r.HostKeys, value)
-		case *field != "":
-			return r, malformedReport("the report has " + key + " twice")
-		default:
-			*field = value
-		}
-	}
-	for key, value := range once {
+	for key, value := range needed {
 		if *value == "" {
 			return r, malformedReport("the report lacks " + key)
 		}
 	}
 	return r, nil
+}
+
+// parseStartup reads what may come with the command keys: nothing, or how the machine
+// starts now.
+func parseStartup(input io.Reader) (startup string, err error) {
+	err = parseLines(input, map[string]*string{"startup": &startup}, nil)
+	return startup, err
+}
+
+// parseLines reads lines of a key, a space and a value. Keys of once come at most once.
+func parseLines(input io.Reader, once map[string]*string, often map[string]*[]string) error {
+	text, err := io.ReadAll(io.LimitReader(input, maxReport+1))
+	if err != nil {
+		return err
+	}
+	if len(text) > maxReport {
+		return malformedReport("the report is longer than 16 KB")
+	}
+	for line := range strings.Lines(string(text)) {
+		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		value = strings.TrimSpace(value)
+		field, list := once[key], often[key]
+		switch {
+		case field == nil && list == nil:
+			return malformedReport(fmt.Sprintf("the report has a line that starts with %.20q", key))
+		case value == "":
+			return malformedReport("the report has no value for " + key)
+		case list != nil:
+			*list = append(*list, value)
+		case *field != "":
+			return malformedReport("the report has " + key + " twice")
+		default:
+			*field = value
+		}
+	}
+	return nil
 }
 
 func enrollAnswer(r ops.EnrollResult) string {

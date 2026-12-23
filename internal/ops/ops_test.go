@@ -396,6 +396,113 @@ func TestEnrollRefusesBadReports(t *testing.T) {
 	})
 }
 
+// What a machine says about its login user has to be complete and make sense,
+// whatever the invitation says. Only then is it compared.
+func TestEnrollWithoutRoot(t *testing.T) {
+	inWorld(t, noon, func(w *world) {
+		in := w.invite("a", InviteOptions{})
+		request := func(user, startup, insteadOf string) EnrollRequest {
+			return EnrollRequest{Code: in.Code, Key: testKey(1), HostKeys: []string{keyLine(200, "")}, User: user, Startup: startup, InsteadOf: insteadOf}
+		}
+		before := w.machine("a")
+		for _, r := range []EnrollRequest{
+			request("deploy", "", "root"),
+			request("", "service", ""),
+			request("", "service", "root"),
+			request("", "", "root"),
+			request("deploy", "magic", "root"),
+			request("deploy", "Service", "root"),
+			request("deploy", "service", "deploy"),
+			request("deploy", "service", "Root"),
+			request("deploy@example.com", "service", "root"),
+			request("-oProxyCommand=x", "service", "root"),
+			request("de ploy", "service", "root"),
+			request("deploy\nroot", "service", "root"),
+			request("部署", "service", "root"),
+			request(strings.Repeat("a", 33), "service", "root"),
+		} {
+			if _, err := w.ops.Enroll(w.ctx, r); !errors.Is(err, ErrOwnUser) {
+				t.Errorf("%q, %q, %q: %v", r.User, r.Startup, r.InsteadOf, err)
+			}
+		}
+		var other *store.OtherUserError
+		if _, err := w.ops.Enroll(w.ctx, request("deploy", "cron", "")); !errors.As(err, &other) || *other != (store.OtherUserError{Name: "a", User: "root"}) {
+			t.Errorf("another user: %v", err)
+		}
+		if now := w.machine("a"); !reflect.DeepEqual(now, before) || w.kinds() != "person_added invited" {
+			t.Errorf("turned down, but now it is %+v, events %s", now, w.kinds())
+		}
+
+		r, err := w.ops.Enroll(w.ctx, request("deploy", "cron", "root"))
+		check(t, err)
+		if r.User != "deploy" || r.CheckCode == "" {
+			t.Errorf("%+v", r)
+		}
+		if m := w.machine("a"); m.LoginUser != "deploy" || m.Startup != store.StartupCron || m.LoginCommand() != "ssh deploy@a.hop" {
+			t.Errorf("%+v", m)
+		}
+	})
+}
+
+// Who the scripts belong to does not follow from the login user: root can install a
+// system service for another one.
+func TestScriptUser(t *testing.T) {
+	inWorld(t, noon, func(w *world) {
+		enroll := func(name, invited string, key byte, user, startup string) Machine {
+			in := w.invite(name, InviteOptions{User: &invited})
+			_, err := w.ops.Enroll(w.ctx, EnrollRequest{Code: in.Code, Key: testKey(key), HostKeys: []string{keyLine(200, "")}, User: user, Startup: startup})
+			check(t, err)
+			return w.machine(name)
+		}
+		for _, c := range []struct {
+			m    Machine
+			want string
+		}{
+			{enroll("system", "root", 1, "", ""), "root"},
+			{enroll("system-ubuntu", "ubuntu", 2, "", ""), "root"},
+			{enroll("own", "ubuntu", 3, "ubuntu", "service"), "ubuntu"},
+			{enroll("no-systemd", "root", 4, "root", "cron"), "root"},
+		} {
+			if got := c.m.ScriptUser(); got != c.want {
+				t.Errorf("%s: %s, want %s", c.m.Name, got, c.want)
+			}
+		}
+	})
+}
+
+func TestStartupAfterRepair(t *testing.T) {
+	inWorld(t, noon, func(w *world) {
+		w.pending("system", 1)
+		in := w.invite("own", InviteOptions{User: new("deploy")})
+		_, err := w.ops.Enroll(w.ctx, EnrollRequest{Code: in.Code, Key: testKey(2), HostKeys: []string{keyLine(200, "")}, User: "deploy", Startup: "manual"})
+		check(t, err)
+		for _, c := range []struct {
+			startup, want string
+			err           error
+		}{
+			{"", "manual", nil}, {"cron", "cron", nil}, {"", "cron", nil}, {"service", "service", nil}, {"service", "service", nil},
+			{"magic", "service", ErrStartup}, {"manual", "manual", nil},
+		} {
+			for key := byte(1); key <= 2; key++ {
+				_, err := w.ops.LoginKeys(w.ctx, testKey(key), c.startup)
+				if !errors.Is(err, c.err) {
+					t.Errorf("%q from machine %d: %v", c.startup, key, err)
+				}
+			}
+			if own, system := w.machine("own").Startup, w.machine("system").Startup; own != c.want || system != "" {
+				t.Errorf("after %q: %q and %q", c.startup, own, system)
+			}
+		}
+		_, err = w.ops.Revoke(w.ctx, w.alice, "own")
+		check(t, err)
+		_, err = w.ops.LoginKeys(w.ctx, testKey(2), "cron")
+		wantErr(t, err, ErrInvalidCode)
+		if m := w.machine("own"); m.Startup != "manual" {
+			t.Errorf("a revoked machine changed: %+v", m)
+		}
+	})
+}
+
 func TestLoginKeysForRepair(t *testing.T) {
 	inWorld(t, noon, func(w *world) {
 		w.pending("waiting", 1)
@@ -406,7 +513,7 @@ func TestLoginKeysForRepair(t *testing.T) {
 		must(w.ops.AddPerson(w.ctx, w.alice, "bob", []byte(keyLine(101, "")), asAdmin))
 
 		for key, name := range map[byte]string{1: "waiting", 2: "active"} {
-			got, err := w.ops.LoginKeys(w.ctx, testKey(key))
+			got, err := w.ops.LoginKeys(w.ctx, testKey(key), "")
 			check(t, err)
 			want := EnrollResult{Name: name, User: "root", LoginKeys: []string{keyLine(100, "hop:alice"), keyLine(101, "hop:bob")}}
 			if !reflect.DeepEqual(got, want) {
@@ -414,7 +521,7 @@ func TestLoginKeysForRepair(t *testing.T) {
 			}
 		}
 		for name, key := range map[string]byte{"revoked": 3, "a person's": 100, "unknown": 50} {
-			if _, err := w.ops.LoginKeys(w.ctx, testKey(key)); !errors.Is(err, ErrInvalidCode) {
+			if _, err := w.ops.LoginKeys(w.ctx, testKey(key), ""); !errors.Is(err, ErrInvalidCode) {
 				t.Errorf("key that is %s: %v", name, err)
 			}
 		}
@@ -422,7 +529,7 @@ func TestLoginKeysForRepair(t *testing.T) {
 		_, _, err = w.ops.Update(w.ctx, w.alice, active.Name, Settings{Until: new("2026-12-22")})
 		check(t, err)
 		time.Sleep(24 * time.Hour)
-		_, err = w.ops.LoginKeys(w.ctx, testKey(2))
+		_, err = w.ops.LoginKeys(w.ctx, testKey(2), "")
 		wantErr(t, err, ErrInvalidCode)
 	})
 }

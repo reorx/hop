@@ -18,6 +18,11 @@ var (
 	ErrNotAllowed = store.ErrNotAllowed
 	// ErrHostKeys is a machine reporting host keys that cannot be used.
 	ErrHostKeys = errors.New("the machine must report between 1 and 16 host keys, one per line, without options")
+	// ErrStartup is a machine reporting a way to start that there is not.
+	ErrStartup = errors.New("startup must be service, cron or manual")
+	// ErrOwnUser is a machine that was not set up by root reporting something else than
+	// who can log in and how it starts.
+	ErrOwnUser = errors.New("user must be a user name and startup must be service, cron or manual, neither comes without the other, and instead-of can only be root")
 
 	ErrCodeMismatch = errors.New("核对码对不上，没有放行")
 	ErrRemoveSelf   = errors.New("不能移除自己")

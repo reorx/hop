@@ -153,4 +153,9 @@ CREATE TABLE alerts (
 ) STRICT;
 CREATE INDEX alerts_machine ON alerts(machine_id, kind, started_at);
 `,
+	`
+-- How the connection comes back when the machine starts, if the login user has set
+-- it up in the home directory. NULL if root has installed a system service.
+ALTER TABLE machines ADD COLUMN startup TEXT CHECK (startup IN ('service', 'cron', 'manual'));
+`,
 }

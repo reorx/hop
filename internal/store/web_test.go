@@ -104,6 +104,12 @@ INSERT INTO sessions (person_id, machine_id, started_at, ended_at, bytes_up, byt
 INSERT INTO events (at, kind, person_id, machine_id, detail) VALUES ('2026-03-01T08:30:00.000Z', 'person_added', NULL, NULL, '{"fingerprint":"SHA256:p1","name":"alice"}'), ('2026-03-01T08:32:00.000Z', 'confirmed', 1, 1, '{}');
 INSERT INTO meta (key, value) VALUES ('last_alive', '2026-03-01T10:00:00.000Z');`
 
+// What the third phase wrote besides, in its new columns.
+const phaseThreeRows = `
+UPDATE people SET role = 'admin' WHERE removed_at IS NULL;
+INSERT INTO machines (id, name, status, mode, address, login_user, host_keys, created_at, enrolled_at, confirmed_at) VALUES
+	(4, 'web-1', 'active', 'direct', 'web-1.example.com:22', 'deploy', 'ssh-ed25519 GGGG', '2026-03-01T08:30:00.000Z', '2026-03-01T08:30:00.000Z', '2026-03-01T08:30:00.000Z');`
+
 // An older database gets the new tables and columns and keeps everything it has.
 // Whoever was there may do as much as before.
 func TestUpgrades(t *testing.T) {
@@ -113,6 +119,12 @@ func TestUpgrades(t *testing.T) {
 		check(t, migrate(t.Context(), db, migrations[:version]))
 		_, err := db.Exec(earlierRows)
 		check(t, err)
+		rows := 15
+		if version >= 3 {
+			_, err := db.Exec(phaseThreeRows)
+			check(t, err)
+			rows++
+		}
 		columns := map[string]string{} // that the tables have so far
 		for _, table := range []string{"machines", "people", "person_keys", "presence", "sessions", "events", "meta"} {
 			var list string
@@ -137,7 +149,7 @@ func TestUpgrades(t *testing.T) {
 
 		s := must(Open(path))
 		defer s.Close()
-		if after := read(s.db); !slices.Equal(before, after) || len(after) != 15 {
+		if after := read(s.db); !slices.Equal(before, after) || len(after) != rows {
 			t.Errorf("version %d\nbefore %q\nafter  %q", version, before, after)
 		}
 		ctx := t.Context()
@@ -154,6 +166,11 @@ func TestUpgrades(t *testing.T) {
 		}
 		if m := must(s.MachineByName(ctx, "vendor-a")); m.Mode != ModeDial || m.Address != "" || m.AlertAfter != nil || m.Note != "机房 3 楼" {
 			t.Errorf("version %d: %+v", version, m)
+		}
+		for _, m := range must(s.ListMachines(ctx, true)) {
+			if m.Startup != "" {
+				t.Errorf("version %d: %s starts by %q, all of them are system services", version, m.Name, m.Startup)
+			}
 		}
 		must(s.StartWebSession(ctx, NewWebSession{TokenHash: "a", PersonID: 1}, t0))
 		// The earlier program must not touch it any more.

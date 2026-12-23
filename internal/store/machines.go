@@ -32,6 +32,13 @@ const (
 	RevokeExpired = "expired"
 )
 
+// Values of Machine.Startup.
+const (
+	StartupService = "service" // a systemd service of the login user's own
+	StartupCron    = "cron"
+	StartupManual  = "manual" // somebody has to log in and start it
+)
+
 type Machine struct {
 	ID              int64
 	Name            string
@@ -41,6 +48,7 @@ type Machine struct {
 	Mode            string
 	Address         string // host:port, only for ModeDirect
 	LoginUser       string
+	Startup         string // how it dials in again after a restart if LoginUser has installed it; empty if root has, or if ModeDirect
 	InviteExpiresAt *time.Time
 	PublicKey       string // "type base64", empty until enrolled; see Key
 	Fingerprint     string // SHA256:…, empty until enrolled
@@ -100,7 +108,11 @@ type Direct struct {
 }
 
 // Enrollment is what a machine reports about itself. Hostname, OS and Arch are
-// stored as given and come from a machine nobody has checked yet.
+// stored as given and come from a machine nobody has checked yet. User and Startup
+// are only set if the machine was not set up as a system service: then it lets
+// nobody log in but User, who has run the script. InsteadOf is the login user of the
+// invitation if the person at the machine agreed to replace it with User. Which one
+// may be replaced is up to the caller.
 type Enrollment struct {
 	CodeHash string
 	Key      ssh.PublicKey
@@ -109,6 +121,16 @@ type Enrollment struct {
 	OS       string
 	Arch     string
 	IP       string
+
+	User, Startup, InsteadOf string
+}
+
+// OtherUserError is a machine that lets somebody log in who is not the one that the
+// invitation is for, which is User.
+type OtherUserError struct{ Name, User string }
+
+func (e *OtherUserError) Error() string {
+	return "the invitation for " + e.Name + " is for logging in as " + e.User
 }
 
 // MachineUpdate changes the fields that are not nil. A zero ExpiresAt removes
@@ -121,14 +143,14 @@ type MachineUpdate struct {
 	AlertAfter *time.Duration // in whole seconds
 }
 
-const machineColumns = `id, name, group_name, note, status, mode, address, login_user, invite_expires_at,
+const machineColumns = `id, name, group_name, note, status, mode, address, login_user, COALESCE(startup, ''), invite_expires_at,
 	COALESCE(public_key, ''), COALESCE(fingerprint, ''), host_keys, hostname, os, arch, enrolled_ip,
 	expires_at, alert_after, created_at, enrolled_at, confirmed_at, revoked_at, revoke_reason`
 
 func scanMachine(rows *sql.Rows) (m Machine, err error) {
 	var hostKeys string
 	var alertAfter *int64
-	err = rows.Scan(&m.ID, &m.Name, &m.Group, &m.Note, &m.Status, &m.Mode, &m.Address, &m.LoginUser, intoPtr(&m.InviteExpiresAt),
+	err = rows.Scan(&m.ID, &m.Name, &m.Group, &m.Note, &m.Status, &m.Mode, &m.Address, &m.LoginUser, &m.Startup, intoPtr(&m.InviteExpiresAt),
 		&m.PublicKey, &m.Fingerprint, &hostKeys, &m.Hostname, &m.OS, &m.Arch, &m.EnrolledIP,
 		intoPtr(&m.ExpiresAt), &alertAfter, into(&m.CreatedAt), intoPtr(&m.EnrolledAt), intoPtr(&m.ConfirmedAt), intoPtr(&m.RevokedAt), &m.RevokeReason)
 	if hostKeys != "" {
@@ -265,8 +287,8 @@ WHERE id = ?`, append(values, current.ID)...)
 // Enroll uses up an invite code and ties the machine to its key. The same key
 // presenting the same code again gets the same machine back, without another
 // event: its first answer may have been lost. Any other code that does not work
-// is ErrInvalidCode. A key that somebody has is a *KeyInUseError and leaves the
-// code usable.
+// is ErrInvalidCode. A key that somebody has is a *KeyInUseError, and a user who
+// does not fit is an *OtherUserError; both leave the code usable.
 func (s *Store) Enroll(ctx context.Context, e Enrollment, at time.Time) (Machine, error) {
 	return s.changeMachine(ctx, func(tx *sql.Tx) (int64, error) {
 		m, err := first(machines(ctx, tx, "WHERE invite_hash = ?", e.CodeHash))
@@ -285,23 +307,40 @@ func (s *Store) Enroll(ctx context.Context, e Enrollment, at time.Time) (Machine
 		if !at.Before(*m.InviteExpiresAt) {
 			return 0, ErrInvalidCode
 		}
-		return m.ID, enroll(ctx, tx, m.ID, e, at)
+		return m.ID, enroll(ctx, tx, m, e, at)
 	})
 }
 
-func enroll(ctx context.Context, tx *sql.Tx, id int64, e Enrollment, at time.Time) error {
+func enroll(ctx context.Context, tx *sql.Tx, m Machine, e Enrollment, at time.Time) error {
 	key, fingerprint, err := claimKey(ctx, tx, e.Key)
 	if err != nil {
 		return err
 	}
+	detail := map[string]any{"ip": e.IP, "hostname": e.Hostname, "os": e.OS, "arch": e.Arch}
+	loginUser := m.LoginUser
+	if e.User != "" {
+		loginUser = e.User
+		detail["user"], detail["startup"] = e.User, e.Startup
+	}
+	if loginUser != m.LoginUser {
+		if m.LoginUser != e.InsteadOf {
+			return &OtherUserError{Name: m.Name, User: m.LoginUser}
+		}
+		detail["instead_of"] = m.LoginUser
+	}
 	if _, err := tx.ExecContext(ctx, `
-UPDATE machines SET status = 'pending', public_key = ?, fingerprint = ?, host_keys = ?, hostname = ?, os = ?, arch = ?, enrolled_ip = ?, enrolled_at = ?
-WHERE id = ?`, key, fingerprint, keyTexts(e.HostKeys), e.Hostname, e.OS, e.Arch, e.IP, formatTime(at), id); err != nil {
+UPDATE machines SET status = 'pending', login_user = ?, startup = NULLIF(?, ''), public_key = ?, fingerprint = ?, host_keys = ?, hostname = ?, os = ?, arch = ?, enrolled_ip = ?, enrolled_at = ?
+WHERE id = ?`, loginUser, e.Startup, key, fingerprint, keyTexts(e.HostKeys), e.Hostname, e.OS, e.Arch, e.IP, formatTime(at), m.ID); err != nil {
 		return err
 	}
-	return addEvent(ctx, tx, NewEvent{At: at, Kind: EventEnrolled, MachineID: id, Detail: map[string]any{
-		"ip": e.IP, "hostname": e.Hostname, "os": e.OS, "arch": e.Arch,
-	}})
+	return addEvent(ctx, tx, NewEvent{At: at, Kind: EventEnrolled, MachineID: m.ID, Detail: detail})
+}
+
+// SetStartup notes that a machine now starts in another way. It does nothing if root
+// has installed a system service there, and is not recorded as an event.
+func (s *Store) SetStartup(ctx context.Context, id int64, startup string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE machines SET startup = ? WHERE id = ? AND startup IS NOT NULL", startup, id)
+	return err
 }
 
 // Confirm lets a pending machine in. Comparing the check code is up to the caller.

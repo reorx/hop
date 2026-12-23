@@ -42,6 +42,16 @@ type Machine struct {
 // machine to hop.
 func (m Machine) Direct() bool { return m.Mode == store.ModeDirect }
 
+// ScriptUser is who has to run the script on the machine to check, repair or uninstall
+// hop: whoever installed it. The login user does not tell, because root can install it
+// for another one.
+func (m Machine) ScriptUser() string {
+	if m.Startup == "" {
+		return defaultUser
+	}
+	return m.LoginUser
+}
+
 // Active tells whether the machine has been let in, connected or not.
 func (m Machine) Active() bool { return m.Status == store.StatusActive }
 
@@ -256,7 +266,7 @@ type Invitation struct {
 	Machine  Machine
 	Access   AccessChange
 	Code     string // is not stored and cannot be had again
-	Command  string // to run as root on the machine
+	Command  string // to run on the machine
 	Replaced bool   // an earlier command for this name has stopped working
 }
 

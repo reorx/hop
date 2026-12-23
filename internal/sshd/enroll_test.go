@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,8 +22,13 @@ import (
 // invite returns the code for a new machine.
 func (w *world) invite(name string) string {
 	w.Helper()
+	return w.inviteAs(name, "ubuntu")
+}
+
+func (w *world) inviteAs(name, user string) string {
+	w.Helper()
 	code := names.NewInviteCode()
-	made(w.store.Invite(context.Background(), store.Invitation{Name: name, LoginUser: "ubuntu",
+	made(w.store.Invite(context.Background(), store.Invitation{Name: name, LoginUser: user,
 		CodeHash: must(names.HashInviteCode(code)), CodeExpiresAt: time.Now().Add(24 * time.Hour)}, 0, time.Now()))
 	return code
 }
@@ -153,6 +159,23 @@ func TestReportsThatMakeNoSense(t *testing.T) {
 			"too many host keys":    complete + strings.Repeat("host-key "+host+"\n", 16),
 			"more than 16 KB":       strings.Replace(complete, "hostname a", "hostname "+strings.Repeat("a", 16<<10), 1),
 			"binary":                "\x00\xff\n",
+
+			"user without startup":       complete + "user ubuntu\n",
+			"startup without user":       complete + "startup service\n",
+			"instead-of alone":           complete + "instead-of root\n",
+			"instead-of without startup": complete + "user ubuntu\ninstead-of root\n",
+			"instead-of without user":    complete + "startup service\ninstead-of root\n",
+			"user without a value":       complete + "user\nstartup service\n",
+			"startup without a value":    complete + "user ubuntu\nstartup \n",
+			"instead-of without a value": complete + "user ubuntu\nstartup service\ninstead-of\n",
+			"unknown startup":            complete + "user ubuntu\nstartup systemd\n",
+			"unknown instead-of":         complete + "user ubuntu\nstartup service\ninstead-of ubuntu\n",
+			"user twice":                 complete + "user ubuntu\nuser ubuntu\nstartup service\n",
+			"startup twice":              complete + "user ubuntu\nstartup service\nstartup cron\n",
+			"instead-of twice":           complete + "user ubuntu\nstartup service\ninstead-of root\ninstead-of root\n",
+			"user of a domain":           complete + "user ubuntu@example.com\nstartup service\n",
+			"user with a space":          complete + "user ubuntu root\nstartup service\n",
+			"user like an option":        complete + "user -lroot\nstartup service\n",
 		} {
 			if a := w.enroll(newSigner(), code, input); a.code != 2 || a.out != "" || a.err == "" {
 				t.Errorf("%s: %+v", name, a)
@@ -161,6 +184,86 @@ func TestReportsThatMakeNoSense(t *testing.T) {
 		// None of that has used the code up. A last line without an end is fine.
 		if a := w.enroll(newSigner(), code, strings.TrimSuffix(complete, "\n")); a.code != 0 {
 			t.Errorf("%+v", a)
+		}
+	})
+}
+
+// The rows of the table in the plan: what the invitation says, what the machine adds
+// to its report, and what comes of it.
+func TestEnrollWithoutRoot(t *testing.T) {
+	inWorld(t, func(w *world) {
+		ctx := context.Background()
+		for i, c := range []struct {
+			invited, lines string
+			code           int
+			user           string // in the answer
+			startup        string
+		}{
+			{"root", "", 0, "root", ""},
+			{"deploy", "", 0, "deploy", ""},
+			{"deploy", "user deploy\nstartup service\n", 0, "deploy", "service"},
+			{"root", "startup cron\nuser root\n", 0, "root", "cron"},
+			{"root", "user deploy\nstartup manual\ninstead-of root\n", 0, "deploy", "manual"},
+			{"deploy", "user deploy\nstartup service\ninstead-of root\n", 0, "deploy", "service"},
+			{"root", "user deploy\nstartup service\n", 6, "root", ""},
+			{"ubuntu", "user deploy\nstartup service\n", 6, "ubuntu", ""},
+			{"ubuntu", "user deploy\nstartup service\ninstead-of root\n", 6, "ubuntu", ""},
+			{"deploy", "user root\nstartup cron\n", 6, "deploy", ""},
+		} {
+			name, key := fmt.Sprintf("vendor-%d", i), newSigner()
+			code := w.inviteAs(name, c.invited)
+			invited := must(w.store.MachineByName(ctx, name))
+			a := w.enroll(key, code, report(newSigner())+c.lines)
+			m := must(w.store.MachineByName(ctx, name))
+			if c.code == 0 {
+				if want := fmt.Sprintf("name %s\nuser %s\ncheck %s\n", name, c.user, names.CheckCode(key.PublicKey())); a.code != 0 || a.out != want {
+					t.Errorf("%+v: %+v", c, a)
+				}
+				if m.Status != store.StatusPending || m.LoginUser != c.user || m.Startup != c.startup {
+					t.Errorf("%+v: %+v", c, m)
+				}
+				// The answer was lost. Who asks this time does not matter any more.
+				if again := w.enroll(key, code, report(newSigner())+"user somebody\nstartup cron\n"); again != a {
+					t.Errorf("%+v, once more: %+v", c, again)
+				}
+				continue
+			}
+			if want := fmt.Sprintf("name %s\nuser %s\n", name, c.user); a.code != c.code || a.out != want || a.err == "" {
+				t.Errorf("%+v: %+v", c, a)
+			}
+			if !reflect.DeepEqual(m, invited) {
+				t.Errorf("%+v changed %+v into %+v", c, invited, m)
+			}
+			if a := w.enroll(newSigner(), code, report(newSigner())); a.code != 0 {
+				t.Errorf("%+v: the code should still work: %+v", c, a)
+			}
+		}
+	})
+}
+
+func TestTwoMachinesUseOneCodeAtOnce(t *testing.T) {
+	inWorld(t, func(w *world) {
+		code := w.inviteAs("vendor-b", "root")
+		answers := make(chan answer)
+		for range 2 {
+			key, input := newSigner(), report(newSigner())+"user deploy\nstartup service\ninstead-of root\n"
+			go func() {
+				a, err := w.enrollFrom("192.0.2.10", key, code, input)
+				if err != nil {
+					t.Error(err)
+				}
+				answers <- a
+			}()
+		}
+		one, two := <-answers, <-answers
+		if one.code != 0 {
+			one, two = two, one
+		}
+		if one.code != 0 || !slices.Equal(one.says("user"), []string{"deploy"}) || two.code != 3 || two.out != "" {
+			t.Errorf("%+v\n%+v", one, two)
+		}
+		if got := must(w.store.Events(context.Background(), store.EventFilter{Kinds: []string{store.EventEnrolled}})); len(got) != 1 {
+			t.Errorf("enrolled %d times", len(got))
 		}
 	})
 }
@@ -205,6 +308,52 @@ func TestKeysForRepair(t *testing.T) {
 		must(w.store.Revoke(ctx, m.ID, 0, time.Now()))
 		if a := w.enroll(key, "keys", ""); a.code != 3 || a.out != "" {
 			t.Errorf("a revoked machine: %+v", a)
+		}
+	})
+}
+
+// After a repair, a machine that is set up in a home directory says how it starts now.
+func TestKeysWithStartup(t *testing.T) {
+	inWorld(t, func(w *world) {
+		own := newSigner()
+		if a := w.enroll(own, w.invite("own"), report(newSigner())+"user ubuntu\nstartup manual\n"); a.code != 0 {
+			t.Fatalf("%+v", a)
+		}
+		_, system := w.newMachine("system")
+		startup := func(name string) string {
+			return must(w.store.MachineByName(context.Background(), name)).Startup
+		}
+		for _, c := range []struct {
+			input string
+			code  int
+			want  string // of the machine own from then on
+		}{
+			{"", 0, "manual"},
+			{"startup service\n", 0, "service"},
+			{"startup cron", 0, "cron"},
+			{"", 0, "cron"},
+			{"startup cron\n", 0, "cron"},
+			{"startup magic\n", 2, "cron"},
+			{"startup\n", 2, "cron"},
+			{"startup service\nstartup service\n", 2, "cron"},
+			{"startup service\ncolor blue\n", 2, "cron"},
+			{"user ubuntu\nstartup service\n", 2, "cron"},
+			{"nonsense", 2, "cron"},
+			{strings.Repeat("startup service\n", 2000), 2, "cron"},
+			{"startup manual\n", 0, "manual"},
+		} {
+			for name, key := range map[string]ssh.Signer{"own": own, "system": system} {
+				a := w.enroll(key, "keys", c.input)
+				if a.code != c.code || (a.code == 0) != slices.Equal(a.says("name"), []string{name}) || (a.code == 0) != (a.err == "") {
+					t.Errorf("%s, %.40q: %+v", name, c.input, a)
+				}
+			}
+			if own, system := startup("own"), startup("system"); own != c.want || system != "" {
+				t.Errorf("after %.40q: %q, and %q where root has installed it", c.input, own, system)
+			}
+		}
+		if a := w.enroll(newSigner(), "keys", "startup cron\n"); a.code != 3 || a.out != "" {
+			t.Errorf("a key that nobody has: %+v", a)
 		}
 	})
 }

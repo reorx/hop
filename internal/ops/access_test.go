@@ -555,7 +555,7 @@ func TestMachinesGetOnlyTheKeysOfWhoMayLogin(t *testing.T) {
 			t.Errorf("keys of one person: %q", got)
 		}
 		w.edit("of-group", AccessEdit{DropAll: true})
-		repaired, err := w.ops.LoginKeys(w.ctx, testKey(1))
+		repaired, err := w.ops.LoginKeys(w.ctx, testKey(1), "")
 		check(t, err)
 		if !slices.Equal(repaired.LoginKeys, slices.Delete(slices.Clone(want), 1, 2)) {
 			t.Errorf("repairing: %q", repaired.LoginKeys)

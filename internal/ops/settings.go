@@ -152,8 +152,8 @@ func checkNote(note string) error {
 
 var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 
-// checkUser is strict because a script that runs as root on the machine gets the
-// name. $ in a Go regexp does not match before a final line break.
+// checkUser is strict because a script on the machine gets the name, and it may run
+// as root there. $ in a Go regexp does not match before a final line break.
 func checkUser(user string) error {
 	if !userName.MatchString(user) {
 		return badInput(FieldUser, "登录用户应是机器上的用户名，例如 root 或 ubuntu")

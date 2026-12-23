@@ -11,7 +11,7 @@ import (
 // Event kinds, with what Detail holds. The store records those marked * itself.
 const (
 	EventInvited      = "invited"       // * user; group and expires_at if set
-	EventEnrolled     = "enrolled"      // * ip, hostname, os, arch
+	EventEnrolled     = "enrolled"      // * ip, hostname, os, arch; user and startup if not a system service; instead_of if that changed the login user
 	EventCodeMismatch = "code_mismatch" //
 	EventConfirmed    = "confirmed"     // *
 	EventRefused      = "refused"       // *

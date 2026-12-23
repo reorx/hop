@@ -1,9 +1,13 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -210,6 +214,126 @@ func TestInviteCodeWorksOnce(t *testing.T) {
 	check(t, noChange(s.Revoke(ctx, first.ID, 0, t0)))
 	_, err = s.Enroll(ctx, enrollment(t, "vendor-a", 1), t0)
 	wantErr(t, err, ErrInvalidCode)
+}
+
+// ownUser is what a machine reports if user has installed hop in the home directory.
+func ownUser(e Enrollment, user, startup, insteadOf string) Enrollment {
+	e.User, e.Startup, e.InsteadOf = user, startup, insteadOf
+	return e
+}
+
+// Who logs in is up to the invitation, unless that says root, which nobody may have
+// chosen, and the person at the machine agrees to be the one instead.
+func TestEnrollAsAnotherUser(t *testing.T) {
+	const other = "other user"
+	for _, c := range []struct {
+		invited                  string
+		user, startup, insteadOf string // reported
+		want                     string // the login user, or other
+		recorded                 map[string]any
+	}{
+		{"root", "", "", "", "root", nil},
+		{"deploy", "", "", "", "deploy", nil},
+		{"deploy", "deploy", StartupService, "", "deploy", map[string]any{"user": "deploy", "startup": "service"}},
+		{"root", "root", StartupCron, "", "root", map[string]any{"user": "root", "startup": "cron"}},
+		{"root", "deploy", StartupManual, "root", "deploy", map[string]any{"user": "deploy", "startup": "manual", "instead_of": "root"}},
+		{"deploy", "deploy", StartupService, "root", "deploy", map[string]any{"user": "deploy", "startup": "service"}},
+		{"root", "root", StartupService, "root", "root", map[string]any{"user": "root", "startup": "service"}},
+		{"root", "deploy", StartupService, "", other, nil},
+		{"ubuntu", "deploy", StartupService, "", other, nil},
+		{"ubuntu", "deploy", StartupService, "root", other, nil},
+		{"deploy", "root", StartupService, "", other, nil},
+		{"deploy", "root", StartupService, "root", other, nil},
+	} {
+		s, ctx := newStore(t), t.Context()
+		in := invite("vendor-a")
+		in.LoginUser = c.invited
+		invited := made(s.Invite(ctx, in, 0, t0))
+		m, err := s.Enroll(ctx, ownUser(enrollment(t, "vendor-a", 1), c.user, c.startup, c.insteadOf), t0)
+		if c.want == other {
+			var wrong *OtherUserError
+			if !errors.As(err, &wrong) || *wrong != (OtherUserError{Name: "vendor-a", User: c.invited}) {
+				t.Errorf("%+v: %v", c, err)
+			}
+			if now := must(s.MachineByID(ctx, invited.ID)); !reflect.DeepEqual(now, invited) || eventKinds(t, s) != "invited" {
+				t.Errorf("%+v changed %+v into %+v, events %s", c, invited, now, eventKinds(t, s))
+			}
+			// The code still works, for the right user.
+			m = must(s.Enroll(ctx, ownUser(enrollment(t, "vendor-a", 1), c.invited, c.startup, ""), t0))
+			if m.Status != StatusPending || m.LoginUser != c.invited || m.Startup != c.startup {
+				t.Errorf("%+v, then as %s: %+v", c, c.invited, m)
+			}
+			continue
+		}
+		if err != nil || m.Status != StatusPending || m.LoginUser != c.want || m.Startup != c.startup {
+			t.Errorf("%+v: %v, %+v", c, err, m)
+		}
+		want := map[string]any{"ip": "192.0.2.10", "hostname": "node-1", "os": "Debian 12", "arch": "x86_64"}
+		maps.Copy(want, c.recorded)
+		if got := must(s.Events(ctx, EventFilter{Kinds: []string{EventEnrolled}})); len(got) != 1 || !reflect.DeepEqual(got[0].Detail, want) {
+			t.Errorf("%+v: recorded %+v, want %v", c, got, want)
+		}
+		// The answer was lost. Nothing is compared or changed the second time.
+		again := must(s.Enroll(ctx, ownUser(enrollment(t, "vendor-a", 1), "somebody", StartupManual, ""), t0.Add(time.Hour)))
+		if !reflect.DeepEqual(again, m) || eventKinds(t, s) != "invited enrolled" {
+			t.Errorf("%+v, once more: %+v, events %s", c, again, eventKinds(t, s))
+		}
+	}
+}
+
+// Two machines use the same code in the same moment, through connections of their
+// own, like two processes.
+func TestOneCodeForTwoMachinesAtOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hop.db")
+	a := must(Create(path))
+	defer a.Close()
+	b := must(Open(path))
+	defer b.Close()
+	for round := range 20 {
+		name := fmt.Sprintf("vendor-%d", round)
+		made(a.Invite(t.Context(), invite(name), 0, t0))
+		errs := make(chan error)
+		for i, s := range []*Store{a, b} {
+			e := ownUser(enrollment(t, name, byte(2*round+i)), "deploy", StartupService, "root")
+			go func() { _, err := s.Enroll(context.Background(), e, t0); errs <- err }()
+		}
+		one, two := <-errs, <-errs
+		if one != nil {
+			one, two = two, one
+		}
+		if one != nil || !errors.Is(two, ErrInvalidCode) {
+			t.Fatalf("round %d: %v and %v", round, one, two)
+		}
+	}
+	if got := len(must(a.Events(t.Context(), EventFilter{Kinds: []string{EventEnrolled}}))); got != 20 {
+		t.Errorf("%d machines enrolled, want 20", got)
+	}
+}
+
+func TestSetStartup(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	made(s.Invite(ctx, invite("own"), 0, t0))
+	own := must(s.Enroll(ctx, ownUser(enrollment(t, "own", 1), "deploy", StartupManual, "root"), t0))
+	system := pendingMachine(t, s, "system", 2)
+	before := eventKinds(t, s)
+	for _, startup := range []string{StartupCron, StartupCron, StartupService} {
+		check(t, s.SetStartup(ctx, own.ID, startup))
+		check(t, s.SetStartup(ctx, system.ID, startup))
+		own.Startup = startup
+		if got := must(s.MachineByID(ctx, own.ID)); !reflect.DeepEqual(got, own) {
+			t.Errorf("got %+v, want %+v", got, own)
+		}
+		// Root has set up a system service there, whatever it says later.
+		if got := must(s.MachineByID(ctx, system.ID)); !reflect.DeepEqual(got, system) {
+			t.Errorf("got %+v, want %+v", got, system)
+		}
+	}
+	if err := s.SetStartup(ctx, own.ID, "magic"); err == nil {
+		t.Error("the schema allowed a way to start that there is not")
+	}
+	if got := eventKinds(t, s); got != before {
+		t.Errorf("events: %s", got)
+	}
 }
 
 func TestEnrollAfterTheMachineExpired(t *testing.T) {
