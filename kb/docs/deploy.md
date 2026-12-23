@@ -286,6 +286,23 @@ systemctl start hop
 
 这里用的是最近一份备份，确认它是升级之前做的。
 
+## 卸载
+
+卸载会删掉主机密钥，以后重装，所有机器都要重新接入。还想保留的话，先按 [备份](#备份) 一节取回一份。
+
+1. 在接入过的每台机器上用 root 执行 `curl -fsSL https://hop.example.com/install.sh | bash -s -- --uninstall`。hop 直接连的机器，按 [机器上的公钥](#机器上的公钥) 删掉公钥。
+2. 在服务器上：
+
+   ```sh
+   systemctl disable --now hop
+   rm /etc/systemd/system/hop.service
+   systemctl daemon-reload
+   userdel hop
+   rm -rf /usr/local/bin/hop /usr/local/bin/hop.old /var/lib/hop /var/backups/hop /etc/hop.env
+   ```
+
+3. 从反向代理的配置里去掉 hop 那一段，让它重新读取配置（Caddy 是 `systemctl reload caddy`），再收回防火墙和安全组里的 17300 端口。
+
 ## 主机密钥丢了会怎样
 
 每台机器都记着 hop 的主机密钥，只肯连接有这把密钥的 hop。它丢了又没有备份，**所有机器都要重新接入**，没有别的办法。所以 hop 找不到主机密钥时会拒绝启动，不会自己换一把新的。
