@@ -16,7 +16,7 @@ tags:
 ## 需要准备什么
 
 - **一台 Linux 服务器**，x86_64 或 arm64，用 systemd，机器和人都能连到它。1 核 1 GB 内存足够：100 台机器同时在线，hop 占用不到 100 MB。
-- **一个域名**，解析到这台服务器。机器记住的是域名，以后换服务器只要改解析，所以不要直接用 IP。
+- **一个域名**，解析到这台服务器。机器记住的是域名，以后换服务器只要改解析，所以不要直接用 IP。服务器在中国大陆的，域名要先备案，否则云服务商会拦截对 80 和 443 端口的访问。
 - **三个对外开放的 TCP 端口**，云服务商的安全组和服务器自己的防火墙都要放行：
 
   | 端口 | 用途 |
@@ -100,7 +100,17 @@ sed 's/hop\.example\.com/hop.example.com/g' /tmp/Caddyfile.example > /etc/caddy/
 systemctl restart caddy
 ```
 
-这里的 `sed` 也一样，后一个 `hop.example.com` 换成你的域名。它会覆盖 Caddy 原来的配置，这台服务器上已经有别的网站时，改成把那几行加进去。
+这里的 `sed` 也一样，后一个 `hop.example.com` 换成你的域名。
+
+上面的命令会覆盖 Caddy 原来的配置。**这台服务器上已经有别的网站时不要用它们**，改成在原来的配置后面加上 hop 这一段，再让 Caddy 重新读取配置：
+
+```sh
+cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-hop
+sed 's/hop\.example\.com/hop.example.com/g' /tmp/Caddyfile.example >> /etc/caddy/Caddyfile
+systemctl reload caddy
+```
+
+用 `reload`，不要 `restart`：配置有错时 `reload` 会失败，Caddy 继续按原来的配置运行，别的网站不受影响。失败了看 `journalctl -u caddy -n 20`，改好后再执行一次，或者用 `Caddyfile.before-hop` 换回去。
 
 **用 nginx**，适合已经在用它、有现成证书的服务器：参考 `deploy/nginx.conf.example`。开着 SELinux 的系统还要允许 nginx 连接 hop：`setsebool -P httpd_can_network_connect 1`。
 
